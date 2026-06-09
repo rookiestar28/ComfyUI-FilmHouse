@@ -1,0 +1,12 @@
+{
+  "output_channel": "Red",
+  "red_source": 40.0,
+  "green_source": 40.0,
+  "blue_source": 20.0,
+  "constant": 0.0,
+  "monochrome": true,
+  "preserve_luminosity": false,
+  "mask_blur": 0.0,
+  "mask_opacity": 1.0,
+  "invert_mask": "No"
+}

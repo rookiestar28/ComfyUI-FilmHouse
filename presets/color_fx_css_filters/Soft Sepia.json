@@ -1,0 +1,13 @@
+{
+  "blur": 0.0,
+  "brightness": 100.0,
+  "contrast": 92.0,
+  "saturate": 100.0,
+  "grayscale": 0.0,
+  "sepia": 28.0,
+  "hue_rotate": 0.0,
+  "invert": 0.0,
+  "mask_blur": 0.0,
+  "mask_opacity": 1.0,
+  "invert_mask": "No"
+}

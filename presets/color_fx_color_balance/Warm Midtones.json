@@ -1,0 +1,10 @@
+{
+  "adjust_type": "midtones",
+  "cyan_red": 8.0,
+  "magenta_green": 0.0,
+  "yellow_blue": -8.0,
+  "preserve_luminosity": true,
+  "mask_blur": 0.0,
+  "mask_opacity": 1.0,
+  "invert_mask": "No"
+}

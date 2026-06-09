@@ -1,0 +1,12 @@
+{
+  "target": "Master",
+  "hue": 0.0,
+  "saturation": -25.0,
+  "lightness": 0.0,
+  "colorize": false,
+  "colorize_hue": 0.0,
+  "colorize_saturation": 25.0,
+  "mask_blur": 0.0,
+  "mask_opacity": 1.0,
+  "invert_mask": "No"
+}

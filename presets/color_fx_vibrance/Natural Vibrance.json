@@ -1,0 +1,9 @@
+{
+  "vibrance": 35.0,
+  "saturation": 5.0,
+  "protect_skin_tones": true,
+  "strength": 1.0,
+  "mask_blur": 0.0,
+  "mask_opacity": 1.0,
+  "invert_mask": "No"
+}
