@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import {
   APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
   accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
-  extractFirstVideoFrame, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
+  curveLut, extractFirstVideoFrame, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
   parseCurvesPayload, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, stepValue,
 } from "./fxmax_ui_core.js";
 
@@ -279,29 +279,6 @@ function hslTargetMask(h, s, target) {
   return gauss * s;
 }
 
-
-function curveLut(points, mode = "Smooth") {
-  const pts = normalizeCurvePoints(points);
-  const lut = new Float32Array(256);
-  let j = 0;
-  for (let i = 0; i < 256; i++) {
-    const x = i / 255;
-    while (j < pts.length - 2 && x > pts[j + 1][0]) j++;
-    const p1 = pts[j], p2 = pts[Math.min(j + 1, pts.length - 1)];
-    const span = Math.max(1e-6, p2[0] - p1[0]);
-    const t = clamp((x - p1[0]) / span, 0, 1);
-    if (mode === "Smooth" && pts.length > 2) {
-      const p0 = pts[Math.max(0, j - 1)];
-      const p3 = pts[Math.min(pts.length - 1, j + 2)];
-      const t2 = t * t, t3 = t2 * t;
-      const y = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-      lut[i] = clamp(y, 0, 1);
-    } else {
-      lut[i] = clamp(p1[1] + (p2[1] - p1[1]) * t, 0, 1);
-    }
-  }
-  return lut;
-}
 
 function buildCurvesApplier(curves, mode = "Smooth") {
   // Build LUTs once per preview render.

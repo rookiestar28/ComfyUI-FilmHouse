@@ -39,7 +39,6 @@ def test_neutral_is_identity_on_float_input(loaded, node_type):
     np.testing.assert_allclose(image.numpy(), fixtures.array("grad_float"), atol=1e-6)
 
 
-@pin("M1-08: Curves in Linear mode uses only the first two points")
 def test_linear_curve_uses_every_point(loaded):
     points = [[0.0, 0.0], [0.25, 0.1], [0.75, 0.9], [1.0, 1.0]]
     curves = {"rgb": points, "r": [[0, 0], [1, 1]], "g": [[0, 0], [1, 1]], "b": [[0, 0], [1, 1]]}

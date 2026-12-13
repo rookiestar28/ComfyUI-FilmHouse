@@ -229,7 +229,6 @@ def _boundary_cases(node_type: str) -> list[Case]:
             Case("no_skin_protect", {"vibrance": 60.0, "protect_skin_tones": False}),
         ]
     if node_type == "color_fx_curves":
-        # Linear mode with more than two points is a known defect (M1-08) and is deliberately absent.
         s_curve = [[0.0, 0.0], [0.25, 0.15], [0.75, 0.85], [1.0, 1.0]]
         lift = [[0.0, 0.1], [1.0, 0.9]]
         return [
@@ -237,6 +236,7 @@ def _boundary_cases(node_type: str) -> list[Case]:
             Case("per_channel", {"all_curves_json": _curves(lift, r=s_curve, b=lift)}),
             Case("linear_two_points", {"curve_mode": "Linear", "all_curves_json": _curves(lift)}),
             Case("grad_float_neutral", fixture="grad_float"),
+            Case("linear_multi_point", {"curve_mode": "Linear", "all_curves_json": _curves(s_curve)}),
         ]
     if node_type == "color_fx_film_grain":
         grain_types = ("gaussian", "poisson", "perlin")

@@ -21,15 +21,16 @@ const request = JSON.parse(fs.readFileSync(0, "utf8"));
 const source = fs.readFileSync(request.module, "utf8");
 import("data:text/javascript;charset=utf-8," + encodeURIComponent(source)).then((core) => {
   const results = request.cases.map(([nodeType, raw]) => core.normalizeSettings(raw, nodeType));
-  process.stdout.write(JSON.stringify({ specs: core.NUMERIC_SPECS, layouts: core.APP_LAYOUTS, results }));
+  const luts = (request.curves || []).map(([points, mode]) => Array.from(core.curveLut(points, mode)));
+  process.stdout.write(JSON.stringify({ specs: core.NUMERIC_SPECS, layouts: core.APP_LAYOUTS, results, luts }));
 });
 """
 
 
-def js(cases: list) -> dict:
+def js(cases: list, curves: list | None = None) -> dict:
     if NODE is None:
         pytest.skip("Node.js not found")
-    request = {"module": str(REPO_ROOT / "web" / "fxmax_ui_core.js"), "cases": cases}
+    request = {"module": str(REPO_ROOT / "web" / "fxmax_ui_core.js"), "cases": cases, "curves": curves or []}
     done = subprocess.run(
         [NODE, "-e", PROBE], input=json.dumps(request), capture_output=True, encoding="utf-8", check=True
     )
@@ -112,6 +113,21 @@ def test_grain_motion_is_normalized_alike(loaded):
     results = js([["color_fx_film_grain", raw] for raw in raws])["results"]
     for raw, result in zip(raws, results):
         assert result["grain_motion"] == loaded.core.normalize_settings(raw, "color_fx_film_grain")["grain_motion"], raw
+
+
+LINEAR_CURVES = [
+    [[0.0, 0.1], [1.0, 0.9]],
+    [[0.0, 0.0], [0.5, 0.8], [1.0, 1.0]],
+    [[0.1, 0.2], [0.25, 0.1], [0.4, 0.7], [0.6, 0.3], [0.75, 0.95], [0.9, 0.6]],
+    [[0.0, 0.0], [0.5, 0.2], [0.5, 0.8], [1.0, 1.0]],  # two points at one x
+]
+
+
+def test_linear_curves_are_the_same_in_the_preview_and_the_render(loaded):
+    luts = js([], [[points, "Linear"] for points in LINEAR_CURVES])["luts"]
+    for points, preview in zip(LINEAR_CURVES, luts, strict=True):
+        render = np.array(loaded.fx._curve_to_lut(points, smooth=False)) / 255.0
+        np.testing.assert_allclose(preview, render, atol=1 / 255 + 1e-6, rtol=0, err_msg=str(points))
 
 
 def test_integer_fields_are_the_keys_the_render_truncates(loaded):

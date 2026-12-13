@@ -104,3 +104,9 @@ test("grain motion defaults to Per frame and keeps only the known choices", () =
   assert.equal(motion({ grain_motion: "Static" }), "Static");
   assert.equal(motion({ grain_motion: "sometimes" }), "Per frame");
 });
+
+test("a linear curve follows every point and holds its ends", () => {
+  const lut = core.curveLut([[0.2, 0.1], [0.4, 0.8], [0.8, 0.3]], "Linear");
+  const at = (x) => Math.round(lut[Math.round(x * 255)] * 100) / 100;
+  assert.deepEqual([at(0), at(0.2), at(0.4), at(0.6), at(0.8), at(1)], [0.1, 0.1, 0.8, 0.55, 0.3, 0.3]);
+});

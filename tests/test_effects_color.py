@@ -94,3 +94,20 @@ def test_fixtures_quantization():
         np.testing.assert_allclose(values, np.round(values), atol=1e-4, err_msg=name)
     off_grid = fixtures.array("grad_float") * 255.0
     assert np.abs(off_grid - np.round(off_grid)).max() > 0.4
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        [[0.0, 0.1], [1.0, 0.9]],
+        [[0.0, 0.0], [0.5, 0.8], [1.0, 1.0]],
+        [[0.1, 0.2], [0.25, 0.1], [0.4, 0.7], [0.6, 0.3], [0.75, 0.95], [0.9, 0.6]],
+    ],
+)
+def test_linear_curves_match_a_float64_reference(loaded, points):
+    identity = [[0.0, 0.0], [1.0, 1.0]]
+    curves = {"rgb": points, "r": identity, "g": identity, "b": identity}
+    image = run(loaded, "color_fx_curves", {"curve_mode": "Linear", "all_curves_json": curves})[0].numpy()
+    xs, ys = zip(*points)
+    expected = np.interp(fixtures.array("rgb_basic").astype(np.float64), xs, ys)
+    np.testing.assert_allclose(image, expected, atol=1 / 255 + 1e-6, rtol=0)

@@ -609,13 +609,25 @@ def _curve_to_lut(pts, smooth=True) -> list:
     pts = sorted(pts, key=lambda p: p[0])
     lut = [0] * 256
 
-    if len(pts) == 2 or not smooth:
+    if len(pts) == 2:
         x0, y0 = pts[0]
         x1, y1 = pts[1]
         span = (x1 - x0) or 1.0
         for i in range(256):
             v = i / 255.0
             out = y0 if v < x0 else (y1 if v > x1 else y0 + (v - x0) / span * (y1 - y0))
+            lut[i] = int(np.clip(out * 255, 0, 255))
+    elif not smooth:
+        # Linear must use every point: it was once special-cased to the first two, which silently
+        # dropped the rest. Of points at the same x the later one wins, as in the APP preview.
+        xs, ys = [], []
+        for x, y in pts:
+            if xs and abs(x - xs[-1]) < 1e-6:
+                xs[-1], ys[-1] = x, y
+            else:
+                xs.append(x)
+                ys.append(y)
+        for i, out in enumerate(np.interp(np.arange(256) / 255.0, xs, ys)):
             lut[i] = int(np.clip(out * 255, 0, 255))
     else:
         # Catmull-Rom
