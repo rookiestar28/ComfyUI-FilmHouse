@@ -38,7 +38,7 @@ def run(tmp_path, root, *args):
 def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout)
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4"]
+    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5"]
     assert report["lanes"]["H4"]["embedded settings"]["max"] <= 1
     assert len(report["lanes"]["H3"]["chains"]) == 2
     assert len(report["lanes"]["H1"]["cases"]) == 32
@@ -221,3 +221,17 @@ def test_h4_fails_when_the_host_accepts_what_it_must_refuse(tmp_path, loaded, mo
         match="H4: wrong link type: accepted at queue time, then success; missing preset: accepted at queue time",
     ):
         e2e.lane_h4(None, loaded, directories)
+
+
+def test_h5_fails_when_a_run_reports_no_token(tmp_path, loaded, monkeypatch):
+    directories = {name: tmp_path / name for name in ("input", "output")}
+    for path in directories.values():
+        path.mkdir()
+
+    class LatestOnly:  # a server that keys previews by node id: the last prompt's input for everyone
+        def png(self, path):
+            return 255 - e2e.input_pixels()
+
+    monkeypatch.setattr(e2e, "queue_and_wait", lambda client, prompt: {})
+    with pytest.raises(e2e.LaneFailure, match="H5: the run reports no preview token.*the second prompt's input"):
+        e2e.lane_h5(LatestOnly(), loaded, directories)

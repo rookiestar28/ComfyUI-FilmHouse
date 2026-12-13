@@ -6,6 +6,7 @@ import json
 import hashlib
 import os
 import re
+import secrets
 import threading
 
 from pathlib import Path
@@ -357,10 +358,15 @@ DEFAULT_PRESETS: Dict[str, Dict[str, Dict[str, Any]]] = {
 }
 
 _CACHE_LOCK = threading.Lock()
-_PREVIEW_CACHE: Dict[str, Dict[str, torch.Tensor]] = {}
-PREVIEW_CACHE_MAX_ITEMS = 8
-PREVIEW_CACHE_MAX_BYTES = 512 * 1024 * 1024
+# token -> {"original", "processed", "mask", "node_id"}: one entry per execution, oldest first.
+_PREVIEW_CACHE: Dict[str, Dict[str, Any]] = {}
+# node id -> the token of its latest entry, for the deprecated node-id routes only.
+_NODE_INDEX: Dict[str, str] = {}
+PREVIEW_CACHE_MAX_ITEMS = 32
+PREVIEW_CACHE_MAX_BYTES = 128 * 1024 * 1024
 PREVIEW_CACHE_MAX_LONG_EDGE = 1024
+PREVIEW_KINDS = ("original", "processed", "mask")
+_PREVIEW_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}")  # secrets.token_urlsafe(16): 128 bits
 _ROUTES_REGISTERED = False
 
 
@@ -742,44 +748,14 @@ def delete_preset(name: str, node_type: str = "sharpnessmax") -> None:
         _write_json(_preset_path(key, fallback_name), normalize_settings(fallback_settings, key))
 
 
-def _first_image_bhwc(image: torch.Tensor) -> torch.Tensor:
-    if image.ndim != 4:
-        raise ValueError("Expected image tensor [B,H,W,C] or [B,C,H,W]")
-    if image.shape[-1] in (1, 3, 4):
-        return image[0].detach().cpu().float().clamp(0, 1)
-    return to_bhwc(image)[0].detach().cpu().float().clamp(0, 1)
-
-
-def _first_mask_hw(mask: torch.Tensor) -> torch.Tensor:
-    if mask.ndim == 4:
-        if mask.shape[1] == 1:
-            return mask[0, 0].detach().cpu().float().clamp(0, 1)
-        if mask.shape[-1] == 1:
-            return mask[0, :, :, 0].detach().cpu().float().clamp(0, 1)
-        return mask[0, 0].detach().cpu().float().clamp(0, 1)
-    if mask.ndim == 3:
-        return mask[0].detach().cpu().float().clamp(0, 1)
-    if mask.ndim == 2:
-        return mask.detach().cpu().float().clamp(0, 1)
-    raise ValueError("Expected mask tensor [H,W], [B,H,W], [B,1,H,W] or [B,H,W,1]")
-
-
 def _tensor_to_png_bytes(tensor: torch.Tensor, kind: str) -> bytes:
+    """A stored 8-bit plane ([1,1,H,W] mask or [1,H,W,3] image) as PNG, its bytes unchanged."""
     if Image is None:
         raise RuntimeError("Pillow is required to encode preview PNGs")
-
     if kind == "mask":
-        arr = (_first_mask_hw(tensor).numpy() * 255.0).round().astype("uint8")
-        image = Image.fromarray(arr, mode="L")
+        image = Image.fromarray(tensor[0, 0].numpy(), mode="L")
     else:
-        img = _first_image_bhwc(tensor)
-        if img.shape[-1] == 1:
-            arr = (img[:, :, 0].numpy() * 255.0).round().astype("uint8")
-            image = Image.fromarray(arr, mode="L").convert("RGB")
-        else:
-            arr = (img[:, :, :3].numpy() * 255.0).round().astype("uint8")
-            image = Image.fromarray(arr, mode="RGB")
-
+        image = Image.fromarray(tensor[0].numpy(), mode="RGB")
     buff = io.BytesIO()
     image.save(buff, format="PNG")
     return buff.getvalue()
@@ -844,10 +820,13 @@ def _downscale_mask_for_preview(mask: torch.Tensor, max_long_edge: int = PREVIEW
 
 
 def _trim_preview_cache() -> None:
-    while len(_PREVIEW_CACHE) > PREVIEW_CACHE_MAX_ITEMS or _cache_nbytes() > PREVIEW_CACHE_MAX_BYTES:
-        if not _PREVIEW_CACHE:
-            break
-        _PREVIEW_CACHE.pop(next(iter(_PREVIEW_CACHE)))
+    while _PREVIEW_CACHE and (
+        len(_PREVIEW_CACHE) > PREVIEW_CACHE_MAX_ITEMS or _cache_nbytes() > PREVIEW_CACHE_MAX_BYTES
+    ):
+        token = next(iter(_PREVIEW_CACHE))
+        node_id = _PREVIEW_CACHE.pop(token)["node_id"]
+        if _NODE_INDEX.get(node_id) == token:
+            del _NODE_INDEX[node_id]
 
 
 def _first_frame(tensor: torch.Tensor) -> torch.Tensor:
@@ -855,23 +834,61 @@ def _first_frame(tensor: torch.Tensor) -> torch.Tensor:
     return tensor[:1] if tensor.ndim == 4 else tensor
 
 
+def _to_uint8(tensor: torch.Tensor) -> torch.Tensor:
+    return (tensor * 255.0 + 0.5).clamp(0, 255).to(torch.uint8)
+
+
 def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, processed_bhwc: torch.Tensor,
-                   mask_b1hw: Optional[torch.Tensor]) -> None:
+                   mask_b1hw: Optional[torch.Tensor]) -> Optional[str]:
+    """Store frame 0 of a run and return the token that reads it back."""
     if unique_id is None:
-        return
-    key = str(unique_id)
+        return None
     # The APP shows frame 0 only. Slice before downscaling: a video batch over the byte cap would
-    # evict its own entry. The slice is a view, so the clamp() in each downscale helper must stay a
-    # copy, or the whole batch stays alive without being counted by the cap.
-    payload = {
-        "original": _downscale_bhwc_for_preview(_first_frame(original_bhwc)),
-        "processed": _downscale_bhwc_for_preview(_first_frame(processed_bhwc)),
+    # evict its own entry. The slice is a view, so what is stored must be a copy (_to_uint8 makes
+    # one), or the whole batch stays alive without being counted by the cap.
+    payload: Dict[str, Any] = {
+        "node_id": str(unique_id),
+        "original": _to_uint8(_downscale_bhwc_for_preview(_first_frame(original_bhwc))),
+        "processed": _to_uint8(_downscale_bhwc_for_preview(_first_frame(processed_bhwc))),
     }
     if mask_b1hw is not None:
-        payload["mask"] = _downscale_mask_for_preview(_first_frame(mask_b1hw))
+        payload["mask"] = _to_uint8(_downscale_mask_for_preview(_first_frame(mask_b1hw)))
+    # Guard: the key is a fresh token per execution, never the node id, or two workflows with the same
+    # node id show each other's images.
+    token = secrets.token_urlsafe(16)
     with _CACHE_LOCK:
-        _PREVIEW_CACHE[key] = payload
+        _PREVIEW_CACHE[token] = payload
+        _NODE_INDEX[payload["node_id"]] = token
         _trim_preview_cache()
+    return token
+
+
+def _preview_entry(token: str) -> Optional[Dict[str, Any]]:
+    if not _PREVIEW_TOKEN.fullmatch(token):
+        return None
+    with _CACHE_LOCK:
+        return _PREVIEW_CACHE.get(token)
+
+
+def _latest_entry(node_id: str) -> Optional[Dict[str, Any]]:
+    with _CACHE_LOCK:
+        return _PREVIEW_CACHE.get(_NODE_INDEX.get(node_id, ""))
+
+
+def _preview_kinds(entry: Optional[Dict[str, Any]]) -> list[str]:
+    return sorted(kind for kind in PREVIEW_KINDS if entry and kind in entry)
+
+
+def _preview_response(entry: Optional[Dict[str, Any]], kind: str, missing: str):
+    if kind not in PREVIEW_KINDS:
+        kind = "original"
+    tensor = None if entry is None else entry.get(kind)
+    if tensor is None:
+        return web.Response(status=404, text=missing)
+    try:
+        return web.Response(body=_tensor_to_png_bytes(tensor, kind), content_type="image/png")
+    except Exception as exc:
+        return web.Response(status=500, text=str(exc))
 
 
 def register_preview_routes() -> None:
@@ -879,30 +896,30 @@ def register_preview_routes() -> None:
     if _ROUTES_REGISTERED or PromptServer is None or web is None:
         return
 
+    @PromptServer.instance.routes.get("/orion4d_fxmax/preview/{token}")
+    async def get_orion4d_fxmax_preview(request):
+        entry = _preview_entry(request.match_info.get("token", ""))
+        return _preview_response(entry, request.query.get("kind", "original"), "No preview is stored for this token.")
+
+    @PromptServer.instance.routes.get("/orion4d_fxmax/preview/{token}/status")
+    async def get_orion4d_fxmax_preview_status(request):
+        entry = _preview_entry(request.match_info.get("token", ""))
+        if entry is None:
+            return web.Response(status=404, text="No preview is stored for this token.")
+        return web.json_response({"available": _preview_kinds(entry)})
+
+    # Deprecated, kept for one release: these two serve the latest run of a node id, which may belong
+    # to another workflow. The APP asks by token.
     @PromptServer.instance.routes.get("/orion4d_fxmax/image/{node_id}")
     async def get_orion4d_fxmax_image(request):
-        node_id = request.match_info.get("node_id", "")
+        entry = _latest_entry(request.match_info.get("node_id", ""))
         kind = request.query.get("kind", "original")
-        if kind not in {"original", "processed", "mask"}:
-            kind = "original"
-        with _CACHE_LOCK:
-            node_cache = _PREVIEW_CACHE.get(str(node_id))
-            tensor = None if node_cache is None else node_cache.get(kind)
-        if tensor is None:
-            return web.Response(status=404, text="No cached preview is available for this node yet.")
-        try:
-            png = _tensor_to_png_bytes(tensor, kind)
-            return web.Response(body=png, content_type="image/png")
-        except Exception as exc:
-            return web.Response(status=500, text=str(exc))
+        return _preview_response(entry, kind, "No cached preview is available for this node yet.")
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/status/{node_id}")
     async def get_orion4d_fxmax_status(request):
         node_id = request.match_info.get("node_id", "")
-        with _CACHE_LOCK:
-            node_cache = _PREVIEW_CACHE.get(str(node_id))
-            available = sorted(node_cache.keys()) if node_cache else []
-        return web.json_response({"node_id": node_id, "available": available})
+        return web.json_response({"node_id": node_id, "available": _preview_kinds(_latest_entry(node_id))})
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/presets/{node_type}")
     async def list_orion4d_presets_for_type(request):
@@ -1202,8 +1219,10 @@ class _PresetAppNodeBase:
             out_mask = mask_b1hw[:, 0, :, :]
 
         # The preview has no alpha display: both sides are stored as RGB.
-        _store_preview(unique_id, rgb_bhwc, out_bhwc, mask_b1hw)
-        return (merge_channels(out_bhwc, alpha), out_mask)
+        token = _store_preview(unique_id, rgb_bhwc, out_bhwc, mask_b1hw)
+        # Interim name, like the routes; M6-02 renames them together.
+        ui = {} if token is None else {"orion4d_fxmax_preview": [{"token": token}]}
+        return {"ui": ui, "result": (merge_channels(out_bhwc, alpha), out_mask)}
 
 
 class Orion4DFXMaxNode(_PresetAppNodeBase):

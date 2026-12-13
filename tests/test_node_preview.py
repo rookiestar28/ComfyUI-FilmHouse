@@ -1,0 +1,120 @@
+"""M2-01: every execution stores its preview under its own token."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import re
+
+import fixtures
+import golden_cases
+import numpy as np
+import torch
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+from PIL import Image
+
+BASE = "/orion4d_fxmax"
+TOKEN = re.compile(r"[A-Za-z0-9_-]{22}")
+
+
+def run(loaded, image, unique_id="5", mask=None) -> dict:
+    node = loaded.node_class("clarity")()
+    preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
+    return node.apply(image, preset, payload, mask=mask, unique_id=unique_id)
+
+
+def token_of(response: dict) -> str:
+    ((entry,),) = response["ui"].values()
+    return entry["token"]
+
+
+def fetch(loaded, *paths):
+    """(status, body) of each path, in order."""
+
+    async def session():
+        app = web.Application()
+        app.add_routes(loaded.routes)
+        async with TestClient(TestServer(app)) as client:
+            answers = []
+            for path in paths:
+                response = await client.get(f"{BASE}/{path}")
+                answers.append((response.status, await response.read()))
+            return answers
+
+    return asyncio.run(session())
+
+
+def pixels(body: bytes) -> np.ndarray:
+    return np.asarray(Image.open(io.BytesIO(body)))
+
+
+def eight_bit(image: torch.Tensor) -> np.ndarray:
+    return (image[0] * 255.0 + 0.5).to(torch.uint8).numpy()
+
+
+def test_apply_returns_a_fresh_128_bit_token_with_its_result(loaded, presets_dir, preview_cache, monkeypatch):
+    sizes = []
+    urlsafe = loaded.core.secrets.token_urlsafe
+    monkeypatch.setattr(loaded.core.secrets, "token_urlsafe", lambda size: sizes.append(size) or urlsafe(size))
+    image = fixtures.tensor("rgb_basic")
+    first, second = run(loaded, image), run(loaded, image)
+    assert set(first) == {"ui", "result"} and list(first["ui"]) == ["orion4d_fxmax_preview"]
+    assert len(first["result"]) == 2 and first["result"][0].shape == image.shape
+    assert TOKEN.fullmatch(token_of(first)) and token_of(first) != token_of(second)
+    assert sizes == [16, 16]
+
+
+def test_without_a_node_id_nothing_is_stored(loaded, presets_dir, preview_cache):
+    response = run(loaded, fixtures.tensor("rgb_basic"), unique_id=None)
+    assert response["ui"] == {} and not preview_cache and not loaded.core._NODE_INDEX
+
+
+def test_two_runs_of_one_node_id_keep_their_own_previews(loaded, presets_dir, preview_cache):
+    one = fixtures.tensor("rgb_basic")
+    two = 1.0 - one
+    first = token_of(run(loaded, one))
+    second = token_of(run(loaded, two, mask=fixtures.tensor("mask_soft")))
+    answers = fetch(
+        loaded,
+        f"preview/{first}?kind=original",
+        f"preview/{second}?kind=original",
+        "image/5?kind=original",
+        f"preview/{first}/status",
+        f"preview/{second}/status",
+        f"preview/{first}?kind=mask",
+        f"preview/{second}?kind=mask",
+        f"preview/{first}?kind=node_id",
+    )
+    assert [status for status, _ in answers] == [200, 200, 200, 200, 200, 404, 200, 200]
+    assert np.array_equal(pixels(answers[0][1]), eight_bit(one))
+    assert np.array_equal(pixels(answers[1][1]), eight_bit(two))
+    assert answers[2][1] == answers[1][1], "the deprecated node-id route shows the latest run"
+    assert answers[3][1] == b'{"available": ["original", "processed"]}'
+    assert answers[4][1] == b'{"available": ["mask", "original", "processed"]}'
+    assert answers[7][1] == answers[0][1], "an unknown kind reads the original"
+
+
+def test_unknown_and_malformed_tokens_are_not_found(loaded, presets_dir, preview_cache):
+    token = token_of(run(loaded, fixtures.tensor("rgb_basic")))
+    bad = ["A" * 22, "short", token + "a", token[:-1] + ".", "5"]
+    paths = [f"preview/{value}{suffix}" for value in bad for suffix in ("?kind=original", "/status")]
+    for status, body in fetch(loaded, *paths):
+        assert status == 404 and token.encode() not in body
+
+
+def test_trimming_keeps_the_node_index_consistent(loaded, presets_dir, preview_cache, monkeypatch):
+    monkeypatch.setattr(loaded.core, "PREVIEW_CACHE_MAX_ITEMS", 3)
+    image = fixtures.tensor("rgb_basic")
+    tokens = [token_of(run(loaded, image, unique_id=node_id)) for node_id in ("a", "b", "a", "c", "d")]
+    assert list(preview_cache) == tokens[2:]
+    assert loaded.core._NODE_INDEX == {"a": tokens[2], "c": tokens[3], "d": tokens[4]}
+    assert [status for status, _ in fetch(loaded, "image/b", f"preview/{tokens[0]}", "image/a")] == [404, 404, 200]
+
+
+def test_the_cache_stores_rounded_downscaled_bytes(loaded, preview_cache):
+    image = torch.full((1, 1000, 2000, 3), 0.501)  # 255x = 127.8: rounds to 128, truncates to 127
+    loaded.core._store_preview("1", image, image, torch.full((1, 1, 1000, 2000), 0.999))
+    (entry,) = preview_cache.values()
+    assert entry["original"].shape == (1, 512, 1024, 3) and entry["mask"].shape == (1, 1, 512, 1024)
+    assert entry["original"].unique().tolist() == [128] and entry["mask"].unique().tolist() == [255]

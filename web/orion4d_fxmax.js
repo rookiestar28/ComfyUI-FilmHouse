@@ -3,7 +3,7 @@ import {
   APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
   accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
   curveLut, extractFirstVideoFrame, filmPreviewNoise, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
-  parseCurvesPayload, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, stepValue,
+  parseCurvesPayload, previewCacheRoot, previewToken, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, stepValue,
 } from "./fxmax_ui_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
@@ -1933,7 +1933,13 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const stamp = Date.now();
     const source = resolvePreviewSource(node, previewGraph, "image");
     const maskSource = resolvePreviewSource(node, previewGraph, "mask");
-    const cacheUrl = (kind) => `${BACKEND_BASE}/image/${encodeURIComponent(node.id)}?kind=${kind}&t=${stamp}`;
+    // One root for the frame and its mask, so the two never come from different runs.
+    const isStored = (url) => fetchJSON(`${url}?t=${stamp}`).then(() => true, () => false);
+    let root = null;
+    const cacheUrl = async (kind) => {
+      root ??= previewCacheRoot(BACKEND_BASE, node.id, node.__o4dPreviewToken, isStored);
+      return `${await root}?kind=${kind}&t=${stamp}`;
+    };
     const fresh = (url) => `${url}${url.includes("?") ? "&" : "?"}t=${stamp}`;
     const still = async (url) => {
       const img = await loadImage(url);
@@ -1948,7 +1954,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
         (video) => ({ data: imageDataFromImage(video), width: video.videoWidth, height: video.videoHeight }),
         { document, startTime },
       ),
-      loadCache: () => still(cacheUrl("original")),
+      loadCache: async () => still(await cacheUrl("original")),
     });
     setSource(row);
     resolution.textContent = resolutionLabel(row.tone, frame, frame?.data);
@@ -1965,7 +1971,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       try { mask = await loadImage(fresh(maskSource.url)); } catch (_) { mask = null; }
     }
     if (!mask) {
-      try { mask = await loadImage(cacheUrl("mask")); } catch (_) { mask = null; }
+      try { mask = await loadImage(await cacheUrl("mask")); } catch (_) { mask = null; }
     }
 
     sourceData = frame.data;
@@ -2198,6 +2204,13 @@ app.registerExtension({
       }
       this.setSize([360, Math.max(this.size?.[1] || 0, 150)]);
       return ret;
+    };
+
+    const onExecuted = nodeType.prototype.onExecuted;
+    nodeType.prototype.onExecuted = function (output) {
+      onExecuted?.apply(this, arguments);
+      const token = previewToken(output);
+      if (token) this.__o4dPreviewToken = token;
     };
 
     const onDrawForeground = nodeType.prototype.onDrawForeground;

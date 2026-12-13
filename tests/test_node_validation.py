@@ -75,8 +75,8 @@ def test_embedded_settings_render_without_the_preset_file(loaded, presets_dir):
     loaded.core.save_preset("Here", SETTINGS, "clarity")
     node = loaded.node_class("clarity")()
     image = fixtures.tensor("rgb_basic")
-    expected = node.apply(image, "Here", "")[0]
-    assert torch.equal(node.apply(image, MISSING, embedded())[0], expected)
+    expected = node.apply(image, "Here", "")["result"][0]
+    assert torch.equal(node.apply(image, MISSING, embedded())["result"][0], expected)
     assert not torch.equal(expected, image)
 
 

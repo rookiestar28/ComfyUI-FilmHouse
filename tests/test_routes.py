@@ -32,6 +32,8 @@ def test_route_table_is_complete(loaded):
     assert registered == {
         ("GET", f"{BASE}/image/{{node_id}}"),
         ("GET", f"{BASE}/status/{{node_id}}"),
+        ("GET", f"{BASE}/preview/{{token}}"),
+        ("GET", f"{BASE}/preview/{{token}}/status"),
         ("GET", f"{BASE}/presets/{{node_type}}"),
         ("GET", f"{BASE}/presets"),
         ("GET", f"{BASE}/preset/{{node_type}}/{{preset_name}}"),
@@ -157,12 +159,13 @@ def test_preview_status_without_mask(loaded, presets_dir, preview_cache):
     assert status_code == 404 and status["available"] == ["original", "processed"]
 
 
-def test_preview_cache_keeps_at_most_eight_entries(loaded, presets_dir, preview_cache):
+def test_preview_cache_keeps_at_most_32_entries(loaded, presets_dir, preview_cache):
     node = loaded.node_class("texture")()
     preset, payload = golden_cases.node_inputs(loaded, "texture", {})
-    for index in range(10):
+    for index in range(40):
         node.apply(fixtures.tensor("rgb_basic"), preset, payload, unique_id=str(index))
-    assert list(preview_cache) == [str(index) for index in range(2, 10)]
+    assert [entry["node_id"] for entry in preview_cache.values()] == [str(index) for index in range(8, 40)]
+    assert list(loaded.core._NODE_INDEX) == [str(index) for index in range(8, 40)]
 
 
 def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_cache, monkeypatch):
@@ -171,13 +174,16 @@ def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_
     frames = torch.cat([fixtures.tensor("rgb_basic") * (1.0 - index / 10) for index in range(8)])
     masks = torch.cat([fixtures.tensor("mask_soft") * (1.0 - index / 10) for index in range(8)])
     preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
-    out, _ = loaded.node_class("clarity")().apply(frames, preset, payload, mask=masks, unique_id="9")
+    out, _ = loaded.node_class("clarity")().apply(frames, preset, payload, mask=masks, unique_id="9")["result"]
 
-    entry = preview_cache["9"]
-    assert {kind: value.shape[0] for kind, value in entry.items()} == {"original": 1, "processed": 1, "mask": 1}
-    assert torch.equal(entry["original"][0], frames[0])
-    assert torch.equal(entry["processed"][0], out[0].cpu())
-    for value in entry.values():  # a view would keep the whole batch alive, uncounted by the cap
+    (entry,) = preview_cache.values()
+    planes = {kind: entry[kind] for kind in loaded.core.PREVIEW_KINDS}
+    assert {kind: (value.shape[0], value.dtype) for kind, value in planes.items()} == {
+        kind: (1, torch.uint8) for kind in planes
+    }
+    assert torch.equal(entry["original"][0], (frames[0] * 255.0 + 0.5).to(torch.uint8))
+    assert torch.equal(entry["processed"][0], (out[0] * 255.0 + 0.5).to(torch.uint8))
+    for value in planes.values():  # a view would keep the whole batch alive, uncounted by the cap
         assert value.untyped_storage().nbytes() == value.element_size() * value.nelement()
 
     async def scenario(client):
@@ -189,6 +195,13 @@ def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_
     assert np.abs(pixels - frames[0].numpy()).max() <= 1.0 / 255.0
 
 
-def test_one_full_size_preview_entry_fits_the_cap(loaded):
-    largest = 1024 * 1024 * 4 * (4 + 4 + 1)  # RGBA original and processed, one mask, float32
-    assert loaded.core.PREVIEW_CACHE_MAX_ITEMS * largest < loaded.core.PREVIEW_CACHE_MAX_BYTES
+def test_full_size_entries_stay_within_the_byte_cap(loaded, preview_cache):
+    image = torch.zeros((1, 1024, 1024, 3))
+    loaded.core._store_preview("1", image, image, torch.zeros((1, 1, 1024, 1024)))
+    one = 1024 * 1024 * (3 + 3 + 1)  # 8-bit RGB original and processed, one mask
+    assert loaded.core._cache_nbytes() == one
+    for index in range(2, 24):
+        loaded.core._store_preview(str(index), image, image, torch.zeros((1, 1, 1024, 1024)))
+    assert loaded.core._cache_nbytes() <= loaded.core.PREVIEW_CACHE_MAX_BYTES == 128 * 1024 * 1024
+    assert len(preview_cache) == loaded.core.PREVIEW_CACHE_MAX_BYTES // one
+    assert set(loaded.core._NODE_INDEX.values()) == set(preview_cache)

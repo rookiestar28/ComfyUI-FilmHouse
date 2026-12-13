@@ -537,8 +537,24 @@ const FAILURES = {
   load: "cannot be loaded here",
 };
 
+// The token an executed node reports, or null. A run that ends while its workflow is not the active
+// tab delivers none.
+export function previewToken(output) {
+  return output?.orion4d_fxmax_preview?.[0]?.token || null;
+}
+
+// Where the APP reads a node's server cache: this node's own run while its token is still stored,
+// else the latest run of the node id (a deprecated route, which may serve another workflow's run).
+export async function previewCacheRoot(backend, nodeId, token, isStored) {
+  if (token) {
+    const own = `${backend}/preview/${encodeURIComponent(token)}`;
+    if (await isStored(`${own}/status`)) return own;
+  }
+  return `${backend}/image/${encodeURIComponent(nodeId)}`;
+}
+
 // The frame the APP should show and the text of its source row. The selected file wins over the
-// server cache: the cache is keyed by node id only, so it may show a file selected earlier.
+// server cache: the cache holds the last run's input, which may be a file selected earlier.
 // Each injected loader resolves to {data, width, height} or rejects.
 export async function loadPreviewFrame(source, { loadImage, loadVideo, loadCache }) {
   let failure = "";

@@ -307,7 +307,7 @@ def run_case(loaded: LoadedPackage, node_type: str, case: Case, variant: str) ->
         preset,
         payload,
         mask=fixtures.tensor(case.mask) if variant == "mask" else None,
-    )
+    )["result"]
     return image.detach().cpu().numpy().copy(), mask.detach().cpu().numpy().copy()
 
 

@@ -70,7 +70,10 @@ class Element extends Events {
 // A preset the stand-in server does not have: it answers with another one and says so.
 const GONE = { success: true, name: "Gone", fallback: true, substituted: "Soft Portrait", settings: {} };
 
-async function open(comfyClass, { cachedFrame = true, preset = "Soft Portrait", raw = "" } = {}) {
+async function open(comfyClass, options = {}) {
+  const { cachedFrame = true, preset = "Soft Portrait", raw = "", token, stored = true } = options;
+  const images = [];
+  let extension;
   const body = new Element("body");
   const window = new Events();
   const document = {
@@ -81,7 +84,10 @@ async function open(comfyClass, { cachedFrame = true, preset = "Soft Portrait", 
   const Image = class {
     naturalWidth = 4;
     naturalHeight = 3;
-    set src(url) { queueMicrotask(() => (cachedFrame && url.includes("original") ? this.onload?.() : this.onerror?.(new Error("404")))); }
+    set src(url) {
+      images.push(url.replace(/[?&]t=\d+/g, ""));
+      queueMicrotask(() => (cachedFrame && url.includes("original") ? this.onload?.() : this.onerror?.(new Error("404"))));
+    }
   };
   const ImageData = class {
     constructor(data, width, height) {
@@ -92,13 +98,17 @@ async function open(comfyClass, { cachedFrame = true, preset = "Soft Portrait", 
   const requests = [];
   const fetch = async (url, options = {}) => {
     requests.push(`${options.method || "GET"} ${url}`);
+    if (url.includes("/preview/") && !stored) return { ok: false, status: 404, text: async () => "Not found" };
     const reply = url.includes("/preset/") && url.includes("/Gone?")
       ? GONE : { success: true, name: "Soft Portrait", presets: ["Soft Portrait"], settings: {} };
     return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) };
   };
   const names = {
     ...core, document, window, Image, ImageData, fetch,
-    app: { canvas: {}, graph: { setDirtyCanvas() {}, change() {}, getNodeById: () => null, links: {} }, registerExtension() {} },
+    app: {
+      canvas: {}, graph: { setDirtyCanvas() {}, change() {}, getNodeById: () => null, links: {} },
+      registerExtension(value) { extension = value; },
+    },
     ResizeObserver: class { observe() {} disconnect() {} },
     setTimeout: (fn) => { fn(); return 0; },
     clearTimeout: () => {},
@@ -112,11 +122,13 @@ async function open(comfyClass, { cachedFrame = true, preset = "Soft Portrait", 
     id: 7, comfyClass, inputs: [], setDirtyCanvas() {},
     widgets: [{ name: "preset", value: preset, options: { values: [] } }, { name: "raw_settings", value: raw }],
   };
+  if (token) node.__o4dPreviewToken = token;
   await openApp(node);
   await settle();
   const overlay = body.one("ppx-overlay");
   return {
-    body, overlay, window, node, requests, syncFromPreset, message: () => overlay.one("ppx-message").textContent,
+    body, overlay, window, node, requests, images, extension, syncFromPreset,
+    message: () => overlay.one("ppx-message").textContent,
   };
 }
 
@@ -235,4 +247,30 @@ test("picking a missing preset on the node embeds nothing", async () => {
   const before = node.widgets[1].value;
   await syncFromPreset(node, { nodeType: "clarity" }, "Gone");
   assert.equal(node.widgets[1].value, before);
+});
+
+const cacheReads = async (options) => {
+  const { images } = await open("Orion4D_FXMax_Clarity", options);
+  for (let i = 0; i < 5; i += 1) await settle();
+  return images.map((url) => url.replace(/^.*\/orion4d_fxmax\//, ""));
+};
+
+test("the APP reads the frame and its mask from the node's own run", async () => {
+  assert.deepEqual(await cacheReads({ token: "abc" }), ["preview/abc?kind=original", "preview/abc?kind=mask"]);
+});
+
+test("an evicted token, or none, reads the node id for both", async () => {
+  const legacy = ["image/7?kind=original", "image/7?kind=mask"];
+  assert.deepEqual(await cacheReads({ token: "abc", stored: false }), legacy);
+  assert.deepEqual(await cacheReads({}), legacy);
+});
+
+test("an executed node keeps the token of its run", async () => {
+  const { extension } = await open("Orion4D_FXMax_Clarity");
+  const nodeType = { prototype: {} };
+  await extension.beforeRegisterNodeDef(nodeType, { name: "Orion4D_FXMax_Clarity" });
+  const node = {};
+  nodeType.prototype.onExecuted.call(node, { orion4d_fxmax_preview: [{ token: "abc" }] });
+  nodeType.prototype.onExecuted.call(node, {});
+  assert.equal(node.__o4dPreviewToken, "abc");
 });

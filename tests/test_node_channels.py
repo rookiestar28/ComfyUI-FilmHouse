@@ -17,7 +17,7 @@ import torch
 def run(loaded, node_type, image, mask=None, unique_id=None):
     node = loaded.node_class(node_type)()
     preset, payload = golden_cases.node_inputs(loaded, node_type, {})
-    return node.apply(image, preset, payload, mask=mask, unique_id=unique_id)
+    return node.apply(image, preset, payload, mask=mask, unique_id=unique_id)["result"]
 
 
 def rgba() -> torch.Tensor:
@@ -98,7 +98,7 @@ def test_alpha_is_kept_per_frame(loaded):
 def test_the_preview_cache_holds_rgb_only(loaded, preview_cache, source):
     image = source()
     run(loaded, "clarity", image, unique_id="7")
-    entry = preview_cache["7"]
+    (entry,) = preview_cache.values()
     assert entry["original"].shape == entry["processed"].shape == (1, 64, 96, 3)
     expected = image[..., :3] if image.shape[-1] == 4 else image[..., :1].repeat(1, 1, 1, 3)
-    assert torch.equal(entry["original"], expected)
+    assert torch.equal(entry["original"], (expected * 255.0 + 0.5).to(torch.uint8))

@@ -22,5 +22,7 @@ def presets_dir(loaded, tmp_path, monkeypatch):
 @pytest.fixture
 def preview_cache(loaded):
     loaded.core._PREVIEW_CACHE.clear()
+    loaded.core._NODE_INDEX.clear()
     yield loaded.core._PREVIEW_CACHE
     loaded.core._PREVIEW_CACHE.clear()
+    loaded.core._NODE_INDEX.clear()

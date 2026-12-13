@@ -46,7 +46,8 @@ ROUTE_BASE = "/orion4d_fxmax"
 INPUT_NAME = "fxmax_rgb_basic.png"
 FIXTURE_SCRIPT = REPO_ROOT / "scripts" / "make_video_fixtures.py"
 OWNER_PORT = 8188  # ComfyUI's default port: a host the harness did not start may be listening there.
-PREVIEW_CACHE_SIZE = 8
+PREVIEW_CHECKED = 8  # how many of H1's last previews H2 reads back by node id
+SECOND_INPUT_NAME = "fxmax_rgb_inverted.png"
 STARTUP_TIMEOUT = 180.0
 SERVE_CAP = 1800.0  # seconds a --serve host stays up at most
 PROMPT_TIMEOUT = 60.0
@@ -506,7 +507,7 @@ def lane_h2(client: Client, loaded, directories: dict, h1: dict) -> dict:
         raise LaneFailure("H2: the default preset list is not sharpnessmax")
 
     # The preview cache keeps the last entries only, so ask for the nodes that ran last.
-    recent = h1["cases"][-PREVIEW_CACHE_SIZE:]
+    recent = h1["cases"][-PREVIEW_CHECKED:]
     for result in recent:
         node_id = result["node_id"]
         status = client.json("GET", f"{ROUTE_BASE}/status/{node_id}")
@@ -630,6 +631,54 @@ def lane_h4(client: Client, loaded, directories: dict) -> dict:
     return results
 
 
+def lane_h5(client: Client, loaded, directories: dict) -> dict:
+    """Two prompts with the same node id: each run's token reads its own preview."""
+    first, second = input_pixels(), 255 - input_pixels()
+    for name, pixels in ((INPUT_NAME, first), (SECOND_INPUT_NAME, second)):
+        Image.fromarray(pixels, "RGB").save(directories["input"] / name)
+    class_types = {cls.NODE_TYPE: name for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items()}
+    node_type, node_id = "clarity", "5"
+    preset, raw = golden_cases.node_inputs(loaded, node_type, {})
+
+    def token_of(input_name: str) -> str | None:
+        prompt = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": input_name}},
+            node_id: {
+                "class_type": class_types[node_type],
+                "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw},
+            },
+            "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": "e2e_h5"}},
+        }
+        entries = queue_and_wait(client, prompt).get(node_id, {}).get("orion4d_fxmax_preview", [])
+        return entries[0].get("token") if entries else None
+
+    # The first prompt twice: the second time the host replays its cached output, token included.
+    token, replayed, other = token_of(INPUT_NAME), token_of(INPUT_NAME), token_of(SECOND_INPUT_NAME)
+    latest = client.png(f"{ROUTE_BASE}/image/{node_id}?kind=original")
+    if not token or not other:
+        shown = "the second prompt's input" if np.array_equal(latest, second) else "another image"
+        raise LaneFailure(f"H5: the run reports no preview token, and /image/{node_id} shows {shown} to both")
+    if replayed != token:
+        raise LaneFailure(f"H5: the cached run reports the token {replayed}, the run itself {token}")
+    if other == token:
+        raise LaneFailure("H5: both prompts report one token")
+    for name, own, pixels in (("first", token, first), ("second", other, second)):
+        if not np.array_equal(client.png(f"{ROUTE_BASE}/preview/{own}?kind=original"), pixels):
+            raise LaneFailure(f"H5: the {name} prompt's token does not read its own input")
+        status = client.json("GET", f"{ROUTE_BASE}/preview/{own}/status")
+        if status["available"] != ["original", "processed"]:
+            raise LaneFailure(f"H5: preview status of the {name} prompt: {status}")
+        if client.request("GET", f"{ROUTE_BASE}/preview/{own}?kind=mask")[0] != 404:
+            raise LaneFailure(f"H5: the {name} prompt has a mask preview without a mask")
+    if not np.array_equal(latest, second):
+        raise LaneFailure(f"H5: the deprecated /image/{node_id} does not show the latest run")
+    for suffix in ("?kind=original", "/status"):
+        found = client.request("GET", f"{ROUTE_BASE}/preview/{'A' * 22}{suffix}")[0]
+        if found != 404:
+            raise LaneFailure(f"H5: an unknown token answers {found}")
+    return {"node_id": node_id, "tokens_differ": True, "replayed_on_cache_hit": True}
+
+
 # ---------------------------------------------------------------- serve
 
 
@@ -668,6 +717,7 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
         lanes["H3"] = lambda: lane_h3(client, loaded, directories)
         if not options.gpu_lane:
             lanes["H4"] = lambda: lane_h4(client, loaded, directories)
+            lanes["H5"] = lambda: lane_h5(client, loaded, directories)
     for name, lane in lanes.items():
         begin = time.monotonic()
         detail = lane()

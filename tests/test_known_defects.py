@@ -16,7 +16,7 @@ import torch
 def run(loaded, node_type, settings=None, fixture="rgb_basic", mask=None):
     node = loaded.node_class(node_type)()
     preset, payload = golden_cases.node_inputs(loaded, node_type, settings or {})
-    return node.apply(fixtures.tensor(fixture), preset, payload, mask=mask)
+    return node.apply(fixtures.tensor(fixture), preset, payload, mask=mask)["result"]
 
 
 def pin(reason: str, raises=AssertionError):

@@ -16,6 +16,8 @@
 | Characterization goldens, all 16 node types | `test_goldens.py`, gate stage `goldens` | covered |
 | Settings, `raw_settings`, fingerprints, `IS_CHANGED`, preset names | `test_settings.py` | covered |
 | HTTP routes and preview cache | `test_routes.py` | covered with a fake `server` module |
+| Preview per execution: `ui` token, token routes, trimming with the node index, 8-bit entries, the limits; the APP's token, eviction and no-token fallbacks | `test_node_preview.py`, `test_routes.py`, `js/preview_token.test.mjs`, `js/app_open.test.mjs` | covered |
+| Two clients with one node id on a real host | lane H5 (`scripts/run_comfyui_e2e.py`) | needs a host window; the lane itself is tested against the fake host |
 | Import without ComfyUI, public node contract | `test_import.py`, gate stage `import` | covered |
 | Former known defects (no open pin) | `test_known_defects.py` | covered |
 | Web script syntax | gate stage `web` | syntax only |

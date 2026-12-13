@@ -2,14 +2,17 @@
 
 It implements only what the harness uses: startup arguments, loading the node package from
 --base-directory, /system_stats, /object_info, /prompt (with the refusals the lanes look for),
-/history, LoadImage, EmptyLatentImage, SaveImage, and the package's own routes. Passing against it says nothing about a real host.
+/history, LoadImage, EmptyLatentImage, SaveImage, a node's `ui` output, its replay when the same
+node runs again on the same inputs, and the package's own routes. Passing against it says nothing about a real host.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import inspect
+import json
 import sys
 import types
 import uuid
@@ -73,6 +76,18 @@ def main() -> None:
                 errors[node_id] = {"errors": found}
         return errors
 
+    cache: dict = {}
+
+    def signature(prompt: dict, node_id: str) -> str:
+        node = prompt[node_id]
+        values = {
+            name: signature(prompt, value[0]) if isinstance(value, list) else value
+            for name, value in node["inputs"].items()
+        }
+        if node["class_type"] == "LoadImage":
+            values["bytes"] = hashlib.sha256((inputs / values["image"]).read_bytes()).hexdigest()
+        return json.dumps([node_id, node["class_type"], values], sort_keys=True)
+
     def execute(prompt: dict) -> dict:
         results: dict = {}
         saved: dict = {}
@@ -88,11 +103,16 @@ def main() -> None:
                 Image.fromarray(np.clip(255.0 * image, 0, 255).astype(np.uint8)).save(outputs / name)
                 saved[node_id] = {"images": [{"filename": name, "subfolder": "", "type": "output"}]}
             else:
-                instance = classes[node["class_type"]]()
-                links = {name: results[link[0]][link[1]] for name, link in values.items() if isinstance(link, list)}
-                results[node_id] = instance.apply(
-                    preset=values["preset"], raw_settings=values["raw_settings"], unique_id=node_id, **links
-                )
+                key = signature(prompt, node_id)
+                if key not in cache:
+                    instance = classes[node["class_type"]]()
+                    links = {name: results[link[0]][link[1]] for name, link in values.items() if isinstance(link, list)}
+                    cache[key] = instance.apply(
+                        preset=values["preset"], raw_settings=values["raw_settings"], unique_id=node_id, **links
+                    )
+                results[node_id] = cache[key]["result"]
+                if cache[key]["ui"]:
+                    saved[node_id] = cache[key]["ui"]
         return saved
 
     @routes.get("/system_stats")
