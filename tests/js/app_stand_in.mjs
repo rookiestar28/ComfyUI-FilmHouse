@@ -64,9 +64,19 @@ class Element extends Events {
   blur() {}
 }
 
-export async function loadApp(web = new URL("../../web/", import.meta.url)) {
+const moduleUrl = (text) => `data:text/javascript;charset=utf-8,${encodeURIComponent(text)}`;
+
+// The two modules without ComfyUI in them. A data: URL resolves no relative import, so the preview
+// core's is pointed at the same URL as the UI core: one instance of it, as in the browser.
+export async function loadModules(web = new URL("../../web/", import.meta.url)) {
   const read = (name) => readFile(new URL(name, web), "utf8");
-  const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("fxmax_ui_core.js"))}`);
+  const coreUrl = moduleUrl(await read("fxmax_ui_core.js"));
+  const preview = (await read("fxmax_preview_core.js")).replace('"./fxmax_ui_core.js"', JSON.stringify(coreUrl));
+  return { core: await import(coreUrl), preview: await import(moduleUrl(preview)), read };
+}
+
+export async function loadApp(web = new URL("../../web/", import.meta.url)) {
+  const { core, preview, read } = await loadModules(web);
   const source = (await read("orion4d_fxmax.js")).replace(/\r\n/g, "\n").replace(/^import\s[\s\S]*?from\s+"[^"]+";\n/gm, "");
 
   async function open(comfyClass, options = {}) {
@@ -118,7 +128,7 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
     // The frontend's API client, as far as the APP uses it: every route gets the prefix and /api.
     const apiURL = (route) => `${apiBase}${route.startsWith("/api") ? "" : "/api"}${route}`;
     const names = {
-      ...core, document, window, Image, ImageData, fetch: options.fetch ?? fetch,
+      ...core, ...preview, document, window, Image, ImageData, fetch: options.fetch ?? fetch,
       api: { api_base: apiBase, apiURL, fetchApi: (route, init) => (options.fetch ?? fetch)(apiURL(route), init) },
       app: {
         canvas: {}, graph: appGraph ?? { setDirtyCanvas() {}, change() {}, getNodeById: () => null, links: {} },
@@ -131,6 +141,8 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       prompt: () => "Mine",
       console: { ...console, warn: () => {} },
     };
+    // To see what the APP hands to the preview math.
+    if (options.applyPreviewEffect) names.applyPreviewEffect = options.applyPreviewEffect;
     const [openApp, syncFromPreset] = new Function(...Object.keys(names),
       `${source}\nreturn [openSharpnessApp, syncEmbeddedSettingsFromSelectedPreset];`)(...Object.values(names));
     const node = {

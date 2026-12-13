@@ -457,17 +457,60 @@ function videoSource(node, widgetName, loader, origin, toUrl) {
   return { kind: "video", url: file.url, name: file.filename, loader, asImage: /\.gif$/i.test(file.filename), params, origin };
 }
 
+// The loaders whose MASK output can be worked out from their file.
+const MASK_LOADERS = new Set(["LoadImage", "LoadImageOutput", "LoadImageMask"]);
+
+// Their MASK as ComfyUI computes it (nodes.py at the approved host revision): LoadImage and
+// LoadImageOutput give 1 - alpha, zeros without alpha; LoadImageMask gives that for "alpha", else the
+// chosen color channel. `maskRule` names it for maskFromPixels. From the file itself: the preview a node
+// shows may be re-encoded without its alpha.
+function maskFileSource(node, type, origin, toUrl = (route) => route) {
+  let rule = "inverseAlpha";
+  if (type === "LoadImageMask") {
+    const channel = widgetValue(node, "channel");
+    if (isLinked(node, "channel") || !["alpha", "red", "green", "blue"].includes(channel)) return null;
+    if (channel !== "alpha") rule = channel;
+  }
+  const file = isLinked(node, "image") ? null : viewFile(widgetValue(node, "image"));
+  if (!file) return null;
+  // A color channel is read without the alpha, which would take the color of transparent pixels from the
+  // canvas. A JPEG has none, and re-encoding it could lose its orientation tag.
+  const plain = rule === "inverseAlpha" || /\.jpe?g$/i.test(file.filename);
+  return { kind: "image", url: toUrl(plain ? file.url : `${file.url}&channel=rgb`), name: file.filename, maskRule: rule, origin };
+}
+
+// A mask in [0, 1] from RGBA bytes. Without a rule (the mask of the last run, or what another node
+// shows): the alpha when any of it is transparent, else the luminance.
+export function maskFromPixels(data, rule) {
+  const mask = new Float32Array(data.length / 4);
+  const channel = { red: 0, green: 1, blue: 2 }[rule];
+  let hasAlpha = false;
+  if (!rule) {
+    for (let p = 3; p < data.length; p += 4) {
+      if (data[p] < 250) { hasAlpha = true; break; }
+    }
+  }
+  for (let i = 0, p = 0; i < mask.length; i++, p += 4) {
+    if (rule === "inverseAlpha") mask[i] = 1 - data[p + 3] / 255;
+    else if (channel !== undefined) mask[i] = data[p + channel] / 255;
+    else mask[i] = hasAlpha ? data[p + 3] / 255 : (data[p] * 0.2126 + data[p + 1] * 0.7152 + data[p + 2] * 0.0722) / 255;
+  }
+  return mask;
+}
+
 // What feeds `inputName` of `node`: null (nothing connected), {kind: "image"|"video"} with a URL,
 // or {kind: "cache"} when only a run of the workflow can show it. `graph.originOf(node, inputName)`
-// returns the connected node or null; `graph.toUrl(route)`, when given, addresses a server route. An
-// image the node already shows keeps its own address.
+// returns the connected node or null; `graph.fromOutside(node, inputName)`, when given, says that the
+// input is connected to the boundary of the node's subgraph; `graph.toUrl(route)`, when given,
+// addresses a server route. An image the node already shows keeps its own address.
 export function resolvePreviewSource(node, graph, inputName = "image") {
   const origin = graph.originOf(node, inputName);
-  if (!origin) return null;
+  if (!origin) return graph.fromOutside?.(node, inputName) ? { kind: "cache", outside: true } : null;
   const type = nodeType(origin);
   const where = { id: origin.id, title: origin.title || type || "node" };
   const cache = { kind: "cache", origin: where };
 
+  if (inputName === "mask" && MASK_LOADERS.has(type)) return maskFileSource(origin, type, where, graph.toUrl) ?? cache;
   if (VIDEO_LOADERS[type]) return videoSource(origin, "video", VIDEO_LOADERS[type], where, graph.toUrl) ?? cache;
   if (type === "GetVideoComponents") {
     const loader = graph.originOf(origin, "video");
@@ -598,11 +641,13 @@ export async function loadPreviewFrame(source, { loadImage, loadVideo, loadCache
   try { frame = await loadCache(); } catch (_) { frame = null; }
   if (frame) {
     if (failure) return { frame, row: { tone: "fallback", label: `${failure} · frame 0 from last run`, badge: "Fallback" } };
-    const from = source?.origin ? ` · ${source.origin.title} (#${source.origin.id})` : "";
+    let from = source?.origin ? ` · ${source.origin.title} (#${source.origin.id})` : "";
+    if (source?.outside) from = " · input from outside this subgraph";
     return { frame, row: { tone: "cached", label: `Frame 0 from last run${from}`, badge: "Cached" } };
   }
   let label = "No input connected";
   if (failure) label = `${failure} · queue the workflow once`;
+  else if (source?.outside) label = "Input from outside this subgraph · queue the workflow once";
   else if (source) label = "Video decoder output · queue the workflow once";
   return { frame: null, row: { tone: "none", label, badge: "No preview" } };
 }
@@ -811,6 +856,10 @@ export function emptyState(source) {
   const after = "Queue the workflow once; the preview then shows frame 0 of the batch.";
   if (!source) {
     return { title: "No input connected", lead: "Connect an image or video input, then open the APP again.", strong: "", tail: "", note };
+  }
+  if (source.outside) {
+    const lead = `This input is connected outside the subgraph, so there is nothing to show before a run. ${after}`;
+    return { title: "Input from outside the subgraph", lead, strong: "", tail: "", note };
   }
   if (source.kind !== "cache") {
     const what = source.name || "The connected image";

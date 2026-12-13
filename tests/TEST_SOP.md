@@ -20,7 +20,7 @@ are recorded as skipped and the tests that compare JS with Python are skipped.
 | Full Gate | `powershell -File scripts\full_gate.ps1` |
 | Some gate stages (not a Full Gate) | `powershell -File scripts\full_gate.ps1 --only lint web` |
 | One test file | `.venv\Scripts\python.exe -B -m pytest tests/test_settings.py` |
-| JavaScript unit tests | `node --test tests/js/*.test.mjs` |
+| JavaScript unit tests | `node --test tests/js/*.test.mjs` (the parity report skips unless `FXMAX_PARITY_DIR` names an export of `scripts/export_parity_fixtures.py`) |
 | Golden check | `.venv\Scripts\python.exe -B scripts/generate_goldens.py --check` |
 | Benchmark estimate (light) | `.venv\Scripts\python.exe -B scripts/benchmark.py --estimate` |
 | GPU goldens (Strict, booked, ComfyUI's interpreter) | `<COMFYUI_PYTHON> -B scripts/check_gpu_goldens.py` |
@@ -43,7 +43,7 @@ The gate stops at the first failing stage, and fails if a file in the tree chang
 | `hygiene` | `git diff --check`; no tracked file matches `.gitignore`; secret scan of tracked and new files |
 | `lint` | `ruff check`: errors and unused imports on production modules, default rules on `tests/` and `scripts/`; `ruff format --check` on `tests/` and `scripts/` |
 | `web` | `node --check` on an `.mjs` copy of every `web/` script |
-| `js` | `node --test` on `tests/js/*.test.mjs` (dependency-free `node:test`) |
+| `js` | exports the parity fixtures to a temporary directory, then `node --test` on `tests/js/*.test.mjs` (dependency-free `node:test`); the preview parity report fails the stage only on an export or harness error, or if it is skipped |
 | `tests` | pytest with a coverage report (no threshold) |
 | `goldens` | every node type against `tests/goldens/` |
 | `import` | the package imports without a ComfyUI `server` module |

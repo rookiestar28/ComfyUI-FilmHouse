@@ -399,6 +399,11 @@ def log_problems(log: str, checkout_nodes: Path) -> list[str]:
 def lane_h0(client: Client, expected: dict, log_path: Path, root: Path) -> dict:
     log = log_path.read_text(encoding="utf-8", errors="replace")
     problems = log_problems(log, root / "custom_nodes") + schema_problems(client.json("GET", "/object_info"), expected)
+    # The frontend loads every script of WEB_DIRECTORY, and the APP's script imports the other two.
+    for source in sorted((REPO_ROOT / "web").glob("*.js")):
+        status = client.request("GET", f"/extensions/{CUSTOM_NODE_DIR}/{source.name}")[0]
+        if status != 200:
+            problems.append(f"{source.name} answered {status}")
     if problems:
         raise LaneFailure("H0: " + "; ".join(problems))
     return {"nodes": len(expected)}
@@ -782,8 +787,11 @@ def lane_h6(client: Client, loaded, directories: dict) -> dict:
         # The proxy must refuse what has no prefix, or the lane proves nothing.
         if proxied.request("GET", f"{ROUTE_BASE}/presets/clarity")[0] != 404:
             raise LaneFailure("H6: the proxy serves a route without the prefix")
-        # The APP's own two files, as the browser asks for them behind the prefix.
-        for path in (f"/extensions/{CUSTOM_NODE_DIR}/orion4d_fxmax.js", "/scripts/api.js"):
+        # The APP's own files, as the browser asks for them behind the prefix.
+        scripts = [
+            f"/extensions/{CUSTOM_NODE_DIR}/{source.name}" for source in sorted((REPO_ROOT / "web").glob("*.js"))
+        ]
+        for path in (*scripts, "/scripts/api.js"):
             status = proxied.request("GET", PATH_PREFIX + path)[0]
             if status != 200:
                 raise LaneFailure(f"H6: {PATH_PREFIX}{path} answered {status}")

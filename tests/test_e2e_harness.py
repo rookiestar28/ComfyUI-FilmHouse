@@ -303,3 +303,18 @@ def test_h7_fails_when_an_override_leaves_the_cached_render(tmp_path, loaded, mo
 
     with pytest.raises(e2e.LaneFailure, match="H7: a user override of the preset did not change the render"):
         e2e.lane_h7(Host(), loaded, directories)
+
+
+def test_h0_fails_when_a_web_module_is_not_served(tmp_path):
+    log = tmp_path / "host.log"
+    log.write_text("", encoding="utf-8")
+
+    class Host:
+        def json(self, *_args):
+            return {}
+
+        def request(self, _method, path, _body=None):
+            return (404 if path.endswith("fxmax_preview_core.js") else 200), b""
+
+    with pytest.raises(e2e.LaneFailure, match="H0: fxmax_preview_core.js answered 404"):
+        e2e.lane_h0(Host(), {}, log, tmp_path)

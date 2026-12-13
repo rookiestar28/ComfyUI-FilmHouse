@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -95,8 +96,29 @@ def stage_js(work: Path, env: dict) -> str:
     suites = sorted((REPO_ROOT / "tests" / "js").glob("*.test.mjs"))
     if not suites:
         raise StageFailed("no tests/js/*.test.mjs file found")
-    run([node, "--test", *suites], env)
-    return f"{len(suites)} node:test file(s)"
+    parity = REPO_ROOT / "tests" / "js" / "preview_parity.test.mjs"
+    if parity not in suites:
+        raise StageFailed(f"{parity.name} not found")
+    export = work / "parity"
+    run(python("scripts/export_parity_fixtures.py", export), env)
+    env = {**env, "FXMAX_PARITY_DIR": str(export)}
+    run([node, "--test", *(suite for suite in suites if suite != parity)], env)
+    run_without_skips([node, "--test", "--test-reporter=tap", parity], env)
+    return f"{len(suites)} node:test file(s); preview parity in report mode"
+
+
+def run_without_skips(command: list, env: dict) -> None:
+    """A node:test run with the TAP reporter that must also report no skipped test: inside the gate the
+    parity report has its export, so a skip means it did not run."""
+    parts = [str(part) for part in command]
+    result = subprocess.run(
+        parts, cwd=REPO_ROOT, env=env, capture_output=True, encoding="utf-8", errors="replace", check=False
+    )
+    print(result.stdout + result.stderr, flush=True)
+    if result.returncode != 0:
+        raise StageFailed(f"exit code {result.returncode} from: {' '.join(parts[:6])}")
+    if not re.search(r"^# skipped 0$", result.stdout, re.MULTILINE):
+        raise StageFailed(f"a test was skipped or no summary was printed: {parts[-1]}")
 
 
 def stage_tests(work: Path, env: dict) -> str:
