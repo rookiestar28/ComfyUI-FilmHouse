@@ -66,6 +66,17 @@ seconds (default and maximum 1800), then checks for leftover processes. Use a ne
 an old `stop` file stops the host at once. Run it under
 `guarded_run.py --max-gb 16 --timeout-sec 2100`, and state that cap in the start record.
 
+`--video-fixtures` (with `--serve`) writes test videos into the input folder with the host
+interpreter's PyAV before the host starts: `fxmax_h264.mp4`, `fxmax_vp9.webm` and one that a browser
+cannot decode (ProRes `fxmax_undecodable.mov`, or `fxmax_truncated.mp4` when the build has no ProRes
+encoder). Each has 24 frames of its own color with the frame number; frame 0 is red.
+
+`--vhs-dir <checkout> --vhs-revision <commit>` (with `--serve`) also writes a VideoHelperSuite
+checkout's files into the temporary `custom_nodes`, so that host loads it. The checkout is only read
+and must have that commit as HEAD; the files come from the commit, so local edits and untracked files
+are left out (the evidence lists the local edits). It loads code from outside this repository, so use
+it only when the owner has allowed it for the run.
+
 ## 5. Lanes
 
 | Lane | Checks |
@@ -107,3 +118,8 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
 5. Save the workflow, reload the page, open it again: the settings are still there.
 6. The hidden `raw_settings` widget does not appear, and an edited preset is marked as modified.
 7. The browser console at APP open shows no error from a file of this package.
+8. The preview source row of the status bar, with `--video-fixtures`: a `LoadImage` input shows
+   "Connected image"; core `Load Video` -> `Get Video Components` shows the red frame 0 as "First
+   frame"; with VideoHelperSuite, `VHS_LoadVideo` shows frame 0 before any run and is labelled
+   "Approximate" when `skip_first_frames` is 5; a node behind `RepeatImageBatch` asks for one run and
+   then shows "Frame 0 from last run"; the undecodable video falls back and names the reason.

@@ -1,4 +1,4 @@
-// Settings normalization and numeric-field helpers for the APP.
+// Settings normalization, numeric-field helpers and preview-source resolution for the APP.
 //
 // ComfyUI imports every web/**/*.js file as an extension, and the node:test suite loads this file
 // from a data: URL, so it must keep having no imports and no side effects at load.
@@ -322,4 +322,186 @@ export function rejectNotice(label, reason, current) {
 
 export function composeStatus(message, notice) {
   return notice ? `${notice}. ${message}` : message;
+}
+
+// ---------------------------------------------------------------- preview source
+
+// Video loaders whose file sits in the input folder, so the browser can decode its first frame.
+const VIDEO_LOADERS = {
+  VHS_LoadVideo: "VHS Load Video",
+  VHS_LoadVideoFFmpeg: "VHS Load Video FFmpeg",
+};
+
+const nodeType = (node) => node?.comfyClass ?? node?.type ?? "";
+
+const widgetValue = (node, name) => node?.widgets?.find((w) => w.name === name)?.value;
+
+// A widget converted to an input keeps its old value: with a link, that value is not what runs.
+const isLinked = (node, name) => Boolean(node?.inputs?.some((i) => i.name === name && i.link != null));
+
+// A file widget's value ("sub/name.mp4", "name.png [temp]" or an object) as a /view file reference.
+function viewFile(value) {
+  const object = value && typeof value === "object" ? value : null;
+  const text = String((object ? object.filename || object.image || object.name : value) ?? "");
+  const tagged = /^(.*?) ?\[(input|output|temp)\]$/.exec(text);
+  const path = (tagged ? tagged[1] : text).replace(/\\/g, "/");
+  const slash = path.lastIndexOf("/");
+  const filename = path.slice(slash + 1);
+  if (!filename) return null;
+  const type = tagged?.[2] || object?.type || "input";
+  const subfolder = object?.subfolder || path.slice(0, Math.max(0, slash));
+  const url = `/view?filename=${encodeURIComponent(filename)}&type=${encodeURIComponent(type)}&subfolder=${encodeURIComponent(subfolder)}`;
+  return { filename, url };
+}
+
+function nameFromUrl(url) {
+  const match = /[?&]filename=([^&]*)/.exec(url);
+  if (!match) return "";
+  try { return decodeURIComponent(match[1]); } catch (_) { return match[1]; }
+}
+
+function videoSource(node, widgetName, loader, origin) {
+  const file = isLinked(node, widgetName) ? null : viewFile(widgetValue(node, widgetName));
+  if (!file) return null;
+  const number = (name) => Number(widgetValue(node, name)) || 0;
+  const params = {
+    skipFirstFrames: number("skip_first_frames"),
+    startTime: number("start_time"),
+    customWidth: number("custom_width"),
+    customHeight: number("custom_height"),
+    linked: ["skip_first_frames", "start_time", "custom_width", "custom_height"].filter((name) => isLinked(node, name)),
+  };
+  // <video> cannot decode GIF; an <img> shows its first frame.
+  return { kind: "video", url: file.url, name: file.filename, loader, asImage: /\.gif$/i.test(file.filename), params, origin };
+}
+
+// What feeds `inputName` of `node`: null (nothing connected), {kind: "image"|"video"} with a URL,
+// or {kind: "cache"} when only a run of the workflow can show it. `graph.originOf(node, inputName)`
+// returns the connected node or null.
+export function resolvePreviewSource(node, graph, inputName = "image") {
+  const origin = graph.originOf(node, inputName);
+  if (!origin) return null;
+  const type = nodeType(origin);
+  const where = { id: origin.id, title: origin.title || type || "node" };
+  const cache = { kind: "cache", origin: where };
+
+  if (VIDEO_LOADERS[type]) return videoSource(origin, "video", VIDEO_LOADERS[type], where) ?? cache;
+  if (type === "GetVideoComponents") {
+    const loader = graph.originOf(origin, "video");
+    if (nodeType(loader) !== "LoadVideo") return cache;
+    return videoSource(loader, "file", "Load Video", where) ?? cache;
+  }
+
+  const shown = origin.imgs?.[0];
+  const url = shown?.currentSrc || shown?.src;
+  if (url) return { kind: "image", url, name: nameFromUrl(url), origin: where };
+  const file = viewFile(widgetValue(origin, "image"));
+  return file ? { kind: "image", url: file.url, name: file.filename, origin: where } : cache;
+}
+
+// Whether the decoded first frame of the file is the loader's first frame. Rounding crops to the
+// format's size multiple count as exact.
+export function describeVideoFrame(params, width, height) {
+  const linked = (name) => params.linked.includes(name);
+  const reasons = [];
+  if (linked("skip_first_frames")) reasons.push("loader skip is set by a link");
+  else if (params.skipFirstFrames > 0) {
+    reasons.push(`loader skips ${params.skipFirstFrames} frame${params.skipFirstFrames === 1 ? "" : "s"}`);
+  }
+  if (linked("start_time")) reasons.push("loader start is set by a link");
+  else if (params.startTime > 0) reasons.push(`loader starts at ${params.startTime} s`);
+  const { customWidth, customHeight } = params;
+  if (linked("custom_width") || linked("custom_height")) reasons.push("loader size is set by a link");
+  else if (customWidth > 0 && customHeight > 0 && Math.abs((height * customWidth) / customHeight - width) >= 1) {
+    reasons.push(`loader crops to ${customWidth}×${customHeight}`);
+  }
+  return { exact: reasons.length === 0, note: reasons.join(", ") };
+}
+
+// Decode one frame of a video file in an offscreen element and hand the element to `capture` while it
+// is alive. Rejects with `reason` "codec" or "timeout". The element is released in every case.
+export function extractFirstVideoFrame(url, capture, options) {
+  const { document, startTime = 0, timeoutMs = 8000, setTimeout: after = setTimeout, clearTimeout: cancel = clearTimeout } = options;
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    let timer = null;
+    let settled = false;
+    const listeners = {};
+    const finish = (settle, value) => {
+      if (settled) return;
+      settled = true;
+      cancel(timer);
+      for (const [name, listener] of Object.entries(listeners)) video.removeEventListener(name, listener);
+      video.removeAttribute("src");
+      video.load(); // drops the buffered file
+      settle(value);
+    };
+    const fail = (reason) => finish(reject, Object.assign(new Error(`video ${reason}: ${url}`), { reason }));
+    const grab = () => {
+      if (!video.videoWidth || !video.videoHeight) return fail("codec"); // audio only, or an unknown video track
+      try {
+        finish(resolve, capture(video));
+      } catch (error) {
+        finish(reject, error);
+      }
+    };
+    listeners.error = () => fail("codec");
+    listeners.seeked = grab;
+    listeners.loadeddata = () => {
+      // Time 0 is already decoded; seeking there may never report "seeked".
+      if (!(startTime > 0)) return grab();
+      const end = Number.isFinite(video.duration) ? Math.max(0, video.duration - 0.001) : startTime;
+      video.currentTime = Math.min(startTime, end);
+    };
+    for (const [name, listener] of Object.entries(listeners)) video.addEventListener(name, listener);
+    timer = after(() => fail("timeout"), timeoutMs);
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.crossOrigin = "anonymous";
+    video.src = url;
+  });
+}
+
+const FAILURES = {
+  codec: "cannot be decoded here (codec)",
+  timeout: "took too long to decode",
+  load: "cannot be loaded here",
+};
+
+// The frame the APP should show and the text of its source row. The selected file wins over the
+// server cache: the cache is keyed by node id only, so it may show a file selected earlier.
+// Each injected loader resolves to {data, width, height} or rejects.
+export async function loadPreviewFrame(source, { loadImage, loadVideo, loadCache }) {
+  let failure = "";
+  if (source?.kind === "image" || source?.kind === "video") {
+    try {
+      const still = source.kind === "image" || source.asImage;
+      const frame = still ? await loadImage(source.url) : await loadVideo(source.url, source.params.startTime);
+      if (source.kind === "image") {
+        const label = source.name ? `Connected image · ${source.name}` : "Connected image";
+        return { frame, row: { tone: "exact", label, badge: "" } };
+      }
+      const { exact, note } = describeVideoFrame(source.params, frame.width, frame.height);
+      const label = `First frame · ${source.name}`;
+      return exact
+        ? { frame, row: { tone: "exact", label: `${label} (${source.loader})`, badge: "" } }
+        : { frame, row: { tone: "approximate", label: `${label} · ${note}`, badge: "Approximate" } };
+    } catch (error) {
+      const reason = source.kind === "image" || source.asImage ? "load" : error?.reason || "codec";
+      failure = `${source.name || "Connected image"} ${FAILURES[reason] || FAILURES.codec}`;
+    }
+  }
+
+  let frame = null;
+  try { frame = await loadCache(); } catch (_) { frame = null; }
+  if (frame) {
+    if (failure) return { frame, row: { tone: "fallback", label: `${failure} · frame 0 from last run`, badge: "Fallback" } };
+    const from = source?.origin ? ` · ${source.origin.title} (#${source.origin.id})` : "";
+    return { frame, row: { tone: "cached", label: `Frame 0 from last run${from}`, badge: "Cached" } };
+  }
+  let label = "No input connected";
+  if (failure) label = `${failure} · queue the workflow once`;
+  else if (source) label = "Video decoder output · queue the workflow once";
+  return { frame: null, row: { tone: "none", label, badge: "No preview" } };
 }

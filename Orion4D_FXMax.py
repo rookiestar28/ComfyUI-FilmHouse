@@ -787,17 +787,25 @@ def _trim_preview_cache() -> None:
         _PREVIEW_CACHE.pop(next(iter(_PREVIEW_CACHE)))
 
 
+def _first_frame(tensor: torch.Tensor) -> torch.Tensor:
+    # Only a 4-D tensor has a batch axis here; slicing anything else would drop rows.
+    return tensor[:1] if tensor.ndim == 4 else tensor
+
+
 def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, processed_bhwc: torch.Tensor,
                    mask_b1hw: Optional[torch.Tensor]) -> None:
     if unique_id is None:
         return
     key = str(unique_id)
+    # The APP shows frame 0 only. Slice before downscaling: a video batch over the byte cap would
+    # evict its own entry. The slice is a view, so the clamp() in each downscale helper must stay a
+    # copy, or the whole batch stays alive without being counted by the cap.
     payload = {
-        "original": _downscale_bhwc_for_preview(original_bhwc),
-        "processed": _downscale_bhwc_for_preview(processed_bhwc),
+        "original": _downscale_bhwc_for_preview(_first_frame(original_bhwc)),
+        "processed": _downscale_bhwc_for_preview(_first_frame(processed_bhwc)),
     }
     if mask_b1hw is not None:
-        payload["mask"] = _downscale_mask_for_preview(mask_b1hw)
+        payload["mask"] = _downscale_mask_for_preview(_first_frame(mask_b1hw))
     with _CACHE_LOCK:
         _PREVIEW_CACHE[key] = payload
         _trim_preview_cache()

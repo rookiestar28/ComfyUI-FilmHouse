@@ -1,8 +1,9 @@
 import { app } from "../../scripts/app.js";
 import {
   BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
-  clamp, clampNotice, cloneDefaultCurves, composeStatus, curvesToJson, formatNumeric, normalizeCurvePoints,
-  normalizeSettings, numericSpec, parseCurvesPayload, rangeLabel, rejectNotice, resolveEdit, stepValue,
+  clamp, clampNotice, cloneDefaultCurves, composeStatus, curvesToJson, extractFirstVideoFrame, formatNumeric,
+  loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec, parseCurvesPayload, rangeLabel,
+  rejectNotice, resolveEdit, resolvePreviewSource, stepValue,
 } from "./fxmax_ui_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
@@ -370,28 +371,13 @@ function getGraphLink(linkId) {
   return app.graph.links[linkId] ?? app.graph.links.get?.(linkId) ?? null;
 }
 
-function getUpstreamImageSource(node, inputName = "image") {
-  const input = node.inputs?.find((i) => i.name === inputName) || (inputName === "image" ? node.inputs?.[0] : null);
-  if (!input?.link) return null;
-
-  const link = getGraphLink(input.link);
-  if (!link) return null;
-
-  const originNode = app.graph?.getNodeById?.(link.origin_id);
-  if (!originNode) return null;
-
-  const img = originNode.imgs?.[0];
-  if (img?.currentSrc || img?.src) return img.currentSrc || img.src;
-
-  const imageWidget = originNode.widgets?.find((w) => w.name === "image");
-  const value = imageWidget?.value;
-  const filename = typeof value === "object" ? (value.filename || value.image || value.name) : value;
-  if (!filename) return null;
-
-  const type = value?.type || "input";
-  const subfolder = value?.subfolder || "";
-  return `/view?filename=${encodeURIComponent(filename)}&type=${encodeURIComponent(type)}&subfolder=${encodeURIComponent(subfolder)}`;
-}
+const previewGraph = {
+  originOf(node, inputName) {
+    const input = node.inputs?.find((i) => i.name === inputName) || (inputName === "image" ? node.inputs?.[0] : null);
+    const link = input?.link ? getGraphLink(input.link) : null;
+    return link ? app.graph?.getNodeById?.(link.origin_id) ?? null : null;
+  },
+};
 
 function fitRect(srcW, srcH, dstW, dstH, zoom = 1, panX = 0, panY = 0) {
   const scale = Math.min(dstW / srcW, dstH / srcH) * zoom;
@@ -401,9 +387,11 @@ function fitRect(srcW, srcH, dstW, dstH, zoom = 1, panX = 0, panY = 0) {
 }
 
 function imageDataFromImage(img, maxSize = 1024) {
-  const ratio = Math.min(1, maxSize / Math.max(img.naturalWidth, img.naturalHeight));
-  const w = Math.max(1, Math.round(img.naturalWidth * ratio));
-  const h = Math.max(1, Math.round(img.naturalHeight * ratio));
+  const naturalWidth = img.naturalWidth || img.videoWidth;
+  const naturalHeight = img.naturalHeight || img.videoHeight;
+  const ratio = Math.min(1, maxSize / Math.max(naturalWidth, naturalHeight));
+  const w = Math.max(1, Math.round(naturalWidth * ratio));
+  const h = Math.max(1, Math.round(naturalHeight * ratio));
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -1339,7 +1327,14 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   const canvasWrap = makeEl("main", "o4d-canvaswrap");
   const toolbar = makeEl("div", "o4d-toolbar");
   const canvas = document.createElement("canvas");
-  const status = makeEl("div", "o4d-status", "Loading…");
+  const status = makeEl("div", "o4d-status");
+  const sourceRow = makeEl("div", "o4d-source");
+  const sourceLabel = makeEl("span", "o4d-source-label");
+  const sourceBadge = makeEl("span", "o4d-source-badge");
+  sourceRow.append(makeEl("span", "o4d-source-dot"), sourceLabel, sourceBadge);
+  sourceRow.hidden = true;
+  const message = makeEl("div", "o4d-status-message", "Loading…");
+  status.append(sourceRow, message);
   canvasWrap.append(toolbar, canvas, status);
 
   body.append(sidebar, canvasWrap);
@@ -1401,7 +1396,16 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   }
 
   function setStatus(text) {
-    status.textContent = text;
+    message.textContent = text;
+  }
+
+  // Where the previewed frame comes from. It stays while the message line below it changes.
+  function setSource({ tone, label, badge }) {
+    sourceRow.hidden = false;
+    sourceRow.dataset.tone = tone;
+    sourceLabel.textContent = label;
+    sourceLabel.title = label;
+    sourceBadge.textContent = badge;
   }
 
   function resizeCanvas() {
@@ -1488,7 +1492,10 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     if (!originalCanvas || !processedCanvas) {
       ctx.fillStyle = "#cfd8e8";
       ctx.font = "16px Inter, Arial";
-      ctx.fillText("Connect an input image, or queue the prompt once to use the node cache.", 28, 42);
+      const connected = previewGraph.originOf(node, "image");
+      ctx.fillText(connected
+        ? "Queue the workflow once to create the preview."
+        : "Connect an input image, or queue the prompt once to use the node cache.", 28, 42);
       return;
     }
 
@@ -1931,48 +1938,46 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
 
   async function loadPreview() {
     const stamp = Date.now();
-    const directOriginal = getUpstreamImageSource(node, "image");
-    const directMask = getUpstreamImageSource(node, "mask");
-    const cachedOriginal = `${BACKEND_BASE}/image/${encodeURIComponent(node.id)}?kind=original&t=${stamp}`;
-    const cachedMask = `${BACKEND_BASE}/image/${encodeURIComponent(node.id)}?kind=mask&t=${stamp}`;
+    const source = resolvePreviewSource(node, previewGraph, "image");
+    const maskSource = resolvePreviewSource(node, previewGraph, "mask");
+    const cacheUrl = (kind) => `${BACKEND_BASE}/image/${encodeURIComponent(node.id)}?kind=${kind}&t=${stamp}`;
+    const fresh = (url) => `${url}${url.includes("?") ? "&" : "?"}t=${stamp}`;
+    const still = async (url) => {
+      const img = await loadImage(url);
+      return { data: imageDataFromImage(img), width: img.naturalWidth, height: img.naturalHeight };
+    };
 
-    let original = null;
-    let sourceLabel = "node cache";
+    if (source?.kind === "video") setStatus(`Reading the first frame of ${source.name}…`);
+    const { frame, row } = await loadPreviewFrame(source, {
+      loadImage: (url) => still(fresh(url)),
+      loadVideo: (url, startTime) => extractFirstVideoFrame(
+        fresh(url),
+        (video) => ({ data: imageDataFromImage(video), width: video.videoWidth, height: video.videoHeight }),
+        { document, startTime },
+      ),
+      loadCache: () => still(cacheUrl("original")),
+    });
+    setSource(row);
 
-    if (directOriginal) {
-      try {
-        original = await loadImage(`${directOriginal}${String(directOriginal).includes("?") ? "&" : "?"}t=${stamp}`);
-        sourceLabel = "connected input image";
-      } catch (_) {
-        original = null;
-      }
-    }
-
-    if (!original) {
-      try {
-        original = await loadImage(cachedOriginal);
-      } catch (_) {
-        original = null;
-      }
-    }
-
-    if (!original) {
-      setStatus("No image available. Connect an input image, or queue the prompt once to create a node cache.");
+    if (!frame) {
+      let text = "No image available. Connect an input image, or queue the prompt once to create a node cache.";
+      if (source?.kind === "cache") text = "Video decoder output: queue the workflow once to create the preview.";
+      else if (source) text = "Queue the workflow once to create the preview.";
+      setStatus(text);
       draw();
       return;
     }
 
     let mask = null;
-    if (directMask) {
-      try { mask = await loadImage(`${directMask}${String(directMask).includes("?") ? "&" : "?"}t=${stamp}`); } catch (_) { mask = null; }
+    if (maskSource?.kind === "image") {
+      try { mask = await loadImage(fresh(maskSource.url)); } catch (_) { mask = null; }
     }
     if (!mask) {
-      try { mask = await loadImage(cachedMask); } catch (_) { mask = null; }
+      try { mask = await loadImage(cacheUrl("mask")); } catch (_) { mask = null; }
     }
 
-    sourceData = imageDataFromImage(original);
+    sourceData = frame.data;
     maskData = maskDataFromImage(mask, sourceData.width, sourceData.height);
-    setStatus(`Preview from ${sourceLabel}.`);
     schedulePreview();
   }
 
@@ -2038,7 +2043,7 @@ function injectStyles() {
     .o4d-num:focus{outline:none;border-color:#6ea8fe;box-shadow:0 0 0 3px rgba(110,168,254,0.28)}
     .o4d-num[aria-invalid="true"]{border-color:#ff6b6b;box-shadow:0 0 0 3px rgba(255,107,107,0.22)}
     .o4d-saveclose{width:100%;position:sticky;bottom:0;margin-top:10px;padding:12px 12px;border:0;border-radius:10px;background:#e8eefc;color:#111827;font-weight:900;cursor:pointer;box-shadow:0 -8px 18px rgba(16,19,25,.8)}.o4d-saveclose:hover{filter:brightness(1.08)}
-    .o4d-canvaswrap{position:relative;min-width:0;background:#0b0d12;display:flex;flex-direction:column}.o4d-toolbar{height:44px;display:flex;gap:7px;align-items:center;padding:6px 10px;background:#121722;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}.o4d-toolbar button{background:#202838;border:1px solid #323b50;color:#eaf0fb;border-radius:9px;height:30px;padding:0 10px;cursor:pointer}.o4d-toolbar button.active,.o4d-toolbar button:hover{background:#e8eefc;color:#111827;border-color:#e8eefc}.o4d-canvaswrap canvas{flex:1;display:block;width:100%;height:calc(100% - 44px);cursor:grab}.o4d-canvaswrap canvas:active,.o4d-canvaswrap canvas.space-pan{cursor:grabbing}.o4d-canvaswrap canvas.zoom-tool{cursor:zoom-in}.o4d-canvaswrap canvas.zoom-out-tool{cursor:zoom-out}.o4d-canvaswrap canvas.split-hover{cursor:ew-resize}.o4d-status{position:absolute;left:14px;bottom:14px;right:14px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 11px;font-size:12px;color:#dfe7f5;pointer-events:none}
+    .o4d-canvaswrap{position:relative;min-width:0;background:#0b0d12;display:flex;flex-direction:column}.o4d-toolbar{height:44px;display:flex;gap:7px;align-items:center;padding:6px 10px;background:#121722;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}.o4d-toolbar button{background:#202838;border:1px solid #323b50;color:#eaf0fb;border-radius:9px;height:30px;padding:0 10px;cursor:pointer}.o4d-toolbar button.active,.o4d-toolbar button:hover{background:#e8eefc;color:#111827;border-color:#e8eefc}.o4d-canvaswrap canvas{flex:1;display:block;width:100%;height:calc(100% - 44px);cursor:grab}.o4d-canvaswrap canvas:active,.o4d-canvaswrap canvas.space-pan{cursor:grabbing}.o4d-canvaswrap canvas.zoom-tool{cursor:zoom-in}.o4d-canvaswrap canvas.zoom-out-tool{cursor:zoom-out}.o4d-canvaswrap canvas.split-hover{cursor:ew-resize}.o4d-status{position:absolute;left:14px;bottom:14px;right:14px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 11px;font-size:12px;color:#dfe7f5;pointer-events:none}.o4d-source{display:flex;align-items:center;gap:12px;margin-bottom:6px}.o4d-source[hidden]{display:none}.o4d-source-dot{width:8px;height:8px;border-radius:4px;flex:none;background:#5fcf8a}.o4d-source-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d5dae3}.o4d-source-badge{font-size:11px;font-weight:600;border:1px solid;border-radius:6px;padding:2px 7px}.o4d-source-badge:empty{display:none}.o4d-source[data-tone="approximate"] .o4d-source-dot{background:#f2b14c}.o4d-source[data-tone="approximate"] .o4d-source-badge{color:#f2b14c;border-color:#5c4521}.o4d-source[data-tone="cached"] .o4d-source-dot,.o4d-source[data-tone="fallback"] .o4d-source-dot{background:#6ea8fe}.o4d-source[data-tone="cached"] .o4d-source-badge,.o4d-source[data-tone="fallback"] .o4d-source-badge{color:#9cc2ff;border-color:#2c4570}.o4d-source[data-tone="none"] .o4d-source-dot{background:#7d8697}.o4d-source[data-tone="none"] .o4d-source-badge{color:#aeb5c1;border-color:#343a46}
   `;
   document.head.appendChild(style);
 }

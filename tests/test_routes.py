@@ -6,7 +6,9 @@ import asyncio
 import io
 
 import fixtures
+import numpy as np
 import pytest
+import torch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
@@ -157,3 +159,31 @@ def test_preview_cache_keeps_at_most_eight_entries(loaded, presets_dir, preview_
     for index in range(10):
         node.apply(fixtures.tensor("rgb_basic"), "golden", "", unique_id=str(index))
     assert list(preview_cache) == [str(index) for index in range(2, 10)]
+
+
+def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_cache, monkeypatch):
+    # The cap holds one stored frame of this fixture and not a batch of eight, like a video run.
+    monkeypatch.setattr(loaded.core, "PREVIEW_CACHE_MAX_BYTES", 200_000)
+    frames = torch.cat([fixtures.tensor("rgb_basic") * (1.0 - index / 10) for index in range(8)])
+    masks = torch.cat([fixtures.tensor("mask_soft") * (1.0 - index / 10) for index in range(8)])
+    out, _ = loaded.node_class("clarity")().apply(frames, "golden", "", mask=masks, unique_id="9")
+
+    entry = preview_cache["9"]
+    assert {kind: value.shape[0] for kind, value in entry.items()} == {"original": 1, "processed": 1, "mask": 1}
+    assert torch.equal(entry["original"][0], frames[0])
+    assert torch.equal(entry["processed"][0], out[0].cpu())
+    for value in entry.values():  # a view would keep the whole batch alive, uncounted by the cap
+        assert value.untyped_storage().nbytes() == value.element_size() * value.nelement()
+
+    async def scenario(client):
+        response = await client.get(f"{BASE}/image/9?kind=original")
+        assert response.status == 200
+        return await response.read()
+
+    pixels = np.asarray(Image.open(io.BytesIO(call(loaded, scenario))), dtype=np.float32) / 255.0
+    assert np.abs(pixels - frames[0].numpy()).max() <= 1.0 / 255.0
+
+
+def test_one_full_size_preview_entry_fits_the_cap(loaded):
+    largest = 1024 * 1024 * 4 * (4 + 4 + 1)  # RGBA original and processed, one mask, float32
+    assert loaded.core.PREVIEW_CACHE_MAX_ITEMS * largest < loaded.core.PREVIEW_CACHE_MAX_BYTES

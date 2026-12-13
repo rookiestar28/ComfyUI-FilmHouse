@@ -21,6 +21,8 @@
 | Web script syntax | gate stage `web` | syntax only |
 | APP numeric fields: parsing, clamping, arrow steps, labels | gate stage `js` (`tests/js/`) | covered; needs Node.js |
 | JS settings normalization against Python (ranges, fallbacks, integer keys), no slider left | `test_ui_core.py` | covered; needs Node.js |
+| APP preview source: resolution, exact/approximate verdict, frame extraction, file-before-cache order | gate stage `js` (`preview_source.test.mjs`) | covered with stand-in nodes and video element |
+| Video fixtures and the VideoHelperSuite copy of `--serve` | `test_video_fixtures.py` | covered with a stand-in encoder and host; real encoding only in a heavy run |
 | APP behavior in a browser | `tests/E2E_TESTING_SOP.md` section 8, on a `--serve` host | manual |
 | Browser preview against the Python render | none | not covered |
 | Real ComfyUI host: registration, one workflow per node type, preset and preview routes | `scripts/run_comfyui_e2e.py`, gate option `--with-host` | covered on CPU, one approved host revision; not part of the default gate |

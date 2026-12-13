@@ -19,6 +19,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -43,6 +44,7 @@ CUSTOM_NODE_DIR = "Orion4D_FXMax"
 NODE_PREFIX = "Orion4D_FXMax"
 ROUTE_BASE = "/orion4d_fxmax"
 INPUT_NAME = "fxmax_rgb_basic.png"
+FIXTURE_SCRIPT = REPO_ROOT / "scripts" / "make_video_fixtures.py"
 OWNER_PORT = 8188  # ComfyUI's default port: a host the harness did not start may be listening there.
 PREVIEW_CACHE_SIZE = 8
 STARTUP_TIMEOUT = 180.0
@@ -170,6 +172,41 @@ def differs_from_commit(package: Path, names, commit: str, repo: Path = REPO_ROO
         for name in names
         if git_output("hash-object", f"--path={name}", "--", str(package / name)).strip() != committed.get(name)
     ]
+
+
+# ---------------------------------------------------------------- serve extras
+
+
+def copy_video_nodes(source: Path, revision: str, custom_nodes: Path) -> dict:
+    """Write a VideoHelperSuite checkout's content at `revision`, its current HEAD, for the host.
+
+    The checkout is only read. The files come from the commit, not from the working tree, so local
+    edits, untracked files and caches never reach the host.
+    """
+    if not source.is_dir():
+        raise EnvironmentFailure("--vhs-dir is not a directory")
+    actual = host_git(source, "rev-parse", "HEAD")
+    if not actual.startswith(revision.lower()):
+        raise EnvironmentFailure(f"--vhs-dir is at {actual}, not at the required {revision}")
+    modified = host_git(source, "status", "--porcelain", "--untracked-files=no").splitlines()
+    command = ["git", "--no-optional-locks", "-C", str(source), "archive", "--format=tar", actual]
+    result = subprocess.run(command, capture_output=True, check=False)
+    if result.returncode != 0:
+        raise EnvironmentFailure(f"git archive failed: {result.stderr.decode(errors='replace').strip()}")
+    target = custom_nodes / source.resolve().name
+    with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
+        archive.extractall(target, filter="data")
+        files = sum(member.isfile() for member in archive.getmembers())
+    return {"revision": actual, "files": files, "ignored_local_changes": modified}
+
+
+def make_video_fixtures(python: Path, env: dict, input_dir: Path) -> dict:
+    """Run the fixture generator with the host interpreter, which has PyAV."""
+    command = [str(python), "-B", str(FIXTURE_SCRIPT), str(input_dir)]
+    result = subprocess.run(command, env=env, capture_output=True, text=True, check=False, timeout=300)
+    if result.returncode != 0:
+        raise EnvironmentFailure(f"the video fixtures failed: {result.stderr.strip()[-500:]}")
+    return json.loads(result.stdout.strip().splitlines()[-1])
 
 
 # ---------------------------------------------------------------- host process
@@ -544,6 +581,11 @@ def run(options, environ: dict, evidence: Path, report: dict) -> None:
         (Path(tmp) / "reference").mkdir()
         loaded = load_package(Path(tmp) / "reference")
         log_path = evidence / "host.log"
+        if options.vhs_dir:
+            report["video_nodes"] = copy_video_nodes(options.vhs_dir, options.vhs_revision, base / "custom_nodes")
+        if options.video_fixtures:
+            report["video_fixtures"] = make_video_fixtures(config["python"], env, directories["input"])
+            print(f"video fixtures: {report['video_fixtures']}", flush=True)
         check_no_extra_paths(config["root"])
         process = None
         try:
@@ -584,11 +626,24 @@ def main(argv: list[str] | None = None, environ: dict | None = None) -> int:
         help="run no lane: keep the isolated CPU host up for the browser checklist until <evidence>/stop exists",
     )
     parser.add_argument("--serve-cap", type=float, default=SERVE_CAP, help="seconds; default %(default)s")
+    parser.add_argument("--video-fixtures", action="store_true", help="with --serve: write test videos into input")
+    parser.add_argument(
+        "--vhs-dir",
+        type=Path,
+        help="with --serve: a VideoHelperSuite checkout the isolated host also loads, at --vhs-revision",
+    )
+    parser.add_argument("--vhs-revision", help="the commit --vhs-dir must be at; required with it")
     parser.add_argument("--expect-commit", help="fail unless the packaged files are those of this commit")
     parser.add_argument("--evidence-dir", type=Path, help="default: .planning/evidence/<date>-M0-02/<time>")
     options = parser.parse_args(argv)
     if options.serve and (options.gpu_lane or options.negative_control):
         parser.error("--serve runs no lane: it does not combine with --gpu-lane or --negative-control")
+    if (options.video_fixtures or options.vhs_dir) and not options.serve:
+        parser.error("--video-fixtures and --vhs-dir belong to --serve")
+    if bool(options.vhs_dir) != bool(options.vhs_revision):
+        parser.error("--vhs-dir and --vhs-revision go together")
+    if options.vhs_revision and not re.fullmatch(r"[0-9a-fA-F]{7,40}", options.vhs_revision):
+        parser.error("--vhs-revision must be a commit id of 7 to 40 hex digits")
     if not 0 < options.serve_cap <= SERVE_CAP:
         parser.error(f"--serve-cap must be above 0 and at most {SERVE_CAP:.0f}")
 
