@@ -110,10 +110,11 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
 1. **Open APP** opens from each affected node, and closes with the close button.
 2. The preview shows the connected input; after queueing once it also works behind other nodes.
 3. Each control changes the preview; zoom (wheel, zoom tool), pan and the split divider work. Numeric
-   fields: Enter and leaving the field apply; an out-of-range value is clamped and the status bar says
-   so after the preview finishes; invalid text shows an error and the old value returns; Escape
-   restores; arrows step, Shift by ten; the wheel over the sidebar changes no value.
-4. **Create**, **Save**, **Delete** and **Save & close** change the preset list and the node's
+   fields: Enter and leaving the field apply; an out-of-range value is clamped and a note under the
+   field's section says so (the status bar does not repeat it); invalid text shows the error state
+   and a red note there, and the old value returns; Escape restores; arrows step, Shift by ten; the
+   wheel over the sidebar changes no value.
+4. **New**, **Save**, **Delete** and **Save & close** change the preset list and the node's
    `preset` value as named.
 5. Save the workflow, reload the page, open it again: the settings are still there.
 6. The hidden `raw_settings` widget does not appear, and an edited preset is marked as modified.
@@ -123,3 +124,6 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
    frame"; with VideoHelperSuite, `VHS_LoadVideo` shows frame 0 before any run and is labelled
    "Approximate" when `skip_first_frames` is 5; a node behind `RepeatImageBatch` asks for one run and
    then shows "Frame 0 from last run"; the undecodable video falls back and names the reason.
+9. Layout: sections open and close and stay as left while the APP is open (all start open except
+   Mask); on/off settings are two-option switches; an "Approximate" badge sits at the right of the
+   status bar while a preview is shown; no upstream name appears anywhere in the APP.

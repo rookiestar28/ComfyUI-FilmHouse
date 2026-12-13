@@ -83,11 +83,8 @@ test("range labels", () => {
   assert.equal(core.rangeLabel(seed), "0 – 999999 · int");
 });
 
-test("status notices stay in front of the preview status", () => {
-  const notice = core.clampNotice("Sharpen radius", 50);
-  assert.equal(notice, "Sharpen radius clamped to 50");
-  assert.equal(core.composeStatus("Local preview.", notice), "Sharpen radius clamped to 50. Local preview.");
-  assert.equal(core.composeStatus("Local preview.", ""), "Local preview.");
+test("clamp and reject notices name the field and the value", () => {
+  assert.equal(core.clampNotice("Sharpen radius", 50), "Sharpen radius clamped to 50");
   assert.equal(core.rejectNotice("Seed", "integer", 12), "Seed: whole numbers only, kept 12");
   assert.equal(core.rejectNotice("Blur", "invalid", 1.5), "Blur: not a number, kept 1.5");
 });

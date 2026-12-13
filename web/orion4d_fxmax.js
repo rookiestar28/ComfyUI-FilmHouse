@@ -1,9 +1,9 @@
 import { app } from "../../scripts/app.js";
 import {
-  BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
-  clamp, clampNotice, cloneDefaultCurves, composeStatus, curvesToJson, extractFirstVideoFrame, formatNumeric,
-  loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec, parseCurvesPayload, rangeLabel,
-  rejectNotice, resolveEdit, resolvePreviewSource, stepValue,
+  APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
+  accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
+  extractFirstVideoFrame, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
+  parseCurvesPayload, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, stepValue,
 } from "./fxmax_ui_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
@@ -12,53 +12,24 @@ const CURVE_CHANNELS = ["rgb", "r", "g", "b"];
 const CURVE_LABELS = { rgb: "RGB", r: "Red", g: "Green", b: "Blue" };
 const CURVE_COLORS = { rgb: "rgba(255,220,0,1)", r: "rgba(255,80,80,1)", g: "rgba(80,230,80,1)", b: "rgba(80,130,255,1)" };
 
+// The sidebar, header name and icon of each node type are data: APP_LAYOUTS in fxmax_ui_core.js.
 const NODE_SPECS = {
-  Orion4D_FXMax: {
-    nodeType: "sharpnessmax",
-    title: "Orion4D · SharpnessMax APP",
-    folder: "Sharpness_SharpnessMax",
-    controls: ["pipeline", "mode_color", "texture", "clarity", "unsharp", "smart", "highpass", "mask"],
-  },
-  Orion4D_FXMax_Clarity: {
-    nodeType: "clarity",
-    title: "Orion4D · Clarity APP",
-    folder: "Sharpness_Clarity",
-    controls: ["mode_color", "clarity", "mask"],
-  },
-  Orion4D_FXMax_Texture: {
-    nodeType: "texture",
-    title: "Orion4D · Texture APP",
-    folder: "Sharpness_Texture",
-    controls: ["mode_color", "texture", "mask"],
-  },
-  Orion4D_FXMax_SmartSharpen: {
-    nodeType: "smart_sharpen",
-    title: "Orion4D · Smart Sharpen APP",
-    folder: "Sharpness_SmartSharpen",
-    controls: ["smart", "mask"],
-  },
-  Orion4D_FXMax_UnsharpMask: {
-    nodeType: "unsharp_mask",
-    title: "Orion4D · Unsharp Mask APP",
-    folder: "Sharpness_UnsharpMask",
-    controls: ["mode_color", "unsharp", "mask"],
-  },
-  Orion4D_FXMax_HighPass: {
-    nodeType: "high_pass",
-    title: "Orion4D · High Pass APP",
-    folder: "Sharpness_HighPass",
-    controls: ["mode_color", "highpass", "mask"],
-  },
-  Orion4D_FXMax_ChannelMixer: { nodeType: "color_fx_channel_mixer", title: "Orion4D · Channel Mixer APP", folder: "color_fx_channel_mixer", controls: ["channel_mixer", "mask"] },
-  Orion4D_FXMax_ColorBalance: { nodeType: "color_fx_color_balance", title: "Orion4D · Color Balance APP", folder: "color_fx_color_balance", controls: ["color_balance", "mask"] },
-  Orion4D_FXMax_CSSFilters: { nodeType: "color_fx_css_filters", title: "Orion4D · CSS Filters APP", folder: "color_fx_css_filters", controls: ["css_filters", "mask"] },
-  Orion4D_FXMax_DCTLToneMapper: { nodeType: "color_fx_dctl_tone_mapper", title: "Orion4D · DCTL Tone Mapper APP", folder: "color_fx_dctl_tone_mapper", controls: ["dctl_tone_mapper", "mask"] },
-  Orion4D_FXMax_HSL: { nodeType: "color_fx_hsl", title: "Orion4D · HSL APP", folder: "color_fx_hsl", controls: ["hsl", "mask"] },
-  Orion4D_FXMax_Matrix3x3: { nodeType: "color_fx_matrix_3x3", title: "Orion4D · Matrix 3x3 APP", folder: "color_fx_matrix_3x3", controls: ["matrix_3x3", "mask"] },
-  Orion4D_FXMax_PhotoFilter: { nodeType: "color_fx_photo_filter", title: "Orion4D · Photo Filter APP", folder: "color_fx_photo_filter", controls: ["photo_filter", "mask"] },
-  Orion4D_FXMax_Vibrance: { nodeType: "color_fx_vibrance", title: "Orion4D · Vibrance APP", folder: "color_fx_vibrance", controls: ["vibrance", "mask"] },
-  Orion4D_FXMax_Curves: { nodeType: "color_fx_curves", title: "Orion4D · Curves APP", folder: "color_fx_curves", controls: ["curves", "mask"] },
-  Orion4D_FXMax_FilmGrain: { nodeType: "color_fx_film_grain", title: "Orion4D · Film Grain APP", folder: "filters_film_grain", controls: ["film_grain", "mask"] },
+  Orion4D_FXMax: { nodeType: "sharpnessmax" },
+  Orion4D_FXMax_Clarity: { nodeType: "clarity" },
+  Orion4D_FXMax_Texture: { nodeType: "texture" },
+  Orion4D_FXMax_SmartSharpen: { nodeType: "smart_sharpen" },
+  Orion4D_FXMax_UnsharpMask: { nodeType: "unsharp_mask" },
+  Orion4D_FXMax_HighPass: { nodeType: "high_pass" },
+  Orion4D_FXMax_ChannelMixer: { nodeType: "color_fx_channel_mixer" },
+  Orion4D_FXMax_ColorBalance: { nodeType: "color_fx_color_balance" },
+  Orion4D_FXMax_CSSFilters: { nodeType: "color_fx_css_filters" },
+  Orion4D_FXMax_DCTLToneMapper: { nodeType: "color_fx_dctl_tone_mapper" },
+  Orion4D_FXMax_HSL: { nodeType: "color_fx_hsl" },
+  Orion4D_FXMax_Matrix3x3: { nodeType: "color_fx_matrix_3x3" },
+  Orion4D_FXMax_PhotoFilter: { nodeType: "color_fx_photo_filter" },
+  Orion4D_FXMax_Vibrance: { nodeType: "color_fx_vibrance" },
+  Orion4D_FXMax_Curves: { nodeType: "color_fx_curves" },
+  Orion4D_FXMax_FilmGrain: { nodeType: "color_fx_film_grain" },
 };
 
 function getSpecForNode(node) {
@@ -223,6 +194,37 @@ function makeEl(tag, className, text) {
   if (className) el.className = className;
   if (text !== undefined) el.textContent = text;
   return el;
+}
+
+// Static markup authored here; nothing from data reaches innerHTML.
+const ICONS = {
+  star: [2, '<path d="M12 3l2.2 5.6L20 9.3l-4.5 3.8L17 19l-5-3.2L7 19l1.5-5.9L4 9.3l5.8-.7z"/>'],
+  film: [2, '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>'],
+  fullscreen: [1.75, '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'],
+  close: [1.75, '<path d="M6 6l12 12M18 6L6 18"/>'],
+  plus: [2, '<path d="M12 5v14M5 12h14"/>'],
+  save: [2, '<path d="M5 4h11l3 3v13H5z M8 4v5h7V4 M8 20v-6h8v6"/>'],
+  trash: [2, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
+  chevronDown: [2, '<path d="M6 9l6 6 6-6"/>'],
+  chevronRight: [2.25, '<path d="M9 6l6 6-6 6"/>'],
+  pan: [1.75, '<path d="M8 13V5a1.5 1.5 0 013 0v6M11 11V4a1.5 1.5 0 013 0v7M14 11V6a1.5 1.5 0 013 0v8c0 4-3 7-6.5 7S5 18.5 4 16l-1.5-3.5a1.5 1.5 0 012.6-1.4L8 14"/>'],
+  zoom: [1.75, '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M11 8.5v5M8.5 11h5"/>'],
+  video: [1.75, '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9.5v5l4-2.5z"/>'],
+};
+
+function icon(name, size) {
+  const [stroke, shapes] = ICONS[name];
+  const span = makeEl("span", "ppx-icon");
+  span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes}</svg>`;
+  return span;
+}
+
+function makeButton(className, text, iconName, size) {
+  const b = makeEl("button", className);
+  b.type = "button";
+  if (iconName) b.appendChild(icon(iconName, size));
+  if (text) b.appendChild(makeEl("span", null, text));
+  return b;
 }
 
 function clampByte(v) {
@@ -985,20 +987,20 @@ function putImageDataOnCanvas(imageData) {
   return c;
 }
 
-function createNumberField(label, key, spec, value, { onCommit, onNotice }) {
-  const wrap = makeEl("label", "o4d-row o4d-numrow");
-  const name = makeEl("span", "o4d-numlabel", label);
-  const hint = makeEl("span", "o4d-range", rangeLabel(spec));
-  hint.id = `o4d-range-${key}`;
+function createNumberField(label, key, spec, value, { onCommit, onNotice, name = label, ariaLabel = name }) {
+  const wrap = makeEl("label", "ppx-row ppx-numrow");
+  const text = makeEl("span", "ppx-row-label", label);
+  const hint = makeEl("span", "ppx-range", rangeLabel(spec));
+  hint.id = `ppx-range-${key}`;
   const input = document.createElement("input");
   input.type = "text";
   input.inputMode = "decimal";
-  input.className = "o4d-num";
+  input.className = "ppx-num";
   input.spellcheck = false;
   input.autocomplete = "off";
-  input.setAttribute("aria-label", label);
+  input.setAttribute("aria-label", ariaLabel);
   input.setAttribute("aria-describedby", hint.id);
-  wrap.append(name, hint, input);
+  wrap.append(text, hint, input);
 
   let current = value;
   let editing = false; // an uncommitted edit, including a rejected one still on screen
@@ -1011,9 +1013,9 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice }) {
   function commit(next, clamped) {
     const changed = next !== current;
     show(next);
-    const notice = clamped ? clampNotice(label, next) : "";
+    const notice = clamped ? clampNotice(name, next) : "";
     if (changed) onCommit(next, notice);
-    else if (notice) onNotice(notice);
+    else if (notice) onNotice(notice, "info");
   }
   function confirmEdit(leaving) {
     const result = resolveEdit(input.value, spec, current);
@@ -1021,7 +1023,7 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice }) {
       commit(result.value, result.clamped);
       return;
     }
-    onNotice(rejectNotice(label, result.action, current));
+    onNotice(rejectNotice(name, result.action, current), "error");
     if (leaving) show(current);
     else input.setAttribute("aria-invalid", "true");
   }
@@ -1044,60 +1046,74 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice }) {
   return { wrap, input, show, isEditing: () => editing };
 }
 
-function createSelect(label, values, value, onChange, display = (x) => x) {
-  const wrap = makeEl("label", "o4d-row");
-  const span = makeEl("span", null, label);
+function createSelect(label, options, value, onChange, ariaLabel = label) {
+  const wrap = makeEl("label", "ppx-row");
+  const box = makeEl("span", "ppx-selectbox");
   const select = document.createElement("select");
-  const isBooleanSelect = values.every((v) => typeof v === "boolean");
-  values.forEach((v) => {
+  select.setAttribute("aria-label", ariaLabel);
+  for (const [optionValue, text] of options) {
     const opt = document.createElement("option");
-    opt.value = isBooleanSelect ? String(v) : v;
-    opt.textContent = display(v);
-    if (String(v) === String(value)) opt.selected = true;
+    opt.value = optionValue;
+    opt.textContent = text;
+    if (String(optionValue) === String(value)) opt.selected = true;
     select.appendChild(opt);
-  });
-  select.addEventListener("change", () => onChange(isBooleanSelect ? select.value === "true" : select.value));
-  wrap.append(span, select);
+  }
+  select.addEventListener("change", () => onChange(select.value));
+  box.append(select, icon("chevronDown", 14));
+  wrap.append(makeEl("span", "ppx-row-label", label), box);
   return { wrap, select };
 }
 
-function createTextInput(label, value, onInput, opts = {}) {
-  const wrap = makeEl("label", "o4d-row");
-  const span = makeEl("span", null, label);
-  const row = makeEl("div", "o4d-textrow");
+// An on/off setting as a two-option switch; the value stays a boolean.
+function createSwitch(label, value, onChange, ariaLabel = label) {
+  const wrap = makeEl("div", "ppx-row");
+  const group = makeEl("div", "ppx-switch");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", ariaLabel);
+  const buttons = [false, true].map((state) => {
+    const b = makeButton("ppx-switch-option", state ? "On" : "Off");
+    b.addEventListener("click", () => {
+      set(state);
+      onChange(state);
+    });
+    group.appendChild(b);
+    return b;
+  });
+  function set(next) {
+    buttons.forEach((b, index) => b.setAttribute("aria-pressed", String(Boolean(next) === Boolean(index))));
+  }
+  set(value);
+  wrap.append(makeEl("span", "ppx-row-label", label), group);
+  return { wrap, set };
+}
+
+// A hex color as text, with the native color input as its swatch.
+function createColorField(label, value, onInput, ariaLabel = label) {
+  const wrap = makeEl("div", "ppx-row");
+  const colorInput = document.createElement("input");
+  colorInput.type = "color";
+  colorInput.className = "ppx-swatch";
+  colorInput.setAttribute("aria-label", `${ariaLabel} picker`);
+  colorInput.value = /^#?[0-9a-fA-F]{6}$/.test(String(value || "")) ? "#" + String(value).replace("#", "") : "#EC8A3C";
   const input = document.createElement("input");
   input.type = "text";
+  input.className = "ppx-hex";
   input.value = value ?? "";
   input.spellcheck = false;
   input.autocomplete = "off";
-  input.style.cssText = "width:100%;margin-top:6px;background:#202532;color:#fff;border:1px solid #3a4254;border-radius:8px;padding:7px;box-sizing:border-box;font-family:inherit";
-  row.appendChild(input);
-  let colorInput = null;
-  if (opts.colorPicker) {
-    colorInput = document.createElement("input");
-    colorInput.type = "color";
-    const normalized = /^#?[0-9a-fA-F]{6}$/.test(String(value || "")) ? ('#' + String(value).replace('#','')) : '#EC8A3C';
-    colorInput.value = normalized;
-    colorInput.style.cssText = "width:42px;height:36px;margin-top:6px;background:#202532;border:1px solid #3a4254;border-radius:8px;padding:2px;box-sizing:border-box";
-    colorInput.addEventListener("input", () => {
-      input.value = colorInput.value.toUpperCase();
-      onInput(input.value);
-    });
-    row.style.display = 'grid'; row.style.gridTemplateColumns = '1fr 44px'; row.style.gap = '8px';
-    row.appendChild(colorInput);
-  }
+  input.setAttribute("aria-label", ariaLabel);
+  colorInput.addEventListener("input", () => {
+    input.value = colorInput.value.toUpperCase();
+    onInput(input.value);
+  });
   input.addEventListener("input", () => {
     let v = input.value.trim();
-    if (opts.colorPicker) {
-      if (v && !v.startsWith('#')) v = '#' + v;
-      input.value = v.toUpperCase();
-      if (colorInput && /^#[0-9a-fA-F]{6}$/.test(v)) colorInput.value = v;
-      onInput(input.value);
-    } else {
-      onInput(input.value);
-    }
+    if (v && !v.startsWith("#")) v = "#" + v;
+    input.value = v.toUpperCase();
+    if (/^#[0-9a-fA-F]{6}$/.test(v)) colorInput.value = v;
+    onInput(input.value);
   });
-  wrap.append(span, row);
+  wrap.append(makeEl("span", "ppx-row-label", label), colorInput, input);
   return { wrap, input, colorInput };
 }
 
@@ -1106,24 +1122,25 @@ function createCurvesEditor(value, getMode, onChange) {
   let active = "rgb";
   let curves = parseCurvesPayload(value);
   let dragging = -1;
-  const wrap = makeEl("div", "o4d-curves-editor");
-  const header = makeEl("div", "o4d-curves-head");
+  const wrap = makeEl("div", "ppx-curves");
+  const header = makeEl("div", "ppx-curves-head");
   const channel = document.createElement("select");
+  channel.setAttribute("aria-label", "Curve channel");
   for (const ch of CURVE_CHANNELS) {
     const opt = document.createElement("option");
     opt.value = ch;
     opt.textContent = CURVE_LABELS[ch];
     channel.appendChild(opt);
   }
-  const resetChannel = makeEl("button", null, "Reset channel");
-  const resetAll = makeEl("button", null, "Reset all");
+  const resetChannel = makeButton("ppx-ghost", "Reset channel");
+  const resetAll = makeButton("ppx-ghost", "Reset all");
   header.append(channel, resetChannel, resetAll);
 
   const canvas = document.createElement("canvas");
   canvas.width = 280;
   canvas.height = 280;
-  canvas.className = "o4d-curves-canvas";
-  const hint = makeEl("div", "o4d-curves-hint", "Click to add • drag points • double-click a point to delete");
+  canvas.className = "ppx-curves-canvas";
+  const hint = makeEl("div", "ppx-curves-hint", "Click to add • drag points • double-click a point to delete");
   wrap.append(header, canvas, hint);
 
   let commitTimer = null;
@@ -1161,7 +1178,7 @@ function createCurvesEditor(value, getMode, onChange) {
   }
   function drawGrid(ctx, w, h) {
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#171a21";
+    ctx.fillStyle = APP_TOKENS.field;
     ctx.fillRect(0, 0, w, h);
     ctx.lineWidth = 1;
     ctx.strokeStyle = "rgba(255,255,255,.055)";
@@ -1304,40 +1321,84 @@ function forceComfyRefreshAfterPresetSave(node) {
 }
 
 async function openSharpnessApp(node, spec = getSpecForNode(node)) {
-  const existing = document.querySelector(".o4d-sharpnessmax-overlay");
+  const existing = document.querySelector(".ppx-overlay");
   if (existing) existing.remove();
 
   injectStyles();
 
   const nodeType = spec.nodeType || "sharpnessmax";
+  const layout = APP_LAYOUTS[nodeType];
   hideRawSettingsWidget(node);
-  const overlay = makeEl("div", "o4d-sharpnessmax-overlay");
-  const panel = makeEl("div", "o4d-sharpnessmax-panel");
-  const header = makeEl("div", "o4d-header");
-  const title = makeEl("div", "o4d-title", spec.title || "Orion4D · SharpnessMax APP");
-  const sub = makeEl("div", "o4d-sub", `Node #${node.id} — JSON presets stored in /presets/${spec.folder}`);
-  const headerBtns = makeEl("div", "o4d-headerbuttons");
-  const fullBtn = makeEl("button", "o4d-headerbtn", "⛶ Full screen");
-  const closeBtn = makeEl("button", "o4d-icon", "×");
-  headerBtns.append(fullBtn, closeBtn);
-  header.append(title, sub, headerBtns);
+  const overlay = makeEl("div", "ppx-overlay");
+  for (const [name, value] of Object.entries(APP_TOKENS)) {
+    overlay.style.setProperty(`--ppx-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value);
+  }
+  const panel = makeEl("div", "ppx-panel");
+  const header = makeEl("header", "ppx-header");
+  const appIcon = icon(layout.icon, 20);
+  appIcon.classList.add("ppx-app-icon");
+  const fullBtn = makeButton("ppx-iconbtn", "", "fullscreen", 18);
+  const closeBtn = makeButton("ppx-iconbtn", "", "close", 18);
+  const nameButton = (b, name) => { b.title = name; b.setAttribute("aria-label", name); };
+  nameButton(fullBtn, "Full screen");
+  nameButton(closeBtn, "Close");
+  header.append(appIcon, makeEl("h1", "ppx-title", layout.appName), makeEl("span", "ppx-chip", `Node #${node.id}`),
+    makeEl("span", "ppx-category", layout.category), makeEl("span", "ppx-spacer"), fullBtn, closeBtn);
 
-  const body = makeEl("div", "o4d-body");
-  const sidebar = makeEl("aside", "o4d-sidebar");
-  const canvasWrap = makeEl("main", "o4d-canvaswrap");
-  const toolbar = makeEl("div", "o4d-toolbar");
+  const body = makeEl("div", "ppx-body");
+  const sidebar = makeEl("aside", "ppx-sidebar");
+  const main = makeEl("main", "ppx-main");
+
+  const toolbar = makeEl("div", "ppx-toolbar");
+  const group = (name, className, buttons) => {
+    const wrap = makeEl("div", className);
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", name);
+    wrap.append(...buttons);
+    return wrap;
+  };
+  const toolButtons = { pan: makeButton("ppx-segment", "Pan", "pan", 15), zoom: makeButton("ppx-segment", "Zoom", "zoom", 15) };
+  toolButtons.pan.title = "Temporary shortcut: hold Space";
+  toolButtons.zoom.title = "Click = zoom in; hold Alt = zoom out";
+  const fitBtn = makeButton("ppx-ghost", "Fit");
+  const actualBtn = makeButton("ppx-ghost", "100%");
+  const zoomReadout = makeEl("span", "ppx-zoom", "—");
+  const viewButtons = Object.fromEntries([["before", "Before"], ["after", "After"], ["split", "Split"], ["side", "Side by side"]]
+    .map(([id, text]) => [id, makeButton("ppx-segment ppx-view", text)]));
+  viewButtons.split.title = "Drag the vertical divider to move the comparison split";
+  toolbar.append(group("Tool", "ppx-segmented", Object.values(toolButtons)), group("Zoom level", "ppx-zoombuttons", [fitBtn, actualBtn]),
+    zoomReadout, makeEl("span", "ppx-spacer"), group("View", "ppx-segmented", Object.values(viewButtons)));
+
+  const stage = makeEl("div", "ppx-stage");
   const canvas = document.createElement("canvas");
-  const status = makeEl("div", "o4d-status");
-  const sourceRow = makeEl("div", "o4d-source");
-  const sourceLabel = makeEl("span", "o4d-source-label");
-  const sourceBadge = makeEl("span", "o4d-source-badge");
-  sourceRow.append(makeEl("span", "o4d-source-dot"), sourceLabel, sourceBadge);
-  sourceRow.hidden = true;
-  const message = makeEl("div", "o4d-status-message", "Loading…");
-  status.append(sourceRow, message);
-  canvasWrap.append(toolbar, canvas, status);
+  const card = makeEl("div", "ppx-empty");
+  const cardIcon = icon("video", 24);
+  cardIcon.classList.add("ppx-empty-icon");
+  const cardTitle = makeEl("h2");
+  const cardText = makeEl("p", "ppx-empty-text");
+  const cardNote = makeEl("p", "ppx-empty-note");
+  card.append(cardIcon, cardTitle, cardText, cardNote);
+  card.hidden = true;
+  stage.append(canvas, card);
 
-  body.append(sidebar, canvasWrap);
+  const status = makeEl("div", "ppx-status");
+  const sourceRow = makeEl("div", "ppx-source");
+  const sourceLabel = makeEl("span", "ppx-source-label");
+  const sourceBadge = makeEl("span", "ppx-source-badge");
+  sourceRow.append(makeEl("span", "ppx-source-dot"), sourceLabel, sourceBadge);
+  sourceRow.hidden = true;
+  const resolution = makeEl("span", "ppx-resolution");
+  const message = makeEl("span", "ppx-message", "Loading…");
+  // No preview parity is proven yet, so every preview is labelled.
+  const parity = makeEl("span", "ppx-parity", "Approximate");
+  parity.setAttribute("role", "note");
+  parity.setAttribute("aria-label", "Approximate: the browser preview approximates the render");
+  parity.title = "The browser preview approximates the render";
+  parity.hidden = true;
+  status.append(sourceRow, resolution, makeEl("span", "ppx-spacer"), message, parity);
+  main.append(toolbar, stage, status);
+
+  body.append(sidebar, main);
   panel.append(header, body);
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
@@ -1364,8 +1425,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   let altDown = false;
   let displayRect = null;
   let isDirty = false;
-  let notice = ""; // about the last commit; shown with the preview status until the next one
+  let keyboardFocus = false;
   const controls = [];
+  const notices = createNoticeBoard();
 
   function activeTool(event = null) {
     const alt = Boolean(event?.altKey || altDown);
@@ -1380,16 +1442,14 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const presetWidget = widget(node, "preset");
     if (presetWidget) presetWidget.__o4dSharpnessDirty = isDirty;
     node.__o4dSharpnessPresetDirty = isDirty;
-    presetRow?.classList.toggle("dirty", isDirty);
-    sub.textContent = isDirty
-      ? `Node #${node.id} — preset modified, save required`
-      : `Node #${node.id} — JSON presets stored in /presets/${spec.folder}`;
+    presetBlock.classList.toggle("dirty", isDirty);
+    presetState.textContent = isDirty ? "Modified" : "Saved";
     node.setDirtyCanvas?.(true, true);
     app.graph?.setDirtyCanvas?.(true, true);
   }
 
-  function markSettingsChanged(commitNotice = "") {
-    notice = commitNotice;
+  function markSettingsChanged() {
+    notices.clear();
     writeEmbeddedSettings(node, nodeType, presetName, state);
     setPresetDirty(true);
     schedulePreview();
@@ -1397,15 +1457,24 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
 
   function setStatus(text) {
     message.textContent = text;
+    message.title = text;
   }
 
-  // Where the previewed frame comes from. It stays while the message line below it changes.
+  // Where the previewed frame comes from. It stays while the message beside it changes.
   function setSource({ tone, label, badge }) {
     sourceRow.hidden = false;
     sourceRow.dataset.tone = tone;
     sourceLabel.textContent = label;
     sourceLabel.title = label;
     sourceBadge.textContent = badge;
+  }
+
+  function showEmpty(state) {
+    card.hidden = !state;
+    if (!state) return;
+    cardTitle.textContent = state.title;
+    cardText.replaceChildren(state.lead, ...(state.strong ? [makeEl("strong", null, state.strong), state.tail] : []));
+    cardNote.textContent = state.note;
   }
 
   function resizeCanvas() {
@@ -1416,110 +1485,124 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     draw();
   }
 
-  function makeToolbarButton(label, isActive, onClick, title = "") {
-    const b = makeEl("button", isActive ? "active" : "", label);
-    if (title) b.title = title;
-    b.addEventListener("click", onClick);
-    return b;
+  function syncToolbar() {
+    for (const [id, button] of Object.entries(toolButtons)) button.setAttribute("aria-pressed", String(tool === id));
+    for (const [id, button] of Object.entries(viewButtons)) button.setAttribute("aria-pressed", String(mode === id));
   }
 
-  function rebuildToolbar() {
-    toolbar.innerHTML = "";
-    toolbar.append(
-      makeToolbarButton("✋ Pan", tool === "pan", () => { tool = "pan"; rebuildToolbar(); draw(); }, "Temporary shortcut: hold Space"),
-      makeToolbarButton("🔍 Magnifier", tool === "zoom", () => { tool = "zoom"; rebuildToolbar(); draw(); }, "Click = zoom in; hold Alt = zoom out"),
-      makeToolbarButton("Fit", false, () => { zoom = 1; panX = 0; panY = 0; draw(); }),
-      makeToolbarButton("100%", false, () => { if (!sourceData) return; const r = fitRect(sourceData.width, sourceData.height, canvas.width, canvas.height, 1, 0, 0); zoom = 1 / r.scale; panX = 0; panY = 0; draw(); }),
-      makeToolbarButton("Before", mode === "before", () => { mode = "before"; rebuildToolbar(); draw(); }),
-      makeToolbarButton("After", mode === "after", () => { mode = "after"; rebuildToolbar(); draw(); }),
-      makeToolbarButton("Compare", mode === "split", () => { mode = "split"; rebuildToolbar(); draw(); }, "Drag the vertical divider to move the comparison split"),
-      makeToolbarButton("Side by side", mode === "side", () => { mode = "side"; rebuildToolbar(); draw(); })
-    );
-  }
+  for (const [id, button] of Object.entries(toolButtons)) button.addEventListener("click", () => { tool = id; syncToolbar(); draw(); });
+  for (const [id, button] of Object.entries(viewButtons)) button.addEventListener("click", () => { mode = id; syncToolbar(); draw(); });
+  fitBtn.addEventListener("click", () => { zoom = 1; panX = 0; panY = 0; draw(); });
+  actualBtn.addEventListener("click", () => {
+    if (!sourceData) return;
+    const r = fitRect(sourceData.width, sourceData.height, canvas.width, canvas.height, 1, 0, 0);
+    zoom = 1 / r.scale;
+    panX = 0;
+    panY = 0;
+    draw();
+  });
 
-  function drawChecker(ctx, x, y, w, h) {
+  // An image on the dotted ground, with rounded corners and a faint outline.
+  function drawFramed(ctx, rect, dpr, paint) {
     ctx.save();
-    ctx.fillStyle = "#0b0d12";
-    ctx.fillRect(x, y, w, h);
+    roundedRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 4 * dpr);
+    ctx.clip();
+    paint();
     ctx.restore();
-  }
-
-  function drawSplitHandle(rect) {
-    const x = rect.x + rect.w * split;
-    const ctx = canvas.getContext("2d");
     ctx.save();
-    ctx.strokeStyle = "rgba(255,255,255,.95)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x, rect.y);
-    ctx.lineTo(x, rect.y + rect.h);
+    ctx.strokeStyle = "rgba(255,255,255,.1)";
+    ctx.lineWidth = dpr;
+    roundedRectPath(ctx, rect.x + dpr / 2, rect.y + dpr / 2, rect.w - dpr, rect.h - dpr, 4 * dpr);
     ctx.stroke();
-    ctx.fillStyle = "rgba(0,0,0,.55)";
-    ctx.fillRect(x - 36, rect.y + 12, 33, 20);
-    ctx.fillRect(x + 3, rect.y + 12, 35, 20);
-    ctx.fillStyle = "white";
-    ctx.font = "12px Inter, Arial";
-    ctx.textAlign = "right";
-    ctx.fillText("before", x - 7, rect.y + 27);
-    ctx.textAlign = "left";
-    ctx.fillText("after", x + 7, rect.y + 27);
     ctx.restore();
   }
 
-  function drawSideBySide(ctx) {
-    if (!originalCanvas || !processedCanvas) return;
+  function drawChip(ctx, text, rect, side, dpr) {
+    ctx.save();
+    ctx.font = `600 ${11 * dpr}px Inter, system-ui, sans-serif`;
+    const w = ctx.measureText(text).width + 16 * dpr;
+    const h = 21 * dpr;
+    const x = side === "right" ? rect.x + rect.w - 12 * dpr - w : rect.x + 12 * dpr;
+    const y = rect.y + 12 * dpr;
+    ctx.fillStyle = "rgba(12,13,16,.72)";
+    roundedRectPath(ctx, x, y, w, h, 6 * dpr);
+    ctx.fill();
+    ctx.fillStyle = APP_TOKENS.text;
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + 8 * dpr, y + h / 2);
+    ctx.restore();
+  }
+
+  function drawSplitHandle(ctx, rect, dpr) {
+    const x = rect.x + rect.w * split;
+    const y = clamp(rect.y + rect.h / 2, 16 * dpr, Math.max(16 * dpr, canvas.height - 16 * dpr));
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.4)";
+    ctx.shadowBlur = 4 * dpr;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x - dpr, rect.y, 2 * dpr, rect.h);
+    ctx.beginPath();
+    ctx.arc(x, y, 16 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = APP_TOKENS.panel;
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const direction of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x + direction * 3 * dpr, y - 3.5 * dpr);
+      ctx.lineTo(x + direction * 6.5 * dpr, y);
+      ctx.lineTo(x + direction * 3 * dpr, y + 3.5 * dpr);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSideBySide(ctx, dpr) {
     const gap = 18;
     const half = (canvas.width - gap) / 2;
     const r1 = fitRect(originalCanvas.width, originalCanvas.height, half, canvas.height, zoom, panX, panY);
     const r2 = fitRect(processedCanvas.width, processedCanvas.height, half, canvas.height, zoom, panX, panY);
-    ctx.drawImage(originalCanvas, r1.x, r1.y, r1.w, r1.h);
-    ctx.drawImage(processedCanvas, half + gap + r2.x, r2.y, r2.w, r2.h);
-    ctx.fillStyle = "rgba(0,0,0,.56)";
-    ctx.fillRect(r1.x + 12, r1.y + 12, 55, 22);
-    ctx.fillRect(half + gap + r2.x + 12, r2.y + 12, 48, 22);
-    ctx.fillStyle = "white";
-    ctx.font = "13px Inter, Arial";
-    ctx.fillText("Before", r1.x + 22, r1.y + 28);
-    ctx.fillText("After", half + gap + r2.x + 22, r2.y + 28);
+    const right = { ...r2, x: half + gap + r2.x };
+    drawFramed(ctx, r1, dpr, () => ctx.drawImage(originalCanvas, r1.x, r1.y, r1.w, r1.h));
+    drawFramed(ctx, right, dpr, () => ctx.drawImage(processedCanvas, right.x, right.y, right.w, right.h));
+    drawChip(ctx, "BEFORE", r1, "left", dpr);
+    drawChip(ctx, "AFTER", right, "left", dpr);
+    return r1.scale;
   }
 
   function draw() {
     const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawChecker(ctx, 0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height); // the dotted ground is the stage behind
     displayRect = null;
 
     if (!originalCanvas || !processedCanvas) {
-      ctx.fillStyle = "#cfd8e8";
-      ctx.font = "16px Inter, Arial";
-      const connected = previewGraph.originOf(node, "image");
-      ctx.fillText(connected
-        ? "Queue the workflow once to create the preview."
-        : "Connect an input image, or queue the prompt once to use the node cache.", 28, 42);
+      zoomReadout.textContent = "—";
       return;
     }
 
+    const dpr = window.devicePixelRatio || 1;
+    let scale;
     if (mode === "side") {
-      drawSideBySide(ctx);
-      return;
-    }
-
-    const rect = fitRect(originalCanvas.width, originalCanvas.height, canvas.width, canvas.height, zoom, panX, panY);
-    displayRect = rect;
-    if (mode === "before") {
-      ctx.drawImage(originalCanvas, rect.x, rect.y, rect.w, rect.h);
-    } else if (mode === "after") {
-      ctx.drawImage(processedCanvas, rect.x, rect.y, rect.w, rect.h);
+      scale = drawSideBySide(ctx, dpr);
     } else {
-      ctx.drawImage(processedCanvas, rect.x, rect.y, rect.w, rect.h);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(rect.x, rect.y, rect.w * split, rect.h);
-      ctx.clip();
-      ctx.drawImage(originalCanvas, rect.x, rect.y, rect.w, rect.h);
-      ctx.restore();
-      drawSplitHandle(rect);
+      const rect = fitRect(originalCanvas.width, originalCanvas.height, canvas.width, canvas.height, zoom, panX, panY);
+      displayRect = rect;
+      scale = rect.scale;
+      drawFramed(ctx, rect, dpr, () => {
+        ctx.drawImage(mode === "before" ? originalCanvas : processedCanvas, rect.x, rect.y, rect.w, rect.h);
+        if (mode !== "split") return;
+        ctx.beginPath();
+        ctx.rect(rect.x, rect.y, rect.w * split, rect.h);
+        ctx.clip();
+        ctx.drawImage(originalCanvas, rect.x, rect.y, rect.w, rect.h);
+      });
+      if (mode !== "after") drawChip(ctx, "BEFORE", rect, "left", dpr);
+      if (mode !== "before") drawChip(ctx, "AFTER", rect, "right", dpr);
+      if (mode === "split") drawSplitHandle(ctx, rect, dpr);
     }
+    zoomReadout.textContent = `${Math.round(scale * 100)}%`;
   }
 
   function schedulePreview() {
@@ -1527,13 +1610,14 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const wait = nodeType === "color_fx_curves" ? 260 : 70;
     recomputeTimer = setTimeout(() => {
       if (!sourceData) return;
-      setStatus(composeStatus("Computing canvas preview…", notice));
+      setStatus("Computing canvas preview…");
       setTimeout(() => {
         try {
           const processed = applyPreviewEffect(sourceData, maskData, state, nodeType);
           processedCanvas = putImageDataOnCanvas(processed);
           originalCanvas = putImageDataOnCanvas(sourceData);
-          setStatus(composeStatus("Local preview. Save & close stores the JSON preset and syncs the node.", notice));
+          setStatus("Local preview updated");
+          parity.hidden = false;
           refreshControlsValues({ keepEdits: true });
           draw();
         } catch (err) {
@@ -1549,10 +1633,12 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
         if (!keepEdits || !c.isEditing()) c.show(state[c.key]);
       } else if (c.kind === "select") {
         c.select.value = String(state[c.key]);
-      } else if (c.kind === "text") {
+      } else if (c.kind === "switch") {
+        c.set(state[c.key]);
+      } else if (c.kind === "color") {
         c.input.value = state[c.key] ?? "";
-        if (c.colorInput && /^#?[0-9a-fA-F]{6}$/.test(String(state[c.key] ?? ""))) {
-          c.colorInput.value = ('#' + String(state[c.key]).replace('#','')).toUpperCase();
+        if (/^#?[0-9a-fA-F]{6}$/.test(String(state[c.key] ?? ""))) {
+          c.colorInput.value = ("#" + String(state[c.key]).replace("#", "")).toUpperCase();
         }
       } else if (c.kind === "curves") {
         c.editor?.setFromJson?.(state[c.key] || DEFAULT_CURVES_JSON);
@@ -1560,39 +1646,59 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     }
   }
 
-  function addNumber(label, key) {
-    const field = createNumberField(label, key, numericSpec(nodeType, key), state[key], {
-      onCommit: (v, note) => {
-        state[key] = v;
-        if (note) setStatus(note); // without a source image no preview run would show it
-        markSettingsChanged(note);
-      },
-      onNotice: (note) => setStatus(note),
-    });
-    controls.push({ kind: "number", key, ...field });
-    sidebar.appendChild(field.wrap);
+  // One control of the layout; `sectionId` is where its notices appear.
+  function buildControl(sectionId, item) {
+    const { kind, key, label, name = label } = item;
+    const ariaLabel = accessibleName(item);
+    const set = (value) => { state[key] = value; markSettingsChanged(); };
+    let built;
+    if (kind === "number") {
+      built = createNumberField(label, key, numericSpec(nodeType, key), state[key], {
+        name,
+        ariaLabel,
+        onCommit: (value, note) => {
+          set(value);
+          if (note) notices.show(sectionId, note, "info");
+        },
+        onNotice: (note, tone) => notices.show(sectionId, note, tone),
+      });
+    } else if (kind === "select") {
+      built = createSelect(label, item.options, state[key], set, ariaLabel);
+    } else if (kind === "switch") {
+      built = createSwitch(label, state[key], set, ariaLabel);
+    } else if (kind === "color") {
+      built = createColorField(label, state[key], set, ariaLabel);
+    } else {
+      const editor = createCurvesEditor(state[key] || DEFAULT_CURVES_JSON, () => state.curve_mode || "Smooth", set);
+      const wrap = makeEl("div", "ppx-curves-block");
+      wrap.append(makeEl("span", "ppx-row-label", label), editor.wrap);
+      built = { wrap, editor };
+    }
+    controls.push({ kind, key, ...built });
+    return built.wrap;
   }
 
-  function addSelect(label, key, values, display) {
-    const c = createSelect(label, values, state[key], (v) => { state[key] = v; markSettingsChanged(); }, display);
-    controls.push({ kind: "select", key, ...c });
-    sidebar.appendChild(c.wrap);
-  }
-
-  function addText(label, key, opts = {}) {
-    const c = createTextInput(label, state[key], (v) => { state[key] = v; markSettingsChanged(); }, opts);
-    controls.push({ kind: "text", key, ...c });
-    sidebar.appendChild(c.wrap);
-  }
-
-  function addCurves(label, key) {
-    const title = makeEl("h3", null, label);
-    const editor = createCurvesEditor(state[key] || DEFAULT_CURVES_JSON, () => state.curve_mode || "Smooth", (value) => {
-      state[key] = value;
-      markSettingsChanged();
-    });
-    controls.push({ kind: "curves", key, editor });
-    sidebar.append(title, editor.wrap);
+  // Sections open or closed as the user leaves them, while the APP is open.
+  function buildSection({ id, title, open, controls: items }) {
+    const box = makeEl("section", "ppx-section");
+    const head = makeButton("ppx-section-head", "", "chevronRight", 14);
+    const meta = makeEl("span", "ppx-section-meta", `${items.length} setting${items.length === 1 ? "" : "s"}`);
+    head.append(makeEl("span", "ppx-section-title", title), makeEl("span", "ppx-spacer"), meta);
+    const content = makeEl("div", "ppx-section-body");
+    content.id = `ppx-section-${id}`;
+    head.setAttribute("aria-controls", content.id);
+    const notice = makeEl("p", "ppx-notice");
+    notices.add(id, notice);
+    content.append(...items.map((item) => buildControl(id, item)), notice);
+    const setOpen = (next) => {
+      head.setAttribute("aria-expanded", String(next));
+      content.hidden = !next;
+      meta.hidden = next;
+    };
+    head.addEventListener("click", () => setOpen(content.hidden));
+    setOpen(open);
+    box.append(head, content);
+    return box;
   }
 
   async function loadPresetIntoUI(name) {
@@ -1605,7 +1711,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       setWidgetValue(node, "preset", presetName);
       node.__o4dFxMaxAppIsWritingPreset = false;
       writeEmbeddedSettings(node, nodeType, presetName, state);
-      notice = "";
+      notices.clear();
       refreshControlsValues();
       setPresetDirty(false);
       schedulePreview();
@@ -1631,114 +1737,34 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     presetSelect.value = presetName;
   }
 
-  const presetTitle = makeEl("h3", null, "JSON Preset");
-  const presetRow = makeEl("label", "o4d-row o4d-preset-row");
-  presetRow.appendChild(makeEl("span", null, "Node preset"));
+  const presetBlock = makeEl("div", "ppx-preset");
+  const presetHead = makeEl("div", "ppx-preset-head");
+  const presetTitle = makeEl("label", "ppx-preset-title", "Preset");
+  presetTitle.htmlFor = "ppx-preset-select";
+  const presetState = makeEl("span", "ppx-preset-state", "Saved");
+  presetHead.append(presetTitle, presetState);
+  const presetBox = makeEl("span", "ppx-selectbox");
   const presetSelect = document.createElement("select");
+  presetSelect.id = "ppx-preset-select";
   presetSelect.addEventListener("change", () => loadPresetIntoUI(presetSelect.value));
-  presetRow.appendChild(presetSelect);
+  presetBox.append(presetSelect, icon("chevronDown", 16));
 
-  const manage = makeEl("div", "o4d-manage");
-  const newBtn = makeEl("button", null, "Create");
-  const saveBtn = makeEl("button", null, "Save");
-  const deleteBtn = makeEl("button", null, "Delete");
+  const manage = makeEl("div", "ppx-manage");
+  const newBtn = makeButton("ppx-secondary", "New", "plus", 14);
+  const saveBtn = makeButton("ppx-secondary", "Save", "save", 14);
+  const deleteBtn = makeButton("ppx-secondary", "Delete", "trash", 14);
   manage.append(newBtn, saveBtn, deleteBtn);
+  presetBlock.append(presetHead, presetBox, manage);
 
-  const controlsTitle = makeEl("h3", null, "Preview / Settings");
-  sidebar.append(presetTitle, presetRow, manage, controlsTitle);
+  const scrollArea = makeEl("div", "ppx-scrollarea");
+  const scroll = makeEl("div", "ppx-scroll");
+  scroll.append(...layout.sections.map(buildSection));
+  scrollArea.appendChild(scroll);
 
-  const hasControl = (name) => spec.controls?.includes(name);
-  if (hasControl("pipeline")) addSelect("Pipeline", "pipeline", PIPELINES);
-  if (hasControl("mode_color")) addSelect("Color mode", "mode_color", MODE_COLORS, (v) => v === "Luma" ? "Luma / luminance" : "RGB / color");
-  if (hasControl("texture")) {
-    addNumber("Texture", "texture_strength");
-    addNumber("Texture radius", "texture_radius");
-  }
-  if (hasControl("clarity")) {
-    addNumber("Clarity", "clarity_strength");
-    addNumber("Clarity radius", "clarity_radius");
-    addNumber("Midtone softness", "midtone_softness");
-  }
-  if (hasControl("unsharp")) {
-    addNumber("Sharpen", "sharpen_amount");
-    addNumber("Sharpen radius", "sharpen_radius");
-    addNumber("Threshold", "threshold");
-  }
-  if (hasControl("smart")) {
-    addNumber("Smart amount", "smart_amount");
-    addNumber("Smart radius", "smart_radius");
-    addNumber("Reduce noise", "reduce_noise");
-    addNumber("Fade shadows", "fade_shadows");
-    addNumber("Fade highlights", "fade_highlights");
-  }
-  if (hasControl("highpass")) {
-    addNumber("High pass", "highpass_amount");
-    addNumber("High pass radius", "highpass_radius");
-    addSelect("High pass blend", "highpass_blend", BLEND_MODES);
-    addNumber("High pass opacity", "highpass_opacity");
-  }
-
-  if (hasControl("channel_mixer")) {
-    addSelect("Output channel", "output_channel", ["Red", "Green", "Blue"]);
-    addNumber("Red source", "red_source"); addNumber("Green source", "green_source"); addNumber("Blue source", "blue_source"); addNumber("Constant", "constant");
-    addSelect("Monochrome", "monochrome", [false, true], v => v ? "On" : "Off"); addSelect("Preserve luminosity", "preserve_luminosity", [false, true], v => v ? "On" : "Off");
-  }
-  if (hasControl("color_balance")) {
-    addSelect("Tone range", "adjust_type", ["shadows", "midtones", "highlights"]);
-    addNumber("Cyan / Red", "cyan_red"); addNumber("Magenta / Green", "magenta_green"); addNumber("Yellow / Blue", "yellow_blue");
-    addSelect("Preserve luminosity", "preserve_luminosity", [false, true], v => v ? "On" : "Off");
-  }
-  if (hasControl("css_filters")) {
-    addNumber("Blur", "blur"); addNumber("Brightness", "brightness"); addNumber("Contrast", "contrast"); addNumber("Saturate", "saturate");
-    addNumber("Grayscale", "grayscale"); addNumber("Sepia", "sepia"); addNumber("Hue rotate", "hue_rotate"); addNumber("Invert", "invert");
-  }
-  if (hasControl("dctl_tone_mapper")) {
-    addSelect("Mode", "mode", ["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"]); addNumber("Exposure", "exposure"); addNumber("Contrast", "contrast"); addNumber("Pivot", "pivot");
-    addNumber("Highlight rolloff", "highlight_rolloff"); addNumber("Shadow lift", "shadow_lift"); addNumber("Black floor", "black_floor"); addNumber("Saturation", "saturation"); addNumber("Strength", "strength");
-  }
-  if (hasControl("hsl")) {
-    addSelect("Target", "target", ["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]); addNumber("Hue", "hue"); addNumber("Saturation", "saturation"); addNumber("Lightness", "lightness");
-    addSelect("Colorize", "colorize", [false, true], v => v ? "On" : "Off"); addNumber("Colorize hue", "colorize_hue"); addNumber("Colorize saturation", "colorize_saturation");
-  }
-  if (hasControl("matrix_3x3")) {
-    for (const k of ["m00","m01","m02","m10","m11","m12","m20","m21","m22"]) addNumber(k, k);
-    addNumber("Offset R", "offset_r"); addNumber("Offset G", "offset_g"); addNumber("Offset B", "offset_b"); addNumber("Strength", "strength");
-  }
-  if (hasControl("photo_filter")) {
-    addText("Filter color", "color_hex", { colorPicker: true }); addNumber("Density", "density"); addSelect("Preserve luminosity", "preserve_luminosity", [false, true], v => v ? "On" : "Off");
-  }
-  if (hasControl("vibrance")) {
-    addNumber("Vibrance", "vibrance"); addNumber("Saturation", "saturation"); addSelect("Protect skin tones", "protect_skin_tones", [false, true], v => v ? "On" : "Off"); addNumber("Strength", "strength");
-  }
-  if (hasControl("curves")) {
-    addSelect("Curve mode", "curve_mode", ["Linear", "Smooth"]);
-    addCurves("Curve editor", "all_curves_json");
-  }
-  if (hasControl("film_grain")) {
-    addSelect("Grain type", "grain_type", GRAIN_TYPES);
-    addNumber("Grain amount", "grain_amount");
-    addNumber("Grain size", "grain_size");
-    addNumber("Grain softness", "grain_softness");
-    addSelect("Monochrome grain", "grain_monochrome", [false, true], v => v ? "On" : "Off");
-    addNumber("Saturation mix", "saturation_mix");
-    addNumber("Adaptive grain", "adaptive_grain");
-    addNumber("Shadow boost", "grain_shadow_boost");
-    addNumber("Highlight protect", "grain_highlight_protect");
-    addNumber("Halation", "halation_strength");
-    addNumber("Vignette", "vignette_strength");
-    addNumber("Chromatic aberration", "chromatic_aberration");
-    addNumber("Lens distortion", "lens_distortion");
-    addNumber("Seed", "grain_seed");
-  }
-
-  if (hasControl("mask")) {
-    addSelect("Mask", "invert_mask", ["No", "Yes"], (v) => v === "Yes" ? "Inverted" : "Normal");
-    addNumber("Mask blur", "mask_blur");
-    addNumber("Mask opacity", "mask_opacity");
-  }
-
-  const saveClose = makeEl("button", "o4d-saveclose", "Save & close");
-  sidebar.appendChild(saveClose);
+  const footer = makeEl("div", "ppx-footer");
+  const saveClose = makeButton("ppx-primary", "Save & close");
+  footer.append(saveClose, makeEl("p", null, "Saves the JSON preset and syncs the node"));
+  sidebar.append(presetBlock, scrollArea, footer);
 
   function chooseSaveTargetName(actionLabel = "Save") {
     if (!isDirty) return presetName;
@@ -1769,7 +1795,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   }
 
   newBtn.addEventListener("click", async () => {
-    const name = promptPresetName("New Sharpness Preset");
+    const name = promptPresetName("New Preset");
     if (!name) return;
     try {
       const payload = await savePreset(nodeType, name, state);
@@ -1817,13 +1843,21 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   });
   fullBtn.addEventListener("click", async () => {
     panel.classList.toggle("fullscreen");
-    fullBtn.textContent = panel.classList.contains("fullscreen") ? "⛶ Window" : "⛶ Full screen";
+    nameButton(fullBtn, panel.classList.contains("fullscreen") ? "Window" : "Full screen");
     try {
       if (panel.classList.contains("fullscreen") && document.fullscreenElement !== panel) await panel.requestFullscreen?.();
       else if (!panel.classList.contains("fullscreen") && document.fullscreenElement === panel) await document.exitFullscreen?.();
     } catch (_) {}
     setTimeout(resizeCanvas, 60);
   });
+
+  // A mouse click never focuses a toolbar button, so holding Space afterwards still pans; it does
+  // commit a field being edited, as clicking the preview does.
+  toolbar.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
+  });
+  overlay.addEventListener("pointerdown", () => { keyboardFocus = false; }, true);
 
   function getMouseCanvasPos(e) {
     const r = canvas.getBoundingClientRect();
@@ -1841,7 +1875,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
 
   canvas.addEventListener("mousedown", (e) => {
     e.preventDefault();
-    if (sidebar.contains(document.activeElement)) document.activeElement.blur();
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
     const pos = getMouseCanvasPos(e);
     lastX = pos.x;
     lastY = pos.y;
@@ -1909,7 +1943,10 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   }
 
   const keydown = (e) => {
+    if (e.key === "Tab") keyboardFocus = true;
     if (isEditableTarget(e.target)) return;
+    // Space activates a button the keyboard reached; elsewhere it is the temporary pan key.
+    if (e.code === "Space" && keyboardFocus && e.target?.tagName === "BUTTON") return;
     if (e.code === "Space") { spaceDown = true; e.preventDefault(); canvas.classList.add("space-pan"); }
     if (e.code === "AltLeft" || e.code === "AltRight") {
       altDown = true;
@@ -1926,7 +1963,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   window.addEventListener("keyup", keyup, { passive: true });
 
   const resizeObs = new ResizeObserver(resizeCanvas);
-  resizeObs.observe(canvasWrap);
+  resizeObs.observe(stage);
 
   const cleanup = () => {
     window.removeEventListener("keydown", keydown);
@@ -1958,12 +1995,11 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       loadCache: () => still(cacheUrl("original")),
     });
     setSource(row);
+    resolution.textContent = resolutionLabel(row.tone, frame, frame?.data);
+    showEmpty(frame ? null : emptyState(source));
 
     if (!frame) {
-      let text = "No image available. Connect an input image, or queue the prompt once to create a node cache.";
-      if (source?.kind === "cache") text = "Video decoder output: queue the workflow once to create the preview.";
-      else if (source) text = "Queue the workflow once to create the preview.";
-      setStatus(text);
+      setStatus(source ? "Waiting for a run" : "Waiting for an input");
       draw();
       return;
     }
@@ -2019,35 +2055,139 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     setStatus(`Preset error: ${String(err.message || err)}`);
   }
 
-  rebuildToolbar();
+  syncToolbar();
   resizeCanvas();
   await loadPreview();
 }
+
+// Every rule is scoped under the overlay; colors come from APP_TOKENS through --ppx-* properties.
+const APP_STYLES = `
+.ppx-overlay{position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ppx-text)}
+.ppx-overlay *{box-sizing:border-box}
+.ppx-overlay [hidden]{display:none!important}
+.ppx-overlay :where(button,input,select){font-family:inherit;margin:0}
+.ppx-overlay :where(button){cursor:pointer}
+.ppx-overlay :where(h1,h2,p){margin:0}
+.ppx-overlay :focus-visible{outline:2px solid var(--ppx-accent);outline-offset:2px}
+.ppx-overlay .ppx-icon{display:inline-flex;flex:none}
+.ppx-overlay .ppx-spacer{flex:1}
+.ppx-overlay .ppx-panel{width:min(1480px,96vw);height:min(900px,92vh);display:flex;flex-direction:column;overflow:hidden;background:var(--ppx-panel);border:1px solid var(--ppx-panel-border);border-radius:16px;box-shadow:0 22px 80px rgba(0,0,0,.55)}
+.ppx-overlay .ppx-panel.fullscreen{width:100vw;height:100vh;border:0;border-radius:0}
+.ppx-overlay .ppx-header{height:56px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px 0 20px;border-bottom:1px solid var(--ppx-divider-strong)}
+.ppx-overlay .ppx-app-icon{color:var(--ppx-accent)}
+.ppx-overlay .ppx-title{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;line-height:1.4;color:var(--ppx-text)}
+.ppx-overlay .ppx-chip{font-size:12px;color:var(--ppx-chip-text);border:1px solid var(--ppx-button-border);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.ppx-overlay .ppx-category{font-size:12px;color:var(--ppx-muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ppx-overlay .ppx-iconbtn{width:36px;height:36px;flex:none;display:grid;place-items:center;padding:0;background:transparent;border:1px solid transparent;border-radius:8px;color:var(--ppx-icon-text)}
+.ppx-overlay .ppx-body{flex:1;min-height:0;display:flex}
+.ppx-overlay .ppx-sidebar{width:344px;flex:none;min-height:0;display:flex;flex-direction:column;background:var(--ppx-sidebar);border-right:1px solid var(--ppx-divider-strong)}
+.ppx-overlay .ppx-preset{display:flex;flex-direction:column;gap:10px;padding:16px 16px 14px;border-bottom:1px solid var(--ppx-divider)}
+.ppx-overlay .ppx-preset-head{display:flex;align-items:center;justify-content:space-between}
+.ppx-overlay .ppx-preset-title{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ppx-title)}
+.ppx-overlay .ppx-preset-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ppx-range)}
+.ppx-overlay .ppx-preset.dirty .ppx-preset-state{color:var(--ppx-modified);font-weight:500}
+.ppx-overlay .ppx-preset.dirty .ppx-preset-state::before{content:"";width:6px;height:6px;border-radius:3px;background:var(--ppx-modified)}
+.ppx-overlay .ppx-selectbox{position:relative;display:block;width:168px;flex:none}
+.ppx-overlay .ppx-selectbox select{width:100%;height:32px;appearance:none;background:var(--ppx-field);color:var(--ppx-bright);border:1px solid var(--ppx-field-border);border-radius:7px;padding:0 30px 0 10px;font-size:13px}
+.ppx-overlay .ppx-selectbox .ppx-icon{position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ppx-chip-text)}
+.ppx-overlay .ppx-preset .ppx-selectbox{width:100%}
+.ppx-overlay .ppx-preset select{height:36px;border-radius:8px;padding:0 36px 0 12px;font-weight:500}
+.ppx-overlay .ppx-preset.dirty select{border-color:var(--ppx-modified-border)}
+.ppx-overlay .ppx-manage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ppx-overlay .ppx-secondary{height:32px;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--ppx-field);border:1px solid var(--ppx-button-border);border-radius:8px;color:var(--ppx-button-text);font-size:12px;font-weight:500}
+.ppx-overlay .ppx-scrollarea{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.ppx-overlay .ppx-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 0 28px}
+.ppx-overlay .ppx-scrollarea::after{content:"";position:absolute;left:0;right:8px;bottom:0;height:28px;background:linear-gradient(transparent,var(--ppx-sidebar));pointer-events:none}
+.ppx-overlay .ppx-section{border-bottom:1px solid var(--ppx-section-line);padding:0 16px 4px}
+.ppx-overlay .ppx-section-head{width:100%;height:36px;display:flex;align-items:center;gap:8px;padding:0;background:transparent;border:0;color:var(--ppx-title)}
+.ppx-overlay .ppx-section-head[aria-expanded="true"] .ppx-icon{transform:rotate(90deg)}
+.ppx-overlay .ppx-section-head .ppx-icon{transition:transform .12s ease-out}
+.ppx-overlay .ppx-section-title{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.ppx-overlay .ppx-section-meta{font-size:11px;color:var(--ppx-range)}
+.ppx-overlay .ppx-section-body{display:flex;flex-direction:column;gap:6px;padding:0 0 8px}
+.ppx-overlay .ppx-row{display:flex;align-items:center;gap:10px;min-height:32px;margin:0}
+.ppx-overlay .ppx-row-label{flex:1;min-width:0;font-size:13px;color:var(--ppx-label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ppx-overlay .ppx-range{font-size:12px;color:var(--ppx-range);white-space:nowrap}
+.ppx-overlay .ppx-num,.ppx-overlay .ppx-hex{height:32px;flex:none;background:var(--ppx-field);color:var(--ppx-bright);border:1px solid var(--ppx-field-border);border-radius:7px;padding:0 10px;font-size:13px;font-weight:500}
+.ppx-overlay .ppx-num{width:84px;text-align:right;font-variant-numeric:tabular-nums}
+.ppx-overlay .ppx-hex{width:126px;letter-spacing:.02em}
+.ppx-overlay .ppx-num:focus,.ppx-overlay .ppx-hex:focus,.ppx-overlay .ppx-selectbox select:focus-visible{outline:2px solid transparent;border-color:var(--ppx-accent);box-shadow:0 0 0 3px var(--ppx-ring)}
+.ppx-overlay .ppx-num[aria-invalid="true"]{border-color:var(--ppx-invalid);box-shadow:0 0 0 3px var(--ppx-invalid-ring)}
+.ppx-overlay .ppx-swatch{width:32px;height:32px;flex:none;padding:0;background:transparent;border:1px solid rgba(255,255,255,.14);border-radius:7px;overflow:hidden;cursor:pointer}
+.ppx-overlay .ppx-swatch::-webkit-color-swatch-wrapper{padding:0}
+.ppx-overlay .ppx-swatch::-webkit-color-swatch{border:0}
+.ppx-overlay .ppx-swatch::-moz-color-swatch{border:0}
+.ppx-overlay .ppx-switch{width:168px;flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:2px;background:var(--ppx-field);border:1px solid var(--ppx-button-border);border-radius:8px}
+.ppx-overlay .ppx-switch-option{height:26px;padding:0;background:transparent;border:0;border-radius:6px;color:var(--ppx-soft);font-size:12px}
+.ppx-overlay .ppx-switch-option[aria-pressed="true"]{background:var(--ppx-raised);color:var(--ppx-bright);font-weight:600}
+.ppx-overlay .ppx-notice{font-size:12px;line-height:1.45;color:var(--ppx-info)}
+.ppx-overlay .ppx-notice[data-tone="error"]{color:var(--ppx-invalid-text)}
+.ppx-overlay .ppx-curves-block{display:flex;flex-direction:column;gap:6px}
+.ppx-overlay .ppx-curves{display:flex;flex-direction:column;gap:8px}
+.ppx-overlay .ppx-curves-head{display:flex;gap:6px}
+.ppx-overlay .ppx-curves-head select{flex:1;min-width:0;height:30px;background:var(--ppx-field);color:var(--ppx-bright);border:1px solid var(--ppx-field-border);border-radius:7px;padding:0 8px;font-size:12px}
+.ppx-overlay .ppx-curves-canvas{width:100%;height:auto;border:1px solid var(--ppx-field-border);border-radius:8px;cursor:crosshair}
+.ppx-overlay .ppx-curves-hint{font-size:11px;color:var(--ppx-range)}
+.ppx-overlay .ppx-footer{display:flex;flex-direction:column;gap:8px;padding:12px 16px 16px;border-top:1px solid var(--ppx-divider)}
+.ppx-overlay .ppx-footer p{font-size:11px;color:var(--ppx-range);text-align:center}
+.ppx-overlay .ppx-primary{height:40px;background:var(--ppx-primary);color:var(--ppx-primary-text);border:0;border-radius:9px;font-size:14px;font-weight:600}
+.ppx-overlay .ppx-main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--ppx-canvas)}
+.ppx-overlay .ppx-toolbar{min-height:48px;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:6px 12px;background:var(--ppx-bar);border-bottom:1px solid var(--ppx-divider)}
+.ppx-overlay .ppx-segmented{display:flex;padding:2px;background:var(--ppx-field);border-radius:9px}
+.ppx-overlay .ppx-segment{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;background:transparent;border:0;border-radius:7px;color:var(--ppx-soft);font-size:12px;font-weight:500}
+.ppx-overlay .ppx-segment[aria-pressed="true"]{background:var(--ppx-raised);color:var(--ppx-bright)}
+.ppx-overlay .ppx-view{padding:0 12px}
+.ppx-overlay .ppx-view[aria-pressed="true"]{background:var(--ppx-accent);color:var(--ppx-accent-text);font-weight:600}
+.ppx-overlay .ppx-zoombuttons{display:flex;gap:4px}
+.ppx-overlay .ppx-ghost{height:30px;padding:0 10px;background:transparent;border:1px solid var(--ppx-button-border);border-radius:7px;color:var(--ppx-ghost-text);font-size:12px}
+.ppx-overlay .ppx-zoom{font-size:12px;color:var(--ppx-muted)}
+.ppx-overlay .ppx-stage{position:relative;flex:1;min-height:0;background-color:var(--ppx-canvas);background-image:radial-gradient(var(--ppx-dot) 1px,transparent 1px);background-size:16px 16px}
+.ppx-overlay .ppx-stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab}
+.ppx-overlay .ppx-stage canvas:active,.ppx-overlay .ppx-stage canvas.space-pan{cursor:grabbing}
+.ppx-overlay .ppx-stage canvas.zoom-tool{cursor:zoom-in}
+.ppx-overlay .ppx-stage canvas.zoom-out-tool{cursor:zoom-out}
+.ppx-overlay .ppx-stage canvas.split-hover{cursor:ew-resize}
+.ppx-overlay .ppx-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 32px));display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:36px 32px;background:var(--ppx-bar);border:1px solid var(--ppx-divider-strong);border-radius:14px;pointer-events:none}
+.ppx-overlay .ppx-empty-icon{width:48px;height:48px;border-radius:12px;background:#1b2333;align-items:center;justify-content:center;color:var(--ppx-accent)}
+.ppx-overlay .ppx-empty h2{font-size:16px;font-weight:600;line-height:1.4;color:var(--ppx-bright)}
+.ppx-overlay .ppx-empty-text{font-size:13px;line-height:1.55;color:var(--ppx-soft)}
+.ppx-overlay .ppx-empty-text strong{color:var(--ppx-text);font-weight:600}
+.ppx-overlay .ppx-empty-note{font-size:12px;color:var(--ppx-range)}
+.ppx-overlay .ppx-status{min-height:36px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--ppx-bar);border-top:1px solid var(--ppx-divider);font-size:12px;white-space:nowrap}
+.ppx-overlay .ppx-source{display:flex;align-items:center;gap:8px;min-width:0}
+.ppx-overlay .ppx-source-dot{width:8px;height:8px;border-radius:4px;flex:none;background:var(--ppx-ok)}
+.ppx-overlay .ppx-source-label{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ppx-label)}
+.ppx-overlay .ppx-source-badge,.ppx-overlay .ppx-parity{flex:none;font-size:11px;font-weight:600;border:1px solid;border-radius:6px;padding:2px 7px}
+.ppx-overlay .ppx-source-badge:empty{display:none}
+.ppx-overlay .ppx-source[data-tone="approximate"] .ppx-source-dot{background:var(--ppx-modified)}
+.ppx-overlay .ppx-source[data-tone="approximate"] .ppx-source-badge{color:var(--ppx-modified);border-color:var(--ppx-approximate-border)}
+.ppx-overlay .ppx-source[data-tone="cached"] .ppx-source-dot,.ppx-overlay .ppx-source[data-tone="fallback"] .ppx-source-dot{background:var(--ppx-accent)}
+.ppx-overlay .ppx-source[data-tone="cached"] .ppx-source-badge,.ppx-overlay .ppx-source[data-tone="fallback"] .ppx-source-badge{color:var(--ppx-info);border-color:var(--ppx-info-border)}
+.ppx-overlay .ppx-source[data-tone="none"] .ppx-source-dot{background:var(--ppx-range)}
+.ppx-overlay .ppx-source[data-tone="none"] .ppx-source-badge{color:var(--ppx-soft);border-color:var(--ppx-button-border)}
+.ppx-overlay .ppx-resolution{color:var(--ppx-range);overflow:hidden;text-overflow:ellipsis}
+.ppx-overlay .ppx-message{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ppx-muted)}
+.ppx-overlay .ppx-parity{color:var(--ppx-modified);border-color:var(--ppx-approximate-border)}
+@media (hover:hover){
+.ppx-overlay .ppx-iconbtn:hover,.ppx-overlay .ppx-secondary:hover,.ppx-overlay .ppx-ghost:hover{background:var(--ppx-raised);color:var(--ppx-bright)}
+.ppx-overlay .ppx-segment:not([aria-pressed="true"]):hover,.ppx-overlay .ppx-switch-option:not([aria-pressed="true"]):hover,.ppx-overlay .ppx-section-head:hover{color:var(--ppx-bright)}
+.ppx-overlay .ppx-num:hover,.ppx-overlay .ppx-hex:hover,.ppx-overlay .ppx-selectbox select:hover{border-color:var(--ppx-field-border-hover);background:var(--ppx-field-hover)}
+.ppx-overlay .ppx-primary:hover{filter:brightness(1.08)}
+}
+@media (prefers-reduced-motion:reduce){
+.ppx-overlay *{transition:none!important}
+}
+`;
 
 let stylesInjected = false;
 function injectStyles() {
   if (stylesInjected) return;
   stylesInjected = true;
   const style = document.createElement("style");
-  style.textContent = `
-    .o4d-sharpnessmax-overlay{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:999999;display:flex;align-items:center;justify-content:center;font-family:Inter,Arial,sans-serif;color:#f5f7fa}
-    .o4d-sharpnessmax-panel{width:min(1480px,96vw);height:min(900px,92vh);background:#171a21;border:1px solid rgba(255,255,255,.12);box-shadow:0 22px 80px rgba(0,0,0,.55);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
-    .o4d-sharpnessmax-panel.fullscreen{width:100vw!important;height:100vh!important;border-radius:0;border:0}
-    .o4d-header{height:58px;background:linear-gradient(90deg,#202532,#171a21);display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.1)}
-    .o4d-title{font-weight:800;letter-spacing:.2px;font-size:18px;white-space:nowrap}.o4d-sub{opacity:.72;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.o4d-headerbuttons{display:flex;gap:8px;align-items:center}.o4d-headerbtn,.o4d-icon{border:0;background:#303645;color:white;border-radius:10px;height:38px;cursor:pointer}.o4d-headerbtn{padding:0 12px;font-weight:700}.o4d-icon{font-size:26px;line-height:38px;width:42px}.o4d-headerbtn:hover,.o4d-icon:hover{background:#475066}
-    .o4d-body{display:grid;grid-template-columns:330px 1fr;min-height:0;flex:1}.o4d-sidebar{background:#101319;border-right:1px solid rgba(255,255,255,.1);padding:14px;overflow:auto}.o4d-sidebar h3{margin:0 0 12px;font-size:14px;letter-spacing:.4px;text-transform:uppercase;color:#bfc8d8}.o4d-sidebar h3:not(:first-child){margin-top:16px}
-    .o4d-row{display:block;margin:0 0 13px;color:#dbe2ee;font-size:12px}.o4d-row select{width:100%;margin-top:6px;background:#202532;color:#fff;border:1px solid #3a4254;border-radius:8px;padding:7px}.o4d-preset-row.dirty{color:#ff7b7b}.o4d-preset-row.dirty select{border-color:#ff4b4b!important;background:#3a1f28!important;color:#fff}.o4d-preset-row.dirty span::after{content:"  — modified";font-weight:800;color:#ff4b4b}.o4d-textrow{display:block}.o4d-manage{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin:8px 0 14px}.o4d-manage button{background:#202838;border:1px solid #323b50;color:#eaf0fb;border-radius:9px;height:32px;cursor:pointer}.o4d-manage button:hover{background:#e8eefc;color:#111827;border-color:#e8eefc}
-    .o4d-numrow{display:flex;align-items:center;gap:8px}.o4d-numlabel{flex:1;min-width:0}.o4d-range{color:#7d8697;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
-    .o4d-num{width:84px;flex:none;height:32px;box-sizing:border-box;background:#1b1e25;color:#f2f4f8;border:1px solid #586174;border-radius:7px;padding:0 10px;text-align:right;font:500 13px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
-    @media (hover:hover){.o4d-num:hover{border-color:#7a8396;background:#1f232b}}
-    .o4d-num:focus{outline:none;border-color:#6ea8fe;box-shadow:0 0 0 3px rgba(110,168,254,0.28)}
-    .o4d-num[aria-invalid="true"]{border-color:#ff6b6b;box-shadow:0 0 0 3px rgba(255,107,107,0.22)}
-    .o4d-saveclose{width:100%;position:sticky;bottom:0;margin-top:10px;padding:12px 12px;border:0;border-radius:10px;background:#e8eefc;color:#111827;font-weight:900;cursor:pointer;box-shadow:0 -8px 18px rgba(16,19,25,.8)}.o4d-saveclose:hover{filter:brightness(1.08)}
-    .o4d-canvaswrap{position:relative;min-width:0;background:#0b0d12;display:flex;flex-direction:column}.o4d-toolbar{height:44px;display:flex;gap:7px;align-items:center;padding:6px 10px;background:#121722;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}.o4d-toolbar button{background:#202838;border:1px solid #323b50;color:#eaf0fb;border-radius:9px;height:30px;padding:0 10px;cursor:pointer}.o4d-toolbar button.active,.o4d-toolbar button:hover{background:#e8eefc;color:#111827;border-color:#e8eefc}.o4d-canvaswrap canvas{flex:1;display:block;width:100%;height:calc(100% - 44px);cursor:grab}.o4d-canvaswrap canvas:active,.o4d-canvaswrap canvas.space-pan{cursor:grabbing}.o4d-canvaswrap canvas.zoom-tool{cursor:zoom-in}.o4d-canvaswrap canvas.zoom-out-tool{cursor:zoom-out}.o4d-canvaswrap canvas.split-hover{cursor:ew-resize}.o4d-status{position:absolute;left:14px;bottom:14px;right:14px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 11px;font-size:12px;color:#dfe7f5;pointer-events:none}.o4d-source{display:flex;align-items:center;gap:12px;margin-bottom:6px}.o4d-source[hidden]{display:none}.o4d-source-dot{width:8px;height:8px;border-radius:4px;flex:none;background:#5fcf8a}.o4d-source-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d5dae3}.o4d-source-badge{font-size:11px;font-weight:600;border:1px solid;border-radius:6px;padding:2px 7px}.o4d-source-badge:empty{display:none}.o4d-source[data-tone="approximate"] .o4d-source-dot{background:#f2b14c}.o4d-source[data-tone="approximate"] .o4d-source-badge{color:#f2b14c;border-color:#5c4521}.o4d-source[data-tone="cached"] .o4d-source-dot,.o4d-source[data-tone="fallback"] .o4d-source-dot{background:#6ea8fe}.o4d-source[data-tone="cached"] .o4d-source-badge,.o4d-source[data-tone="fallback"] .o4d-source-badge{color:#9cc2ff;border-color:#2c4570}.o4d-source[data-tone="none"] .o4d-source-dot{background:#7d8697}.o4d-source[data-tone="none"] .o4d-source-badge{color:#aeb5c1;border-color:#343a46}
-  `;
+  style.id = "ppx-app-styles";
+  style.textContent = APP_STYLES;
   document.head.appendChild(style);
 }
-
 
 function roundedRectPath(ctx, x, y, w, h, r) {
   const radius = Math.min(r, w / 2, h / 2);

@@ -26,12 +26,14 @@ const createNumberField = new Function(
 )(() => new Element(), { createElement: () => new Element() }, core.formatNumeric, core.rangeLabel,
   core.resolveEdit, core.stepValue, core.clampNotice, core.rejectNotice);
 
-function mount(value, nodeType = "sharpnessmax", key = "sharpen_radius") {
+function mount(value, nodeType = "sharpnessmax", key = "sharpen_radius", names = {}) {
   const commits = [];
   const notices = [];
+  const tones = [];
   const field = createNumberField("Radius", key, core.numericSpec(nodeType, key), value, {
     onCommit: (next, notice) => commits.push([next, notice]),
-    onNotice: (notice) => notices.push(notice),
+    onNotice: (notice, tone) => { notices.push(notice); tones.push(tone); },
+    ...names,
   });
   const type = (text) => { field.input.value = text; field.input.listeners.input(); };
   const press = (keyName, modifiers = {}) => {
@@ -42,7 +44,7 @@ function mount(value, nodeType = "sharpnessmax", key = "sharpen_radius") {
   };
   const blur = () => field.input.listeners.blur();
   const invalid = () => field.input.attributes["aria-invalid"] === "true";
-  return { field, commits, notices, type, press, blur, invalid };
+  return { field, commits, notices, tones, type, press, blur, invalid };
 }
 
 test("the field is a labelled decimal text input", () => {
@@ -50,8 +52,20 @@ test("the field is a labelled decimal text input", () => {
   assert.equal(field.input.type, "text");
   assert.equal(field.input.inputMode, "decimal");
   assert.equal(field.input.attributes["aria-label"], "Radius");
-  assert.equal(field.input.attributes["aria-describedby"], "o4d-range-sharpen_radius");
+  assert.equal(field.input.attributes["aria-describedby"], "ppx-range-sharpen_radius");
   assert.equal(field.input.value, "1.4");
+});
+
+test("a shortened label keeps the full name for assistive technology and notices", () => {
+  const { field, notices, tones, type, press } = mount(50, "sharpnessmax", "sharpen_radius",
+    { name: "Sharpen radius", ariaLabel: "Sharpen radius" });
+  assert.equal(field.input.attributes["aria-label"], "Sharpen radius");
+  type("80");
+  press("Enter");
+  type("x");
+  press("Enter");
+  assert.deepEqual(notices, ["Sharpen radius clamped to 50", "Sharpen radius: not a number, kept 50"]);
+  assert.deepEqual(tones, ["info", "error"]);
 });
 
 test("Enter applies once and the following blur does nothing", () => {

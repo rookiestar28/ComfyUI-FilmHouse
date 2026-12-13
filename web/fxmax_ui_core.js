@@ -320,10 +320,6 @@ export function rejectNotice(label, reason, current) {
   return `${label}: ${why}, kept ${formatNumeric(current)}`;
 }
 
-export function composeStatus(message, notice) {
-  return notice ? `${notice}. ${message}` : message;
-}
-
 // ---------------------------------------------------------------- preview source
 
 // Video loaders whose file sits in the input folder, so the browser can decode its first frame.
@@ -504,4 +500,214 @@ export async function loadPreviewFrame(source, { loadImage, loadVideo, loadCache
   if (failure) label = `${failure} · queue the workflow once`;
   else if (source) label = "Video decoder output · queue the workflow once";
   return { frame: null, row: { tone: "none", label, badge: "No preview" } };
+}
+
+// ---------------------------------------------------------------- APP presentation
+
+// Colors of the approved APP design; fieldBorder and range carry the owner's contrast fixes. The APP
+// sets each as a --ppx-* custom property on its root, and node:test checks the contrast pairs.
+export const APP_TOKENS = Object.freeze({
+  panel: "#15171c", panelBorder: "#2a2e37", sidebar: "#111317", bar: "#121419", canvas: "#0c0d10", dot: "#1a1d23",
+  field: "#1b1e25", fieldHover: "#1f232b", fieldBorder: "#596275", fieldBorderHover: "#7a8396",
+  divider: "#22262e", dividerStrong: "#262a33", sectionLine: "#1d2027", buttonBorder: "#343a46", raised: "#2c313c",
+  text: "#e6e9ef", bright: "#f2f4f8", label: "#d5dae3", buttonText: "#dfe3ea", ghostText: "#c9cfd9",
+  soft: "#aeb5c1", iconText: "#b9c0cc", chipText: "#9aa3b2", title: "#8e97a8", muted: "#8b94a5", range: "#7d8697",
+  accent: "#6ea8fe", accentText: "#0b1220", ring: "rgba(110,168,254,.28)", info: "#9cc2ff", infoBorder: "#2c4570",
+  modified: "#f2b14c", modifiedBorder: "#b07a2a", approximateBorder: "#5c4521", ok: "#5fcf8a",
+  invalid: "#ff6b6b", invalidText: "#ff8a8a", invalidRing: "rgba(255,107,107,.22)",
+  primary: "#e9edf5", primaryText: "#0f1218",
+});
+
+// Each control: `label` is the visible text; `name`, when the label is shortened by its section title,
+// is the full one that the clamp and reject notices use.
+const control = (kind, key, label, name, options) => ({
+  kind, key, label, ...(name ? { name } : {}), ...(options ? { options } : {}),
+});
+const number = (key, label, name) => control("number", key, label, name);
+const toggle = (key, label, name) => control("switch", key, label, name);
+const select = (key, label, options, name) =>
+  control("select", key, label, name, options.map((option) => (Array.isArray(option) ? option : [option, option])));
+const section = (id, title, controls, open = true) => ({ id, title, open, controls });
+
+const MASK = section("mask", "Mask", [
+  select("invert_mask", "Mask", [["No", "Normal"], ["Yes", "Inverted"]]),
+  number("mask_blur", "Blur", "Mask blur"),
+  number("mask_opacity", "Opacity", "Mask opacity"),
+], false);
+
+const COLOR_MODE = select("mode_color", "Color mode",
+  MODE_COLORS.map((value) => [value, value === "Luma" ? "Luma / luminance" : "RGB / color"]));
+const GENERAL = section("general", "General", [COLOR_MODE]);
+const TEXTURE = section("texture", "Texture", [
+  number("texture_strength", "Strength", "Texture"),
+  number("texture_radius", "Radius", "Texture radius"),
+]);
+const CLARITY = section("clarity", "Clarity", [
+  number("clarity_strength", "Strength", "Clarity"),
+  number("clarity_radius", "Radius", "Clarity radius"),
+  number("midtone_softness", "Midtone softness"),
+]);
+const UNSHARP = section("unsharp", "Unsharp mask", [
+  number("sharpen_amount", "Amount", "Sharpen"),
+  number("sharpen_radius", "Radius", "Sharpen radius"),
+  number("threshold", "Threshold"),
+]);
+const SMART = section("smart", "Smart sharpen", [
+  number("smart_amount", "Amount", "Smart amount"),
+  number("smart_radius", "Radius", "Smart radius"),
+  number("reduce_noise", "Reduce noise"),
+  number("fade_shadows", "Fade shadows"),
+  number("fade_highlights", "Fade highlights"),
+]);
+const HIGH_PASS = section("highpass", "High pass", [
+  number("highpass_amount", "Amount", "High pass"),
+  number("highpass_radius", "Radius", "High pass radius"),
+  select("highpass_blend", "Blend", BLEND_MODES, "High pass blend"),
+  number("highpass_opacity", "Opacity", "High pass opacity"),
+]);
+
+const layout = (appName, category, sections, icon = "star") => ({ appName, category, icon, sections: [...sections, MASK] });
+const color = (appName, category, sections) => layout(appName, `Color · ${category}`, sections, "film");
+
+// The APP sidebar of every node type, in the order it is shown.
+export const APP_LAYOUTS = Object.freeze({
+  sharpnessmax: layout("Sharpness", "Detail · Texture, Clarity, Unsharp mask", [
+    section("general", "General", [select("pipeline", "Pipeline", PIPELINES), COLOR_MODE]),
+    TEXTURE, CLARITY, UNSHARP, SMART, HIGH_PASS,
+  ]),
+  clarity: layout("Clarity", "Detail · Local contrast", [GENERAL, CLARITY]),
+  texture: layout("Texture", "Detail · Fine detail", [GENERAL, TEXTURE]),
+  smart_sharpen: layout("Smart Sharpen", "Detail · Edge-aware sharpening", [SMART]),
+  unsharp_mask: layout("Unsharp Mask", "Detail · Sharpening", [GENERAL, UNSHARP]),
+  high_pass: layout("High Pass", "Detail · High pass sharpening", [GENERAL, HIGH_PASS]),
+  color_fx_channel_mixer: color("Channel Mixer", "Channel mixing", [section("channel_mixer", "Channel mixer", [
+    select("output_channel", "Output channel", ["Red", "Green", "Blue"]),
+    number("red_source", "Red source"), number("green_source", "Green source"), number("blue_source", "Blue source"),
+    number("constant", "Constant"),
+    toggle("monochrome", "Monochrome"), toggle("preserve_luminosity", "Preserve luminosity"),
+  ])]),
+  color_fx_color_balance: color("Color Balance", "Tone ranges", [section("color_balance", "Color balance", [
+    select("adjust_type", "Tone range", ["shadows", "midtones", "highlights"]),
+    number("cyan_red", "Cyan / Red"), number("magenta_green", "Magenta / Green"), number("yellow_blue", "Yellow / Blue"),
+    toggle("preserve_luminosity", "Preserve luminosity"),
+  ])]),
+  color_fx_css_filters: color("CSS Filters", "Filter effects", [section("css_filters", "CSS filters", [
+    number("blur", "Blur"), number("brightness", "Brightness"), number("contrast", "Contrast"),
+    number("saturate", "Saturate"), number("grayscale", "Grayscale"), number("sepia", "Sepia"),
+    number("hue_rotate", "Hue rotate"), number("invert", "Invert"),
+  ])]),
+  color_fx_dctl_tone_mapper: color("DCTL Tone Mapper", "Tone mapping", [
+    section("tone", "Tone", [
+      select("mode", "Mode", ["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"]),
+      number("exposure", "Exposure"), number("contrast", "Contrast"), number("pivot", "Pivot"),
+      number("highlight_rolloff", "Highlight rolloff"), number("shadow_lift", "Shadow lift"),
+      number("black_floor", "Black floor"),
+    ]),
+    section("color", "Color", [number("saturation", "Saturation"), number("strength", "Strength")]),
+  ]),
+  color_fx_hsl: color("HSL", "Hue, saturation, lightness", [
+    section("adjust", "Adjust", [
+      select("target", "Target", ["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]),
+      number("hue", "Hue"), number("saturation", "Saturation"), number("lightness", "Lightness"),
+    ]),
+    section("colorize", "Colorize", [
+      toggle("colorize", "Colorize"),
+      number("colorize_hue", "Hue", "Colorize hue"),
+      number("colorize_saturation", "Saturation", "Colorize saturation"),
+    ]),
+  ]),
+  color_fx_matrix_3x3: color("Matrix 3x3", "Matrix transform", [
+    section("matrix", "Matrix", ["m00", "m01", "m02", "m10", "m11", "m12", "m20", "m21", "m22"].map((key) => number(key, key))),
+    section("offset", "Offset and strength", [
+      number("offset_r", "Offset R"), number("offset_g", "Offset G"), number("offset_b", "Offset B"),
+      number("strength", "Strength"),
+    ]),
+  ]),
+  color_fx_photo_filter: color("Photo Filter", "Tint", [section("photo_filter", "Photo filter", [
+    control("color", "color_hex", "Filter color"), number("density", "Density"),
+    toggle("preserve_luminosity", "Preserve luminosity"),
+  ])]),
+  color_fx_vibrance: color("Vibrance", "Saturation", [section("vibrance", "Vibrance", [
+    number("vibrance", "Vibrance"), number("saturation", "Saturation"),
+    toggle("protect_skin_tones", "Protect skin tones"), number("strength", "Strength"),
+  ])]),
+  color_fx_curves: color("Curves", "Tone curves", [section("curves", "Curves", [
+    select("curve_mode", "Curve mode", ["Linear", "Smooth"]),
+    control("curves", "all_curves_json", "Curve editor"),
+  ])]),
+  color_fx_film_grain: color("Film Grain", "Film emulation", [
+    section("grain", "Grain", [
+      select("grain_type", "Grain type", GRAIN_TYPES),
+      number("grain_amount", "Amount", "Grain amount"),
+      number("grain_size", "Size", "Grain size"),
+      number("grain_softness", "Softness", "Grain softness"),
+      toggle("grain_monochrome", "Monochrome", "Monochrome grain"),
+      number("saturation_mix", "Saturation mix"),
+    ]),
+    section("tone_response", "Tone response", [
+      number("adaptive_grain", "Adaptive grain"),
+      number("grain_shadow_boost", "Shadow boost"),
+      number("grain_highlight_protect", "Highlight protect"),
+    ]),
+    section("optics", "Optics", [
+      number("halation_strength", "Halation"), number("vignette_strength", "Vignette"),
+      number("chromatic_aberration", "Chromatic aberration"), number("lens_distortion", "Lens distortion"),
+    ]),
+    section("seed", "Seed", [number("grain_seed", "Seed")]),
+  ]),
+});
+
+// The accessible name of a control: its full name, which must contain the visible label (WCAG 2.5.3).
+export function accessibleName({ label, name = label }) {
+  return name.toLowerCase().includes(label.toLowerCase()) ? name : `${name} ${label.toLowerCase()}`;
+}
+
+// The one clamp or reject notice on screen, inside the section that owns the field. The elements are
+// live regions from the start, so a later text is announced.
+export function createNoticeBoard() {
+  const slots = new Map();
+  const clear = () => { for (const element of slots.values()) element.textContent = ""; };
+  return {
+    clear,
+    add(id, element) {
+      element.setAttribute("role", "status");
+      element.setAttribute("aria-live", "polite");
+      slots.set(id, element);
+    },
+    show(id, text, tone = "info") {
+      clear();
+      const element = slots.get(id);
+      if (!element) return;
+      element.dataset.tone = tone;
+      element.textContent = text;
+    },
+  };
+}
+
+// Status-bar sizes. A cached frame is already downscaled, so its original size is unknown.
+export function resolutionLabel(tone, natural, preview) {
+  if (!preview) return "No cached frame yet";
+  const shown = `preview ${preview.width} × ${preview.height}`;
+  if (tone === "cached" || tone === "fallback") return shown;
+  return `${natural.width} × ${natural.height} → ${shown}`;
+}
+
+// The card in place of the preview when there is no frame to show.
+export function emptyState(source) {
+  const note = "Settings stay editable meanwhile.";
+  const after = "Queue the workflow once; the preview then shows frame 0 of the batch.";
+  if (!source) {
+    return { title: "No input connected", lead: "Connect an image or video input, then open the APP again.", strong: "", tail: "", note };
+  }
+  if (source.kind !== "cache") {
+    const what = source.name || "The connected image";
+    return { title: "Preview not available", lead: `${what} could not be shown here. ${after}`, strong: "", tail: "", note };
+  }
+  return {
+    title: "Video decoder output",
+    lead: "This input comes from ",
+    strong: `${source.origin.title} (#${source.origin.id})`,
+    tail: `, which has no frames until the workflow runs. ${after}`,
+    note,
+  };
 }

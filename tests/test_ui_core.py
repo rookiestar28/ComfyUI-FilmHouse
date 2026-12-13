@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 from harness import REPO_ROOT
 
-APP = (REPO_ROOT / "web" / "orion4d_fxmax.js").read_text(encoding="utf-8")
 NODE = shutil.which("node")
 
 # Loads the module from a data: URL, then answers one JSON request from stdin.
@@ -22,7 +21,7 @@ const request = JSON.parse(fs.readFileSync(0, "utf8"));
 const source = fs.readFileSync(request.module, "utf8");
 import("data:text/javascript;charset=utf-8," + encodeURIComponent(source)).then((core) => {
   const results = request.cases.map(([nodeType, raw]) => core.normalizeSettings(raw, nodeType));
-  process.stdout.write(JSON.stringify({ specs: core.NUMERIC_SPECS, results }));
+  process.stdout.write(JSON.stringify({ specs: core.NUMERIC_SPECS, layouts: core.APP_LAYOUTS, results }));
 });
 """
 
@@ -37,26 +36,6 @@ def js(cases: list) -> dict:
     return json.loads(done.stdout)
 
 
-def app_fields() -> dict[str, list[str]]:
-    """node_type -> keys of the numeric fields its APP builds, read from the APP source."""
-    groups: dict[str, list[str]] = {}
-    group = None
-    for line in APP.splitlines():
-        found = re.search(r'if \(hasControl\("(\w+)"\)\)', line)
-        if found:
-            group = found.group(1)
-        loop = re.search(r"for \(const k of \[(.*?)\]\) addNumber\(k, k\)", line)
-        if loop:
-            groups.setdefault(group, []).extend(re.findall(r'"(\w+)"', loop.group(1)))
-        else:
-            groups.setdefault(group, []).extend(re.findall(r'addNumber\("[^"]*", "(\w+)"\)', line))
-    types = re.findall(r'nodeType: "(\w+)".*?controls: \[(.*?)\]', APP, re.DOTALL)
-    return {
-        node_type: [key for name in re.findall(r'"(\w+)"', controls) for key in groups.get(name, [])]
-        for node_type, controls in types
-    }
-
-
 def pairs(specs: dict) -> list[tuple[str, str]]:
     return [(node_type, key) for node_type, keys in specs.items() for key in keys]
 
@@ -65,20 +44,35 @@ def test_no_slider_remains_and_every_field_has_one_spec():
     for path in (REPO_ROOT / "web").rglob("*.js"):
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"""type\s*=\s*["']?range|addSlider|createSlider""", text), path.name
-    # 66 literal calls plus the 9 matrix cells of the loop: the sliders of the base.
-    calls = len(re.findall(r'addNumber\("', APP))
-    cells = re.search(r"for \(const k of \[(.*?)\]\) addNumber", APP).group(1)
-    assert calls + len(re.findall(r'"(\w+)"', cells)) == 75
-    fields = app_fields()
+    reply = js([])
+    specs, layouts = reply["specs"], reply["layouts"]
+    numbers = {
+        node_type: [(s["id"], c["key"]) for s in layout["sections"] for c in s["controls"] if c["kind"] == "number"]
+        for node_type, layout in layouts.items()
+    }
+    # A field several node types share counts once: the 75 sliders of the base.
+    assert len({field for fields in numbers.values() for field in fields}) == 75
+    fields = {node_type: [key for _, key in found] for node_type, found in numbers.items()}
     assert len(fields) == 16
-    specs = js([])["specs"]
     assert set(specs) == set(fields)
     for node_type, keys in fields.items():
         assert len(keys) == len(set(keys)), node_type
         assert set(keys) <= set(specs[node_type]), node_type
-    # Sharpness types share one table; each APP shows the fields of its own control groups.
+    # Sharpness types share one table; each APP shows the fields of its own sections.
     for node_type in (name for name in fields if name.startswith("color_fx_")):
         assert set(fields[node_type]) == set(specs[node_type]), node_type
+
+
+def test_layout_switches_and_options_are_values_python_keeps(loaded):
+    for node_type, layout in js([])["layouts"].items():
+        defaults = loaded.core.normalize_settings({}, node_type)
+        for control in (c for s in layout["sections"] for c in s["controls"]):
+            key = control["key"]
+            values = [False, True] if control["kind"] == "switch" else [v for v, _ in control.get("options", [])]
+            for value in values:
+                assert loaded.core.normalize_settings({key: value}, node_type)[key] == value, (node_type, key, value)
+            if control["kind"] == "switch":
+                assert isinstance(defaults[key], bool), (node_type, key)
 
 
 def test_table_js_and_python_clamp_alike(loaded):
