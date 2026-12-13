@@ -31,7 +31,7 @@ Run the harness itself with the repository `.venv` (see `tests/TEST_SOP.md`).
 
 | Purpose | Command |
 | --- | --- |
-| Host lanes H0 to H7 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
+| Host lanes H0 to H8 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
 | Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
 | GPU lane (H0, H1 and H3) | the same with `--gpu-lane` |
 | Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
@@ -90,6 +90,7 @@ it only when the owner has allowed it for the run.
 | H5 | two prompts with node id 5 and different inputs: each run's token reads its own preview, a cached run reports the same token, the deprecated node-id route shows the latest run, an unknown token is 404. Not part of the GPU lane |
 | H6 | behind a reverse proxy that serves the host only under `/comfy/`: the APP of the package, run by `tests/js/app_prefix.mjs` with Node, shows a run's preview and a connected input image and does New, Save and Delete, with every URL under the prefix and answered; `/comfy/scripts/api.js` and the extension's scripts are served. The APP runs against a stand-in DOM, and the prefix is given to its API client, not derived by the frontend. Not part of the GPU lane |
 | H7 | a preset planted in the package before the host starts is copied to the isolated user directory, byte for byte, and stays where it was; a user override of a built-in preset changes the render of an unchanged prompt and deleting it restores it; a built-in preset cannot be deleted (409), and a bad body (400), a large one (413) and a save to an unknown node type (404) are refused. Not part of the GPU lane |
+| H8 | per node type, `LoadImage -> node -> SaveImage` with the default preset, then `POST /render/{token}` with the same settings: the PNG is within 1/255 of the saved image (`SaveImage` truncates, the preview rounds); an unknown token answers 404 and another node type 409. Not part of the GPU lane |
 
 The GPU lane starts the host without `--cpu` and runs H0, H1 and H3. Without CUDA in the host
 environment it is reported as unavailable, not failed. It records the GPU model and driver.
@@ -133,8 +134,8 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
    "Approximate" when `skip_first_frames` is 5; a node behind `RepeatImageBatch` asks for one run and
    then shows "Frame 0 from last run"; the undecodable video falls back and names the reason.
 9. Layout: sections open and close and stay as left while the APP is open (all start open except
-   Mask); on/off settings are two-option switches; an "Approximate" badge sits at the right of the
-   status bar while a preview is shown; no upstream name appears anywhere in the APP.
+   Mask); on/off settings are two-option switches; a badge (`Fast`, `Exact 1:n` or `Approximate`) sits at the
+   right of the status bar while a preview is shown; no upstream name appears anywhere in the APP.
 10. Subgraph: convert a `LoadImage` and an affected node into a subgraph, open the subgraph and open
     the APP: the preview shows that image; before its first run a node inside a subgraph never shows a
     stored preview; after queueing once, the node's own run preview loads
@@ -150,6 +151,12 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
     the picture sharpens when the control is let go. With a mask from a node the APP cannot read (for
     example through `InvertMask`), `invert_mask` and `mask_blur` act as in the output. With an input
     over 1024 px, a large radius covers the same share of the picture as in the output.
+13. Exact preview: after queueing, the badge at the right of the status bar turns from `Fast` to
+    `Exact 1:n` shortly after a change (Film Grain: from `Approximate`), with `1:n` the reduction of a
+    source larger than 1024 px. Holding an arrow key or dragging sends nothing until release. Without a
+    run it says "Run once for exact preview"; after choosing another file in `LoadImage` (or in the mask
+    loader) without queueing it says "Run again for exact preview" and the picture stays the new file.
+    Changing controls quickly never shows an older setting's picture afterwards.
 
 The frontend these rules were read from and the checklist is run with: `comfyui-frontend-package`
 1.60.3, which the approved host pins in `requirements.txt`. Record the version the browser reports.

@@ -39,12 +39,13 @@ def run(tmp_path, root, *args):
 def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout)
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5", "H6", "H7"]
+    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8"]
     assert report["lanes"]["H6"]["prefix"] == e2e.PATH_PREFIX
     assert report["lanes"]["H4"]["embedded settings"]["max"] <= 1
     assert len(report["lanes"]["H3"]["chains"]) == 2
     assert len(report["lanes"]["H1"]["cases"]) == 32
     assert max(case["max"] for case in report["lanes"]["H1"]["cases"]) <= 1
+    assert len(report["lanes"]["H8"]["cases"]) == 16
     assert report["leftover_processes"] == []
     assert report["port"] != e2e.OWNER_PORT
     assert (tmp_path / "evidence" / "host.log").is_file()
@@ -244,7 +245,8 @@ def used_urls(**changes) -> dict:
     base = "/comfy/api/orion4d_fxmax"
     used = {
         "requests": [
-            {"method": m, "url": f"{base}/preset/clarity/Mine", "status": 200} for m in ("GET", "POST", "DELETE")
+            *[{"method": m, "url": f"{base}/preset/clarity/Mine", "status": 200} for m in ("GET", "POST", "DELETE")],
+            {"method": "POST", "url": f"{base}/render/abc", "status": 200},
         ],
         "images": [
             {"url": f"{base}/preview/abc?kind=original", "status": 200, "image": True},
@@ -265,6 +267,7 @@ def test_h6_accepts_urls_under_the_prefix():
     [
         ({"requests": [{"method": "GET", "url": "/orion4d_fxmax/presets/clarity", "status": 404}]}, "has no prefix"),
         ({"requests": []}, "the APP sent no DELETE or GET or POST"),
+        ({"requests": []}, "the APP asked for no exact preview"),
         ({"images": [{"url": "/comfy/api/view?x", "status": 404, "image": False}]}, "answered 404, not an image"),
         ({"images": []}, "did not show the run's preview.*did not show the input image"),
     ],

@@ -27,6 +27,8 @@ const fetch = (url, init = {}) => tracked(async () => {
   return response;
 });
 const loadImage = (url) => tracked(async () => {
+  // The exact preview's picture is a local object made from the render's answer.
+  if (url.startsWith("blob:")) return (await (await globalThis.fetch(url)).blob()).size > 0;
   const response = await globalThis.fetch(address + url);
   await response.arrayBuffer();
   const found = response.ok && Boolean(response.headers.get("content-type")?.startsWith("image/"));

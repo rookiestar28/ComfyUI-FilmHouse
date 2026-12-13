@@ -87,7 +87,9 @@ test("the web files send no root-absolute request of their own", async () => {
   const ui = await read("fxmax_ui_core.js");
   assert.equal(app.match(/\bfetch\(/g).length, 1);
   assert.match(app, /: fetch\(route, options\)/);
-  assert.equal(app.match(/["'`]\/(orion4d_fxmax|view|preview|image|status|api)\b/g).length, 1);
+  assert.equal(app.match(/["'`]\/(orion4d_fxmax|view|preview|image|status|api|render)\b/g).length, 1);
+  // The render route is derived from a cache root and fetched like every other one.
+  assert.match(app, /fetchResponse\(exactUrl,/);
   assert.match(app, /^const BACKEND_BASE = "\/orion4d_fxmax";$/m);
   for (const use of app.match(/.*\$\{BACKEND_BASE\}.*|.*\(BACKEND_BASE\b.*/g)) {
     assert.match(use, /fetchJSON\(`\$\{BACKEND_BASE\}|previewCacheRoot\(BACKEND_BASE/);

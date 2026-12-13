@@ -371,7 +371,7 @@ test("styles are scoped, use declared tokens and hover only on hover-capable poi
 });
 
 test("the APP shows no upstream name, old class prefix or external URL", async () => {
-  assert.match(app, /parity\.setAttribute\("aria-label", "Approximate: /);
+  assert.match(app, /parity\.setAttribute\("aria-label", `\$\{parity\.textContent\}: \$\{BADGE_TITLES\[kind\]\}`\)/);
   const files = (await readdir(web, { recursive: true })).filter((name) => /\.(js|css|html)$/.test(name));
   for (const name of files) {
     const text = await read(name.replaceAll("\\", "/"));

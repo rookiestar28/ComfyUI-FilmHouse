@@ -646,6 +646,76 @@ export async function loadPreviewFrame(source, { loadImage, loadVideo, loadCache
   return { frame: null, row: { tone: "none", label, badge: "No preview" } };
 }
 
+// ---------------------------------------------------------------- exact preview
+
+// The file and the settings a loader source was read with, to tell whether it still is what a run
+// read; "" for a source that is not a file, null where it cannot be told. A file overwritten under the
+// same name is not noticed.
+export function sourceIdentity(source) {
+  if (source?.kind !== "image" && source?.kind !== "video") return "";
+  if (source.params?.linked.length) return null;
+  const query = new URLSearchParams(source.url.slice(source.url.indexOf("?") + 1));
+  const filename = query.get("filename");
+  const file = filename ? [filename, query.get("subfolder") ?? "", query.get("type") ?? ""] : [source.url];
+  return JSON.stringify([source.kind, ...file, source.maskRule ?? "", source.params ?? null]);
+}
+
+// Why the server's render of the stored frame cannot stand for the pictures on screen; "" when it can.
+// `recorded` is what the run that gave `token` read. `tone` is the source row's, for the image.
+export function exactRefusal({ token, recorded, tone, image, mask, maskFromFile }) {
+  if (!token) return "Run once for exact preview";
+  // The first frame of a video that is not the loader's first frame: another run does not change that.
+  if (tone === "approximate") return "The loader changes this frame";
+  const unchanged = (name, source) => {
+    const now = sourceIdentity(source);
+    return now !== null && recorded?.token === token && recorded[name] === now;
+  };
+  const frameStored = tone === "cached" || tone === "fallback";
+  if ((!frameStored && !unchanged("image", image)) || (maskFromFile && !unchanged("mask", mask))) {
+    return "Run again for exact preview";
+  }
+  return "";
+}
+
+// The render route of a cache root; a node-id root has none.
+export function previewRenderUrl(root) {
+  return root?.includes("/preview/") ? root.replace("/preview/", "/render/") : null;
+}
+
+// How much smaller than the source the previewed frame is, such as 1:4.
+export function scaleLabel(previewWidth, sourceWidth) {
+  const ratio = sourceWidth > previewWidth ? sourceWidth / previewWidth : 1;
+  const near = Math.round(ratio);
+  return `1:${Math.abs(ratio - near) < 0.05 ? near : ratio.toFixed(1)}`;
+}
+
+// One exact render at a time: a newer request waits for the one in flight and replaces any other that
+// waits. The answer to a request that was followed by another, or cancelled, is dropped.
+export function createExactQueue({ render, apply, fail }) {
+  let latest = 0;
+  let waiting = null;
+  let running = false;
+  async function pump() {
+    if (running || !waiting) return;
+    const { id, body } = waiting;
+    waiting = null;
+    running = true;
+    try {
+      const result = await render(body);
+      if (id === latest) apply(result);
+    } catch (error) {
+      if (id === latest) fail(error);
+    } finally {
+      running = false;
+      pump();
+    }
+  }
+  return {
+    request(body) { latest += 1; waiting = { id: latest, body }; pump(); },
+    cancel() { latest += 1; waiting = null; },
+  };
+}
+
 // ---------------------------------------------------------------- APP presentation
 
 // Colors of the approved APP design; fieldBorder and range carry the owner's contrast fixes. The APP

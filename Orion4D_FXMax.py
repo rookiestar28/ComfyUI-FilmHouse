@@ -1,12 +1,15 @@
 # Orion4D_FXMax/Orion4D_FXMax.py
 # Preset-driven receiver nodes + HTML/JS app bridge for ComfyUI.
 
+import asyncio
 import io
 import json
 import hashlib
+import logging
 import re
 import secrets
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -370,6 +373,20 @@ PREVIEW_KINDS = ("original", "processed", "mask")
 _PREVIEW_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}")  # secrets.token_urlsafe(16): 128 bits
 _ROUTES_REGISTERED = False
 MAX_PRESET_BODY = 64 * 1024
+
+log = logging.getLogger(__name__)
+
+# The settings measured in pixels: a render of a downscaled frame multiplies them by its scale.
+PIXEL_SETTINGS = frozenset({
+    "texture_radius", "clarity_radius", "sharpen_radius", "smart_radius", "highpass_radius", "mask_blur",
+    "blur", "grain_size", "grain_softness", "chromatic_aberration",
+})
+
+# Guard: an exact preview render runs on these threads, never on the event loop, which would freeze the
+# whole server. A slot is free again only when its render thread ends, not when a request is dropped.
+RENDER_WORKERS = 2
+_RENDER_POOL = ThreadPoolExecutor(max_workers=RENDER_WORKERS, thread_name_prefix="filmhouse-preview")
+_RENDER_SLOTS = threading.BoundedSemaphore(RENDER_WORKERS)
 
 
 def _safe_node_type(node_type: str) -> str:
@@ -822,7 +839,7 @@ def _to_uint8(tensor: torch.Tensor) -> torch.Tensor:
 
 
 def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, processed_bhwc: torch.Tensor,
-                   mask_b1hw: Optional[torch.Tensor]) -> Optional[str]:
+                   mask_b1hw: Optional[torch.Tensor], node_type: str = "sharpnessmax") -> Optional[str]:
     """Store frame 0 of a run and return the token that reads it back."""
     if unique_id is None:
         return None
@@ -831,6 +848,7 @@ def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, proces
     # one), or the whole batch stays alive without being counted by the cap.
     payload: Dict[str, Any] = {
         "node_id": str(unique_id),
+        "node_type": node_type,
         # The size before downscaling: the APP scales the settings measured in pixels by it.
         "width": int(original_bhwc.shape[2]),
         "height": int(original_bhwc.shape[1]),
@@ -904,26 +922,56 @@ def _written_type(request) -> str:
     return key
 
 
-async def _posted_settings(request) -> Dict[str, Any]:
-    """The settings a save sends. Anything else is refused, so that it cannot replace a preset with
-    default settings."""
+async def _posted_object(request, too_large: str) -> Dict[str, Any]:
+    """The JSON object in a body of at most 64 KiB."""
     body = bytearray()
     async for chunk in request.content.iter_chunked(8192):
         body += chunk
         if len(body) > MAX_PRESET_BODY:
-            raise preset_store.PresetError("The preset is larger than 64 KiB.", 413)
+            raise preset_store.PresetError(too_large, 413)
     try:
-        payload = preset_store.parse(bytes(body))
+        return preset_store.parse(bytes(body))
     except preset_store.Unreadable:
         raise preset_store.PresetError("The body is not a JSON object.") from None
+
+
+async def _posted_settings(request) -> Dict[str, Any]:
+    """The settings a save sends. Anything else is refused, so that it cannot replace a preset with
+    default settings."""
+    payload = await _posted_object(request, "The preset is larger than 64 KiB.")
     settings = payload.get("settings", payload)
     if not isinstance(settings, dict):
         raise preset_store.PresetError("'settings' is not a JSON object.")
     return settings
 
 
+def _render_preview_png(entry: Dict[str, Any], settings: Dict[str, Any], node_type: str) -> bytes:
+    """The stored frame rendered with these settings, on the CPU, as frame 0 of a run."""
+    settings = normalize_settings(settings, node_type)
+    scale = entry["original"].shape[2] / entry["width"]
+    with torch.inference_mode():
+        base = ensure_tensor_bchw(entry["original"].float() / 255.0)
+        mask = entry.get("mask")
+        if mask is not None:
+            mask = _prepare_mask(mask.float() / 255.0, settings, scale)
+        out = _render_effect(base, mask, settings, node_type, 0, scale)
+    return _tensor_to_png_bytes(_to_uint8(out), "processed")
+
+
+async def _render_preview(entry: Dict[str, Any], settings: Dict[str, Any], node_type: str) -> bytes:
+    if not _RENDER_SLOTS.acquire(blocking=False):
+        raise preset_store.PresetError("The server is rendering other previews.", 429)
+    job = _RENDER_POOL.submit(_render_preview_png, entry, settings, node_type)
+    job.add_done_callback(lambda _: _RENDER_SLOTS.release())
+    try:
+        return await asyncio.wrap_future(job)
+    except Exception:
+        log.exception("Preview render of %s failed", node_type)
+        raise preset_store.PresetError("The preview could not be rendered.", 500) from None
+
+
 def _refusing(handler):
-    """Answer a refused preset request with its status and reason."""
+    """Answer a refused request with its status and reason."""
 
     async def answer(request):
         try:
@@ -950,6 +998,23 @@ def register_preview_routes() -> None:
         if entry is None:
             return web.Response(status=404, text="No preview is stored for this token.")
         return web.json_response({"available": _preview_kinds(entry), **_preview_size(entry)})
+
+    @PromptServer.instance.routes.post("/orion4d_fxmax/render/{token}")
+    @_refusing
+    async def render_orion4d_fxmax_preview(request):
+        entry = _preview_entry(request.match_info.get("token", ""))
+        if entry is None:
+            raise preset_store.PresetError("No preview is stored for this token.", 404)
+        payload = await _posted_object(request, "The request is larger than 64 KiB.")
+        node_type, settings = payload.get("node_type"), payload.get("settings")
+        if not isinstance(node_type, str) or node_type not in NODE_TYPE_SPECS:
+            raise preset_store.PresetError("Unknown node type.", 404)
+        if node_type != entry["node_type"]:
+            raise preset_store.PresetError("This token belongs to another node type.", 409)
+        if not isinstance(settings, dict):
+            raise preset_store.PresetError("'settings' is not a JSON object.")
+        png = await _render_preview(entry, settings, node_type)
+        return web.Response(body=png, content_type="image/png")
 
     # Deprecated, kept for one release: these two serve the latest run of a node id, which may belong
     # to another workflow. The APP asks by token.
@@ -1091,12 +1156,20 @@ def _high_pass(base_bchw: torch.Tensor, radius: float, amount: float, blend_mode
     return apply_opacity(base_bchw, blended, opacity)
 
 
+def _scaled_pixels(settings: Dict[str, Any], pixel_scale: float) -> Dict[str, Any]:
+    """Normalized settings for a frame `pixel_scale` times the size. A scaled value may be below its
+    range: normalizing it again would render a wider effect than the preview's."""
+    if pixel_scale == 1.0:
+        return settings
+    return {name: value * pixel_scale if name in PIXEL_SETTINGS else value for name, value in settings.items()}
+
+
 def apply_settings_for_type(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str = "sharpnessmax",
-                            frame_offset: int = 0) -> torch.Tensor:
+                            frame_offset: int = 0, pixel_scale: float = 1.0) -> torch.Tensor:
     key = _safe_node_type(node_type)
     if key.startswith("color_fx_"):
-        return apply_color_settings(base_bchw, settings, key, frame_offset)
-    s = normalize_settings(settings, key)
+        return apply_color_settings(base_bchw, settings, key, frame_offset, pixel_scale)
+    s = _scaled_pixels(normalize_settings(settings, key), pixel_scale)
     luma_only = s["mode_color"] == "Luma"
 
     if key == "texture":
@@ -1140,10 +1213,10 @@ def _color_fx_type_from_node_type(node_type: str) -> str:
     return key.replace("color_fx_", "", 1)
 
 def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str,
-                         frame_offset: int = 0) -> torch.Tensor:
+                         frame_offset: int = 0, pixel_scale: float = 1.0) -> torch.Tensor:
     """One chunk of frames through a Color FX; `frame_offset` is the index of its first frame."""
     key = _safe_node_type(node_type)
-    params = normalize_settings(settings, key).copy()
+    params = _scaled_pixels(normalize_settings(settings, key), pixel_scale).copy()
     params.pop("mask_blur", None)
     params.pop("mask_opacity", None)
     params.pop("invert_mask", None)
@@ -1157,6 +1230,25 @@ def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node
     # The frame's index in the whole batch, not in this chunk, or every chunk would restart the grain.
     out = fn(batch, params, frame_offset) if fx_type in FRAME_AWARE_FX else fn(batch, params)
     return ensure_tensor_bchw(out.clamp(0.0, 1.0)).to(base_bchw.device, dtype=base_bchw.dtype)
+
+def _prepare_mask(mask_b1hw: torch.Tensor, settings: Dict[str, Any], pixel_scale: float = 1.0) -> torch.Tensor:
+    """The mask as it is blended: inverted, then blurred."""
+    if settings["invert_mask"] == "Yes":
+        mask_b1hw = 1.0 - mask_b1hw
+    if settings["mask_blur"] > 0:
+        mask_b1hw = blur_mask(mask_b1hw, settings["mask_blur"] * pixel_scale)
+    return mask_b1hw
+
+
+def _render_effect(base_bchw: torch.Tensor, mask_b1hw: Optional[torch.Tensor], settings: Dict[str, Any],
+                   node_type: str, frame_index: int, pixel_scale: float = 1.0) -> torch.Tensor:
+    """One chunk of frames as BHWC: the effect, blended through the prepared mask if there is one.
+    `apply` and the exact preview both render with this."""
+    effect = apply_settings_for_type(base_bchw, settings, node_type, frame_index, pixel_scale)
+    if mask_b1hw is None:
+        return to_bhwc(clamp01(effect))
+    return to_bhwc(apply_mask_to_effect(base_bchw, effect, mask_b1hw, settings["mask_opacity"]))
+
 
 class _PresetAppNodeBase:
     NODE_TYPE = "sharpnessmax"
@@ -1230,23 +1322,17 @@ class _PresetAppNodeBase:
                 raise ValueError(f"{self.NODE_TYPE}: the mask has {masks} frames and the image has {b}")
 
             def prepare(start: int, stop: int, target: torch.device) -> torch.Tensor:
-                part = raw_mask[start:stop].to(target)
-                if settings["invert_mask"] == "Yes":
-                    part = 1.0 - part
-                if settings["mask_blur"] > 0:
-                    part = blur_mask(part, settings["mask_blur"])
-                return part
+                return _prepare_mask(raw_mask[start:stop].to(target), settings)
 
             mask_b1hw = map_frames(prepare, masks, chunk_for(masks), device, out_device)
             input_mask = raw_mask
 
         def render(start: int, stop: int, target: torch.device) -> torch.Tensor:
             base = ensure_tensor_bchw(rgb_bhwc[start:stop].to(target, torch.float32))
-            effect = apply_settings_for_type(base, settings, self.NODE_TYPE, start)
-            if mask_b1hw is None:
-                return to_bhwc(clamp01(effect))
-            frame_masks = mask_b1hw[start:stop] if mask_b1hw.shape[0] == b else mask_b1hw
-            return to_bhwc(apply_mask_to_effect(base, effect, frame_masks.to(target), settings["mask_opacity"]))
+            frame_masks = None
+            if mask_b1hw is not None:
+                frame_masks = (mask_b1hw[start:stop] if mask_b1hw.shape[0] == b else mask_b1hw).to(target)
+            return _render_effect(base, frame_masks, settings, self.NODE_TYPE, start)
 
         out_bhwc = map_frames(render, b, chunk_for(b), device, out_device)
         if mask_b1hw is None:
@@ -1259,7 +1345,7 @@ class _PresetAppNodeBase:
         # The preview has no alpha display: both sides are stored as RGB.
         # Guard: the APP inverts and blurs the mask itself, so it gets the input mask. Storing the
         # prepared one made its preview invert the mask a second time.
-        token = _store_preview(unique_id, rgb_bhwc, out_bhwc, input_mask)
+        token = _store_preview(unique_id, rgb_bhwc, out_bhwc, input_mask, self.NODE_TYPE)
         # Interim name, like the routes; M6-02 renames them together.
         ui = {} if token is None else {"orion4d_fxmax_preview": [{"token": token}]}
         return {"ui": ui, "result": (merge_channels(out_bhwc, alpha), out_mask)}

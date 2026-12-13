@@ -754,6 +754,8 @@ def prefix_problems(used: dict, token: str, prefix: str = PATH_PREFIX) -> list[s
     missing = {"GET", "POST", "DELETE"} - {item["method"] for item in used["requests"]}
     if missing:
         problems.append(f"the APP sent no {' or '.join(sorted(missing))}")
+    if not any(f"/render/{token}" in item["url"] for item in used["requests"]):
+        problems.append("the APP asked for no exact preview")
     shown = [item["url"] for item in used["images"] if item["image"]]
     for what, part in (("the run's preview", f"/preview/{token}?kind=original"), ("the input image", "/view?")):
         if not any(part in url for url in shown):
@@ -892,6 +894,62 @@ def serve(client: Client, process: subprocess.Popen, directories: dict, stop_fil
         return {"url": client.base, "stopped_by": stopped_by}
 
 
+# ---------------------------------------------------------------- lane H8: exact preview
+
+
+H8_INPUT_NAME = "e2e_h8.png"  # its own picture: a cached execution would report an earlier lane's token
+
+
+def lane_h8(client: Client, loaded, directories: dict) -> dict:
+    """The exact preview on the live host: the render route of each node against the image its run saved."""
+    Image.fromarray(input_pixels()[::-1].copy(), "RGB").save(directories["input"] / H8_INPUT_NAME)
+    class_types = {cls.NODE_TYPE: name for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items()}
+    results, failures = [], []
+    for index, node_type in enumerate(golden_cases.NODE_TYPES):
+        preset, raw = golden_cases.node_inputs(loaded, node_type, {})
+        node_id = str(800 + index)
+        prompt = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": H8_INPUT_NAME}},
+            node_id: {
+                "class_type": class_types[node_type],
+                "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw},
+            },
+            "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": f"e2e_{node_id}"}},
+        }
+        outputs = queue_and_wait(client, prompt)
+        entries = outputs.get(node_id, {}).get("orion4d_fxmax_preview", [])
+        if not entries:
+            raise LaneFailure(f"H8: {node_type} reports no preview token")
+        entry = outputs["2"]["images"][0]
+        saved = np.asarray(Image.open(directories["output"] / entry["subfolder"] / entry["filename"]).convert("RGB"))
+        path = f"{ROUTE_BASE}/render/{entries[0]['token']}"
+        body = {"node_type": node_type, "settings": loaded.core.resolve_node_settings(preset, raw, node_type)}
+        status, png = client.request("POST", path, body)
+        if status != 200:
+            raise LaneFailure(f"H8: {node_type}: the render route answered {status}: {png[:300]!r}")
+        shown = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
+        if shown.shape != saved.shape:
+            raise LaneFailure(f"H8: {node_type}: the render has shape {shown.shape}, the saved image {saved.shape}")
+        difference = np.abs(shown.astype(np.int16) - saved.astype(np.int16))
+        worst = int(difference.max())
+        results.append({"node_type": node_type, "max": worst, "differing": int(np.count_nonzero(difference))})
+        # SaveImage truncates and the preview rounds: at most one step apart.
+        if worst > 1:
+            failures.append(f"{node_type}: {worst}/255")
+    other = golden_cases.NODE_TYPES[0]
+    refusals = (
+        (f"{ROUTE_BASE}/render/{'A' * 22}", {"node_type": other, "settings": {}}, 404),
+        (path, {"node_type": other, "settings": {}}, 409),
+    )
+    for route, body, expected in refusals:
+        status, _ = client.request("POST", route, body)
+        if status != expected:
+            failures.append(f"POST {route} answered {status}, not {expected}")
+    if failures:
+        raise LaneFailure("H8: " + "; ".join(failures))
+    return {"cases": results}
+
+
 # ---------------------------------------------------------------- run
 
 
@@ -911,6 +969,7 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
             lanes["H5"] = lambda: lane_h5(client, loaded, directories)
             lanes["H6"] = lambda: lane_h6(client, loaded, directories)
             lanes["H7"] = lambda: lane_h7(client, loaded, directories)
+            lanes["H8"] = lambda: lane_h8(client, loaded, directories)
     for name, lane in lanes.items():
         begin = time.monotonic()
         detail = lane()

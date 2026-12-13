@@ -34,6 +34,7 @@ def test_route_table_is_complete(loaded):
         ("GET", f"{BASE}/status/{{node_id}}"),
         ("GET", f"{BASE}/preview/{{token}}"),
         ("GET", f"{BASE}/preview/{{token}}/status"),
+        ("POST", f"{BASE}/render/{{token}}"),
         ("GET", f"{BASE}/presets/{{node_type}}"),
         ("GET", f"{BASE}/presets"),
         ("GET", f"{BASE}/preset/{{node_type}}/{{preset_name}}"),

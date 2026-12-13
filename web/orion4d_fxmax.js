@@ -5,6 +5,7 @@ import {
   accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
   extractFirstVideoFrame, formatNumeric, loadPreviewFrame, maskFromPixels, normalizeCurvePoints, normalizeSettings, numericSpec,
   parseCurvesPayload, previewCacheRoot, previewScale, previewStatusUrl, previewToken, rangeLabel, rejectNotice,
+  createExactQueue, exactRefusal, previewRenderUrl, scaleLabel, sourceIdentity,
   resolutionLabel, resolveEdit, presetLabel, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
 import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
@@ -251,16 +252,28 @@ function encodePresetName(name) {
 }
 
 // The one place a request is sent. `route` is a server route: the API client adds the path prefix.
-async function fetchJSON(route, options = {}) {
+async function fetchResponse(route, options = {}) {
   const res = await (typeof api?.fetchApi === "function" ? api.fetchApi(route, options) : fetch(route, options));
   if (!res.ok) {
     const text = await res.text();
     let reason = "";
     try { reason = JSON.parse(text).error; } catch (_) {}
-    throw new Error(reason || text);
+    throw Object.assign(new Error(reason || text), { status: res.status });
   }
-  return await res.json();
+  return res;
 }
+
+async function fetchJSON(route, options) {
+  return await (await fetchResponse(route, options)).json();
+}
+
+// The status-bar badge: what each preview is, and why an exact one is not shown.
+const BADGE_TITLES = {
+  Fast: "Computed in the browser",
+  Approximate: "The browser preview approximates the render",
+  Exact: "Rendered by the server at preview size",
+};
+const EXACT_FAILURES = { 404: "Run again for exact preview", 429: "Server busy" };
 
 async function listPresets(nodeType = "sharpnessmax") {
   return await fetchJSON(`${BACKEND_BASE}/presets/${encodeURIComponent(nodeType)}?t=${Date.now()}`);
@@ -760,11 +773,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   sourceRow.hidden = true;
   const resolution = makeEl("span", "ppx-resolution");
   const message = makeEl("span", "ppx-message", "Loading…");
-  // No preview parity is proven yet, so every preview is labelled.
-  const parity = makeEl("span", "ppx-parity", "Approximate");
+  const parity = makeEl("span", "ppx-parity");
   parity.setAttribute("role", "note");
-  parity.setAttribute("aria-label", "Approximate: the browser preview approximates the render");
-  parity.title = "The browser preview approximates the render";
   parity.hidden = true;
   status.append(sourceRow, resolution, makeEl("span", "ppx-spacer"), message, parity);
   main.append(toolbar, stage, status);
@@ -783,6 +793,15 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   let sourceScale = 1; // preview pixels per render pixel
   let halfSize = null; // the source and mask at half size, made at the first drag
   let adjusting = false; // a control is being dragged
+  // The exact preview: the route that renders the stored frame, or why there is none.
+  let exactUrl = null;
+  let refusal = "";
+  let sourceSize = null; // of the stored frame, before the server downscaled it
+  let exactTimer = null;
+  // Film Grain's browser preview draws other noise, so it says so and asks sooner.
+  const grain = nodeType === "color_fx_film_grain";
+  const fastLabel = grain ? "Approximate" : "Fast";
+  const exactWait = grain ? 200 : 400;
   let originalCanvas = null;
   let processedCanvas = null;
   let mode = "split";
@@ -993,16 +1012,46 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const scale = sourceScale * (input.image.width / sourceData.width);
     const canvasOf = putImageDataOnCanvas(applyPreviewEffect(input.image, input.mask, state, nodeType, { scale }));
     if (input.image === sourceData) return canvasOf;
-    // Every view draws the two canvases alike, so the half result is stretched to the source size.
+    return stretched(canvasOf);
+  }
+
+  // Every view draws the two canvases alike, so a picture of another size is drawn at the source's.
+  function stretched(picture) {
     const full = document.createElement("canvas");
     full.width = sourceData.width;
     full.height = sourceData.height;
-    full.getContext("2d").drawImage(canvasOf, 0, 0, full.width, full.height);
+    full.getContext("2d").drawImage(picture, 0, 0, full.width, full.height);
     return full;
   }
 
+  function showBadge(label, reason = "") {
+    const kind = label.split(" ")[0];
+    parity.textContent = reason ? `${label} · ${reason}` : label;
+    parity.dataset.kind = kind === "Exact" ? "exact" : "fast";
+    parity.title = BADGE_TITLES[kind];
+    parity.setAttribute("aria-label", `${parity.textContent}: ${BADGE_TITLES[kind]}`);
+    parity.hidden = false;
+  }
+
+  const exact = createExactQueue({
+    render: async (body) => {
+      const response = await fetchResponse(exactUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      const url = URL.createObjectURL(await response.blob());
+      try { return await loadImage(url); } finally { URL.revokeObjectURL(url); }
+    },
+    apply: (picture) => {
+      processedCanvas = stretched(picture);
+      showBadge(sourceSize?.width ? `Exact ${scaleLabel(picture.naturalWidth, sourceSize.width)}` : "Exact");
+      setStatus("Exact preview updated");
+      draw();
+    },
+    fail: (error) => showBadge(fastLabel, EXACT_FAILURES[error.status] ?? "Exact preview failed"),
+  });
+
   function schedulePreview() {
     clearTimeout(recomputeTimer);
+    clearTimeout(exactTimer);
+    exact.cancel(); // an answer for older settings must not replace the preview of these
     const wait = nodeType === "color_fx_curves" ? 260 : 70;
     recomputeTimer = setTimeout(() => {
       if (!sourceData) return;
@@ -1012,9 +1061,15 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
           processedCanvas = renderPreview();
           originalCanvas = putImageDataOnCanvas(sourceData);
           setStatus("Local preview updated");
-          parity.hidden = false;
+          showBadge(fastLabel, refusal);
           refreshControlsValues({ keepEdits: true });
           draw();
+          clearTimeout(exactTimer);
+          // Not while a control is dragged: letting it go schedules the preview again.
+          if (exactUrl && !adjusting) {
+            const request = () => exact.request(JSON.stringify({ node_type: nodeType, settings: state }));
+            exactTimer = setTimeout(request, exactWait - wait);
+          }
         } catch (err) {
           setStatus(String(err.message || err));
         }
@@ -1383,6 +1438,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   const cleanup = () => {
     window.removeEventListener("keydown", keydown);
     window.removeEventListener("keyup", keyup);
+    clearTimeout(exactTimer);
+    exact.cancel();
     resizeObs.disconnect();
   };
   const oldRemove = overlay.remove.bind(overlay);
@@ -1395,10 +1452,12 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     // One root for the frame and its mask, so the two never come from different runs.
     const isStored = (url) => fetchJSON(`${url}?t=${stamp}`).then(() => true, () => false);
     let root = null;
-    const cacheUrl = async (kind) => {
+    const cacheRoot = () => {
       const inRootGraph = !node.graph || node.graph === app.graph;
-      root ??= previewCacheRoot(BACKEND_BASE, node.id, node.__o4dPreviewToken, isStored, inRootGraph);
-      const base = await root;
+      return (root ??= previewCacheRoot(BACKEND_BASE, node.id, node.__o4dPreviewToken, isStored, inRootGraph));
+    };
+    const cacheUrl = async (kind) => {
+      const base = await cacheRoot();
       if (!base) throw new Error("no stored run of this node");
       return serverUrl(`${base}?kind=${kind}&t=${stamp}`, api);
     };
@@ -1438,6 +1497,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     if (maskSource?.kind === "image") {
       try { mask = await loadImage(fresh(maskSource.url)); rule = maskSource.maskRule; } catch (_) { mask = null; }
     }
+    const maskFromFile = Boolean(mask);
     if (!mask) {
       try { mask = await loadImage(await cacheUrl("mask")); } catch (_) { mask = null; }
     }
@@ -1446,6 +1506,14 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     maskData = maskDataFromImage(mask, sourceData.width, sourceData.height, rule);
     sourceScale = previewScale(sourceData.width, frame);
     halfSize = null;
+
+    const token = node.__o4dPreviewToken;
+    const recorded = node.__o4dPreviewSources;
+    refusal = exactRefusal({ token, recorded, tone: row.tone, image: source, mask: maskSource, maskFromFile });
+    const storedRoot = refusal ? null : await cacheRoot();
+    exactUrl = previewRenderUrl(storedRoot);
+    if (!refusal && !exactUrl) refusal = "Run again for exact preview";
+    sourceSize = exactUrl ? await fetchJSON(`${previewStatusUrl(storedRoot)}?t=${stamp}`).catch(() => null) : null;
     schedulePreview();
   }
 
@@ -1609,6 +1677,7 @@ const APP_STYLES = `
 .ppx-overlay .ppx-resolution{color:var(--ppx-range);overflow:hidden;text-overflow:ellipsis}
 .ppx-overlay .ppx-message{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ppx-muted)}
 .ppx-overlay .ppx-parity{color:var(--ppx-modified);border-color:var(--ppx-approximate-border)}
+.ppx-overlay .ppx-parity[data-kind="exact"]{color:var(--ppx-info);border-color:var(--ppx-info-border)}
 @media (hover:hover){
 .ppx-overlay .ppx-iconbtn:hover,.ppx-overlay .ppx-secondary:hover,.ppx-overlay .ppx-ghost:hover{background:var(--ppx-raised);color:var(--ppx-bright)}
 .ppx-overlay .ppx-secondary:disabled,.ppx-overlay .ppx-secondary:disabled:hover{background:var(--ppx-field);color:var(--ppx-button-text);opacity:.45;cursor:not-allowed}
@@ -1663,7 +1732,11 @@ app.registerExtension({
     nodeType.prototype.onExecuted = function (output) {
       onExecuted?.apply(this, arguments);
       const token = previewToken(output);
-      if (token) this.__o4dPreviewToken = token;
+      // The same token again is a cached run: what that run read was recorded then.
+      if (!token || token === this.__o4dPreviewToken) return;
+      this.__o4dPreviewToken = token;
+      const identity = (name) => sourceIdentity(resolvePreviewSource(this, previewGraph, name));
+      this.__o4dPreviewSources = { token, image: identity("image"), mask: identity("mask") };
     };
   },
 });

@@ -99,10 +99,11 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       naturalWidth = 4;
       naturalHeight = 3;
       set src(url) {
-        images.push(url.replace(/[?&]t=\d+/g, ""));
+        // A blob: URL is a picture the APP already holds, not a request to the server.
+        if (!url.startsWith("blob:")) images.push(url.replace(/[?&]t=\d+/g, ""));
         const settled = (found) => (found ? this.onload?.() : this.onerror?.(new Error("404")));
         if (options.loadImage) options.loadImage(url).then(settled);
-        else queueMicrotask(() => settled(cachedFrame && (url.includes("original") || url.includes("/view?"))));
+        else queueMicrotask(() => settled(cachedFrame && (url.includes("original") || url.includes("/view?") || url.startsWith("blob:"))));
       }
     };
     const ImageData = class {
@@ -112,10 +113,11 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       }
     };
     const requests = [];
-    const fetch = async (url, options = {}) => {
-      const method = options.method || "GET";
+    const delays = [];
+    const fetch = async (url, init = {}) => {
+      const method = init.method || "GET";
       requests.push(`${method} ${url}`);
-      calls.push({ method, url, body: options.body ?? null });
+      calls.push({ method, url, body: init.body ?? null });
       if (url.includes("/preview/") && !stored) return { ok: false, status: 404, text: async () => "Not found" };
       const asked = echoNames ? /\/preset\/[^/]+\/([^/?]+)/.exec(url)?.[1] : undefined;
       const name = asked === undefined ? listed : decodeURIComponent(asked);
@@ -123,6 +125,8 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       if (method === "DELETE") saved.delete(name);
       const reply = url.includes("/preset/") && url.includes("/Gone?")
         ? GONE : { success: true, name, presets: echoNames ? [...saved] : [listed], sources, settings: {} };
+      // render(body): the render route's answer in place of a picture.
+      if (url.includes("/render/")) return options.render?.(init.body) ?? { ok: true, status: 200, blob: async () => new Blob(["png"]) };
       // size: what a status route says about the frame it stores.
       if (url.includes("/status")) Object.assign(reply, size);
       return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) };
@@ -137,7 +141,7 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
         registerExtension(value) { extension = value; },
       },
       ResizeObserver: class { observe() {} disconnect() {} },
-      setTimeout: (fn) => { fn(); return 0; },
+      setTimeout: (fn, ms) => { delays.push(ms); fn(); return 0; },
       clearTimeout: () => {},
       confirm: () => true,
       prompt: () => "Mine",
@@ -152,11 +156,18 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       widgets: [{ name: "preset", value: preset, options: { values: [] } }, { name: "raw_settings", value: raw }],
     };
     if (token) node.__o4dPreviewToken = token;
+    // ran: the node ran with this token before the APP opens; afterRun then changes the graph.
+    if (options.ran) {
+      class NodeType {}
+      await extension.beforeRegisterNodeDef(NodeType, { name: comfyClass });
+      NodeType.prototype.onExecuted.call(node, { orion4d_fxmax_preview: [{ token: options.ran }] });
+      options.afterRun?.(node);
+    }
     await openApp(node);
     await settle();
     const overlay = body.one("ppx-overlay");
     return {
-      body: document.body, overlay, window, node, requests, calls, images, extension, syncFromPreset,
+      body: document.body, overlay, window, node, requests, calls, images, extension, syncFromPreset, delays,
       message: () => overlay.one("ppx-message").textContent,
     };
   }
