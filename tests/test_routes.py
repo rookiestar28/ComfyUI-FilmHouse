@@ -85,13 +85,16 @@ def test_preset_lifecycle_default_type(loaded, presets_dir):
     call(loaded, scenario)
 
 
-def test_save_with_invalid_body_stores_defaults(loaded, presets_dir):
+@pytest.mark.parametrize("body", [b"{not json", b"[1, 2]", b'"text"', b'{"settings": 5}', b""])
+def test_save_refuses_a_body_that_is_not_an_object(loaded, presets_dir, body):
     async def scenario(client):
-        response = await client.post(f"{BASE}/preset/texture/Broken", data=b"{not json")
-        assert response.status == 200
-        return (await response.json())["settings"]
+        await client.post(f"{BASE}/preset/texture/Kept", json={"settings": {"mask_opacity": 0.5}})
+        response = await client.post(f"{BASE}/preset/texture/Kept", data=body)
+        return response.status, await (await client.get(f"{BASE}/preset/texture/Kept")).json()
 
-    assert call(loaded, scenario) == loaded.core.normalize_settings({}, "texture")
+    status, kept = call(loaded, scenario)
+    assert status == 400
+    assert kept["settings"]["mask_opacity"] == 0.5
 
 
 def test_unknown_node_type_is_treated_as_sharpnessmax(loaded, presets_dir):
@@ -111,13 +114,15 @@ def test_preset_names_stay_inside_the_preset_folder(loaded, presets_dir, tmp_pat
     assert {path.parent for path in tmp_path.rglob("*evil*")} == {presets_dir / "Sharpness_Clarity"}
 
 
-def test_deleting_every_preset_restores_one_default(loaded, presets_dir):
+def test_a_bundled_preset_cannot_be_deleted(loaded, presets_dir):
     async def scenario(client):
-        for name in ("Natural Clarity", "Soft Portrait Clarity", "Strong Local Contrast"):
-            result = await (await client.delete(f"{BASE}/preset/clarity/{name}")).json()
-        return result
+        response = await client.delete(f"{BASE}/preset/clarity/Natural Clarity")
+        return response.status, await response.json(), await (await client.get(f"{BASE}/presets/clarity")).json()
 
-    assert call(loaded, scenario)["presets"]
+    status, refused, listing = call(loaded, scenario)
+    assert status == 409 and "built-in" in refused["error"]
+    assert listing["presets"] == ["Natural Clarity", "Soft Portrait Clarity", "Strong Local Contrast"]
+    assert (presets_dir.parents[3] / "package_presets" / "Sharpness_Clarity" / "Natural Clarity.json").is_file()
 
 
 @pytest.mark.parametrize("kind", ["original", "processed", "mask", "bogus"])

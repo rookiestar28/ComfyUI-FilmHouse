@@ -4,7 +4,7 @@ import {
   APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
   accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
   curveLut, extractFirstVideoFrame, filmPreviewNoise, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
-  parseCurvesPayload, previewCacheRoot, previewToken, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, serverUrl, stepValue,
+  parseCurvesPayload, previewCacheRoot, previewToken, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, presetLabel, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
@@ -329,7 +329,12 @@ function encodePresetName(name) {
 // The one place a request is sent. `route` is a server route: the API client adds the path prefix.
 async function fetchJSON(route, options = {}) {
   const res = await (typeof api?.fetchApi === "function" ? api.fetchApi(route, options) : fetch(route, options));
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    const text = await res.text();
+    let reason = "";
+    try { reason = JSON.parse(text).error; } catch (_) {}
+    throw new Error(reason || text);
+  }
   return await res.json();
 }
 
@@ -1366,6 +1371,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   let state = normalizeSettings({}, nodeType);
   let presetName = getWidgetValue(node, "preset", "Soft Portrait");
   let presets = [];
+  let sources = null;
   let sourceData = null;
   let maskData = null;
   let originalCanvas = null;
@@ -1668,6 +1674,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       presetName = payload.fallback ? payload.substituted : payload.name || name;
       state = normalizeSettings(payload.settings || {}, nodeType);
       presetSelect.value = presetName;
+      syncDeleteButton();
       node.__o4dFxMaxAppIsWritingPreset = true;
       setWidgetValue(node, "preset", presetName);
       node.__o4dFxMaxAppIsWritingPreset = false;
@@ -1692,17 +1699,25 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   async function refreshPresetList(selected = null) {
     const payload = await listPresets(nodeType);
     presets = payload.presets || [];
+    sources = payload.sources || null;
     if (!presets.length) presets = ["Soft Portrait"];
     updatePresetWidgetOptions(node, presets, selected);
     presetSelect.innerHTML = "";
     for (const p of presets) {
       const opt = document.createElement("option");
       opt.value = p;
-      opt.textContent = p;
+      opt.textContent = presetLabel(p, sources?.[p]);
       presetSelect.appendChild(opt);
     }
     presetName = selected && presets.includes(selected) ? selected : (presets.includes(presetName) ? presetName : presets[0]);
     presetSelect.value = presetName;
+    syncDeleteButton();
+  }
+
+  // Only a preset of the user's can be deleted. A server that reports no sources decides by itself.
+  function syncDeleteButton() {
+    deleteBtn.disabled = Boolean(sources) && sources[presetName]?.source !== "user";
+    deleteBtn.title = deleteBtn.disabled ? "Built-in presets cannot be deleted" : "";
   }
 
   const presetBlock = makeEl("div", "ppx-preset");
@@ -1788,7 +1803,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     if (!confirm(`Delete JSON preset “${presetName}”?`)) return;
     try {
       const payload = await deletePreset(nodeType, presetName);
-      const next = (payload.presets || [])[0] || "Soft Portrait";
+      // Without the user's override, the built-in preset of the same name is what remains.
+      const next = payload.presets?.includes(presetName) ? presetName : payload.presets?.[0] || "Soft Portrait";
       await refreshPresetList(next);
       await loadPresetIntoUI(next);
       setStatus("Preset deleted.");
@@ -2006,6 +2022,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       if (presetName && !presets.includes(presetName)) presets.push(presetName);
       ensureSelectOption(presetSelect, presetName);
       presetSelect.value = presetName;
+      syncDeleteButton();
       ensurePresetOption(node, presetName);
 
       node.__o4dFxMaxAppIsWritingPreset = true;
@@ -2155,6 +2172,7 @@ const APP_STYLES = `
 .ppx-overlay .ppx-parity{color:var(--ppx-modified);border-color:var(--ppx-approximate-border)}
 @media (hover:hover){
 .ppx-overlay .ppx-iconbtn:hover,.ppx-overlay .ppx-secondary:hover,.ppx-overlay .ppx-ghost:hover{background:var(--ppx-raised);color:var(--ppx-bright)}
+.ppx-overlay .ppx-secondary:disabled,.ppx-overlay .ppx-secondary:disabled:hover{background:var(--ppx-field);color:var(--ppx-button-text);opacity:.45;cursor:not-allowed}
 .ppx-overlay .ppx-segment:not([aria-pressed="true"]):hover,.ppx-overlay .ppx-switch-option:not([aria-pressed="true"]):hover,.ppx-overlay .ppx-section-head:hover{color:var(--ppx-bright)}
 .ppx-overlay .ppx-num:hover,.ppx-overlay .ppx-hex:hover,.ppx-overlay .ppx-selectbox select:hover{border-color:var(--ppx-field-border-hover);background:var(--ppx-field-hover)}
 .ppx-overlay .ppx-primary:hover{filter:brightness(1.08)}

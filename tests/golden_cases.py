@@ -64,11 +64,9 @@ PRESET_NAMES = {
     "color_fx_matrix_3x3": ("Identity", "Warm Matrix"),
     "color_fx_photo_filter": ("Cooling Blue", "Warming 85"),
     "color_fx_vibrance": ("Desaturated Film", "Natural Vibrance", "Neutral"),
-    "color_fx_curves": ("Linear", "Matte Lift", "Negative", "New Preset", "Soft Contrast"),
-    "color_fx_film_grain": ("Classic 400 ISO", "Fine Film Grain", "Push Process Coarse"),
+    "color_fx_curves": ("Linear", "Matte Lift", "Negative", "Soft Contrast"),
+    "color_fx_film_grain": ("Classic 400 ISO", "Fine Film Grain", "Push Process Coarse", "Vintage Lens"),
 }
-# In DEFAULT_PRESETS without a tracked file: the package writes it on import.
-GENERATED_PRESET_NAMES = {"color_fx_film_grain": ("Vintage Lens",)}
 
 
 @dataclass(frozen=True)
@@ -270,7 +268,7 @@ def _preset_settings(loaded: LoadedPackage, node_type: str, name: str) -> dict:
 
 
 def cases_for(loaded: LoadedPackage, node_type: str) -> list[Case]:
-    names = PRESET_NAMES[node_type] + GENERATED_PRESET_NAMES.get(node_type, ())
+    names = PRESET_NAMES[node_type]
     # `neutral` has no settings, so it renders the type's first default preset (node_inputs), not neutral
     # settings; so do the other cases without settings.
     cases = [Case("neutral", variants=("nomask", "mask"))]

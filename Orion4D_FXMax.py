@@ -4,13 +4,12 @@
 import io
 import json
 import hashlib
-import os
 import re
 import secrets
 import threading
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -46,8 +45,10 @@ from .utils import (
     merge_channels,
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
+from . import preset_store
 from .color_fx_common import GRAIN_TYPES
 from .color_fx_torch import FRAME_AWARE_FX, TORCH_REGISTRY
+from .preset_store import safe_name as _safe_preset_name
 
 ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
@@ -368,6 +369,7 @@ PREVIEW_CACHE_MAX_LONG_EDGE = 1024
 PREVIEW_KINDS = ("original", "processed", "mask")
 _PREVIEW_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}")  # secrets.token_urlsafe(16): 128 bits
 _ROUTES_REGISTERED = False
+MAX_PRESET_BODY = 64 * 1024
 
 
 def _safe_node_type(node_type: str) -> str:
@@ -375,55 +377,36 @@ def _safe_node_type(node_type: str) -> str:
     return key if key in NODE_TYPE_SPECS else "sharpnessmax"
 
 
-def _safe_preset_name(name: str) -> str:
-    name = str(name or "").strip()
-    name = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", "_", name)
-    name = re.sub(r"\s+", " ", name).strip(" .")
-    return name[:80] or "Custom"
+def _user_home() -> Optional[Path]:
+    """<ComfyUI user directory>/default/filmhouse, or None outside ComfyUI: never a guessed path."""
+    try:
+        import folder_paths
+    except ImportError:
+        return None
+    return Path(folder_paths.get_user_directory()) / "default" / "filmhouse"
 
 
-def _preset_dir(node_type: str) -> Path:
+def _preset_digest(settings: Dict[str, Any], node_type: str) -> str:
+    return preset_store.digest(normalize_settings(settings, node_type))
+
+
+def _preset_index(node_type: str) -> Dict[str, preset_store.Entry]:
+    """The one list of a node type's presets. The first use copies older user presets out of the
+    package: never at import."""
     key = _safe_node_type(node_type)
-    return PRESETS_DIR / NODE_TYPE_SPECS[key]["folder"]
+    home = _user_home()
+    if home is not None:
+        folders = {name: spec["folder"] for name, spec in NODE_TYPE_SPECS.items()}
+        preset_store.migrate_once(PRESETS_DIR, home, folders, _preset_digest)
+    return preset_store.index(PRESETS_DIR, home, NODE_TYPE_SPECS[key]["folder"], DEFAULT_PRESETS[key])
 
 
-def _preset_path(node_type: str, name: str) -> Path:
-    return _preset_dir(node_type) / f"{_safe_preset_name(name)}.json"
-
-
-def _write_json(path: Path, payload: Dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-
-
-def ensure_presets_dir(node_type: Optional[str] = None) -> None:
-    types = [_safe_node_type(node_type)] if node_type else list(NODE_TYPE_SPECS.keys())
-    PRESETS_DIR.mkdir(parents=True, exist_ok=True)
-    for key in types:
-        folder = _preset_dir(key)
-        folder.mkdir(parents=True, exist_ok=True)
-        for name, settings in DEFAULT_PRESETS[key].items():
-            path = _preset_path(key, name)
-            if not path.exists():
-                _write_json(path, normalize_settings(settings, key))
+def _find_preset(name: str, node_type: str) -> Optional[preset_store.Entry]:
+    return _preset_index(node_type).get(preset_store.key_of(name))
 
 
 def _preset_names(node_type: str = "sharpnessmax") -> list[str]:
-    key = _safe_node_type(node_type)
-    ensure_presets_dir(key)
-    folder = _preset_dir(key)
-    existing = {p.stem for p in folder.glob("*.json") if p.is_file()}
-    ordered = [name for name in DEFAULT_PRESETS[key].keys() if name in existing]
-    extras = sorted([name for name in existing if name not in DEFAULT_PRESETS[key]], key=str.lower)
-    names = ordered + extras
-    if names:
-        return names
-    fallback = next(iter(DEFAULT_PRESETS[key].keys()))
-    _write_json(_preset_path(key, fallback), normalize_settings(DEFAULT_PRESETS[key][fallback], key))
-    return [fallback]
+    return [entry.name for entry in _preset_index(node_type).values()]
 
 
 def _choice(value: Any, allowed: list[str] | tuple[str, ...], fallback: str) -> str:
@@ -592,41 +575,52 @@ NODE_TITLES = {
 }
 
 
+def _look_up(name: str, node_type: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """A preset's settings, or why it cannot be read. Both from one look at the files: a route may delete
+    or replace the preset meanwhile. No path in the reason: a workflow's error gets shared."""
+    title = NODE_TITLES[node_type]
+    entry = _find_preset(name, node_type)
+    if entry is None:
+        return None, f"preset '{name}' was not found for {title}"
+    try:
+        data = DEFAULT_PRESETS[node_type][entry.name] if entry.path is None else preset_store.read(entry.path)
+    except preset_store.Unreadable:
+        return None, f"preset '{name}' for {title} cannot be read (its {entry.source} file is not a JSON object)"
+    return normalize_settings(data, node_type), None
+
+
+def _refusal(problem: str) -> str:
+    return f"FilmHouse: {problem}, and the workflow has no embedded settings for it."
+
+
 def _substitute_preset(name: str, node_type: str) -> Optional[str]:
-    """The preset load_preset reads in place of a `name` that has no file; None when it has one."""
+    """The preset load_preset reads in place of a `name` it cannot; None when it can."""
     key = _safe_node_type(node_type)
-    ensure_presets_dir(key)
-    if _preset_path(key, name).exists():
-        return None
-    return _preset_names(key)[0]
+    return None if _look_up(name, key)[1] is None else _preset_names(key)[0]
 
 
 def missing_preset_error(preset: str, raw_settings: Any, node_type: str) -> Optional[str]:
-    """Why the node cannot render with this preset, or None.
+    """Why a render cannot start: the preset is missing or unreadable and no embedded settings replace it.
 
-    Embedded settings that belong to the node type and preset make the preset file unnecessary.
+    None when the render can go on. The text is what VALIDATE_INPUTS returns and what execution raises.
     """
     key = _safe_node_type(node_type)
     if _raw_settings_matches_preset(raw_settings, preset, key) and _parse_raw_settings(raw_settings, key) is not None:
         return None
-    if _substitute_preset(preset, key) is None:
-        return None
-    return (f"FilmHouse: preset '{preset}' was not found for {NODE_TITLES[key]}, "
-            "and the workflow has no embedded settings for it.")
+    problem = _look_up(preset, key)[1]
+    return None if problem is None else _refusal(problem)
 
 
 def load_preset(name: str, node_type: str = "sharpnessmax") -> Dict[str, Any]:
-    """The settings of a preset. A missing one reads as the first preset: for the APP's routes only,
-    which say so; a render goes through resolve_node_settings, which refuses."""
+    """The settings of a preset. A missing or unreadable one reads as the first preset: for the APP's
+    routes only, which say so; a render goes through resolve_node_settings, which refuses."""
     key = _safe_node_type(node_type)
-    substitute = _substitute_preset(name, key)
-    path = _preset_path(key, name if substitute is None else substitute)
-    try:
-        with path.open("r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        data = next(iter(DEFAULT_PRESETS[key].values())).copy()
-    return normalize_settings(data, key)
+    settings = _look_up(name, key)[0]
+    if settings is None:
+        settings = _look_up(_preset_names(key)[0], key)[0]
+    if settings is None:
+        settings = normalize_settings(next(iter(DEFAULT_PRESETS[key].values())), key)
+    return settings
 
 
 def _preset_payload(node_type: str, name: str) -> Dict[str, Any]:
@@ -640,10 +634,8 @@ def _preset_payload(node_type: str, name: str) -> Dict[str, Any]:
 
 def save_preset(name: str, settings: Dict[str, Any], node_type: str = "sharpnessmax") -> str:
     key = _safe_node_type(node_type)
-    ensure_presets_dir(key)
-    safe = _safe_preset_name(name)
-    _write_json(_preset_path(key, safe), normalize_settings(settings, key))
-    return safe
+    _preset_index(key)  # copy older user presets first, so a new one is never mistaken for them
+    return preset_store.save(_user_home(), NODE_TYPE_SPECS[key]["folder"], name, normalize_settings(settings, key))
 
 
 def _raw_settings_payload(raw_settings: Any) -> Optional[Dict[str, Any]]:
@@ -703,11 +695,11 @@ def resolve_node_settings(preset: str, raw_settings: Any = "", node_type: str = 
         embedded = _parse_raw_settings(raw_settings, node_type)
         if embedded is not None:
             return embedded
-    # A render never takes another preset's settings for a missing one.
-    error = missing_preset_error(preset, raw_settings, node_type)
-    if error:
-        raise ValueError(error)
-    return load_preset(preset, node_type)
+    # A render never takes another preset's settings for a missing one, so it does not use load_preset.
+    settings, problem = _look_up(preset, _safe_node_type(node_type))
+    if problem is not None:
+        raise ValueError(_refusal(problem))
+    return settings
 
 
 def embedded_settings_fingerprint(raw_settings: Any, preset: str = "", node_type: str = "sharpnessmax") -> str:
@@ -722,30 +714,21 @@ def embedded_settings_fingerprint(raw_settings: Any, preset: str = "", node_type
 
 def preset_file_fingerprint(name: str, node_type: str = "sharpnessmax") -> str:
     key = _safe_node_type(node_type)
-    safe = _safe_preset_name(name)
-    path = _preset_path(key, safe)
+    entry = _find_preset(name, key)
+    if entry is None:
+        return f"{key}:{_safe_preset_name(name)}:missing"
+    if entry.path is None:
+        return f"{key}:default:{entry.name}:{_preset_digest(DEFAULT_PRESETS[key][entry.name], key)}"
     try:
-        if not path.exists():
-            names = _preset_names(key)
-            if names:
-                path = _preset_path(key, names[0])
-        data = path.read_bytes()
-        stat = path.stat()
-        digest = hashlib.sha256(data).hexdigest()
-        return f"{key}:{path.name}:{stat.st_mtime_ns}:{stat.st_size}:{digest}"
-    except Exception as exc:
-        return f"{key}:{safe}:missing:{type(exc).__name__}"
+        data, stat = entry.path.read_bytes(), entry.path.stat()
+    except OSError as exc:
+        return f"{key}:{entry.name}:missing:{type(exc).__name__}"
+    # The layer is part of it: a user preset that appears or goes changes what the name means.
+    return f"{key}:{entry.source}:{entry.path.name}:{stat.st_mtime_ns}:{stat.st_size}:{hashlib.sha256(data).hexdigest()}"
 
 
 def delete_preset(name: str, node_type: str = "sharpnessmax") -> None:
-    key = _safe_node_type(node_type)
-    ensure_presets_dir(key)
-    path = _preset_path(key, name)
-    if path.exists():
-        path.unlink()
-    if not list(_preset_dir(key).glob("*.json")):
-        fallback_name, fallback_settings = next(iter(DEFAULT_PRESETS[key].items()))
-        _write_json(_preset_path(key, fallback_name), normalize_settings(fallback_settings, key))
+    preset_store.delete(_find_preset(name, _safe_node_type(node_type)))
 
 
 def _tensor_to_png_bytes(tensor: torch.Tensor, kind: str) -> bytes:
@@ -891,6 +874,59 @@ def _preview_response(entry: Optional[Dict[str, Any]], kind: str, missing: str):
         return web.Response(status=500, text=str(exc))
 
 
+def _preset_list(node_type: str) -> Dict[str, Any]:
+    """The names, and for each where it comes from."""
+    entries = _preset_index(node_type).values()
+    return {
+        "presets": [entry.name for entry in entries],
+        "sources": {
+            entry.name: {
+                "source": "bundled" if entry.source == "default" else entry.source,
+                "overrides_bundled": entry.overrides_bundled,
+            }
+            for entry in entries
+        },
+    }
+
+
+def _written_type(request) -> str:
+    """The node type a write names. Unlike a read, a name that is not one acts on nothing."""
+    key = request.match_info.get("node_type", "").strip().lower()
+    if key not in NODE_TYPE_SPECS:
+        raise preset_store.PresetError("Unknown node type.", 404)
+    return key
+
+
+async def _posted_settings(request) -> Dict[str, Any]:
+    """The settings a save sends. Anything else is refused, so that it cannot replace a preset with
+    default settings."""
+    body = bytearray()
+    async for chunk in request.content.iter_chunked(8192):
+        body += chunk
+        if len(body) > MAX_PRESET_BODY:
+            raise preset_store.PresetError("The preset is larger than 64 KiB.", 413)
+    try:
+        payload = preset_store.parse(bytes(body))
+    except preset_store.Unreadable:
+        raise preset_store.PresetError("The body is not a JSON object.") from None
+    settings = payload.get("settings", payload)
+    if not isinstance(settings, dict):
+        raise preset_store.PresetError("'settings' is not a JSON object.")
+    return settings
+
+
+def _refusing(handler):
+    """Answer a refused preset request with its status and reason."""
+
+    async def answer(request):
+        try:
+            return await handler(request)
+        except preset_store.PresetError as error:
+            return web.json_response({"ok": False, "error": str(error)}, status=error.status)
+
+    return answer
+
+
 def register_preview_routes() -> None:
     global _ROUTES_REGISTERED
     if _ROUTES_REGISTERED or PromptServer is None or web is None:
@@ -926,14 +962,14 @@ def register_preview_routes() -> None:
         key = _safe_node_type(request.match_info.get("node_type", "sharpnessmax"))
         return web.json_response({
             "node_type": key,
-            "presets": _preset_names(key),
+            **_preset_list(key),
             "defaults": normalize_settings(TYPE_DEFAULT_SETTINGS.get(key, {}), key),
             "folder": NODE_TYPE_SPECS[key]["folder"],
         })
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/presets")
     async def list_orion4d_presets(request):
-        return web.json_response({"node_type": "sharpnessmax", "presets": _preset_names("sharpnessmax"), "defaults": normalize_settings({}, "sharpnessmax")})
+        return web.json_response({"node_type": "sharpnessmax", **_preset_list("sharpnessmax"), "defaults": normalize_settings({}, "sharpnessmax")})
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/preset/{node_type}/{preset_name}")
     async def get_orion4d_preset_for_type(request):
@@ -946,41 +982,34 @@ def register_preview_routes() -> None:
         name = _safe_preset_name(request.match_info.get("preset_name", ""))
         return web.json_response(_preset_payload("sharpnessmax", name))
 
-    @PromptServer.instance.routes.post("/orion4d_fxmax/preset/{node_type}/{preset_name}")
-    async def save_orion4d_preset_for_type(request):
-        key = _safe_node_type(request.match_info.get("node_type", "sharpnessmax"))
+    async def save_for(request, key):
         name = _safe_preset_name(request.match_info.get("preset_name", ""))
-        try:
-            payload = await request.json()
-        except Exception:
-            payload = {}
-        settings = payload.get("settings", payload) if isinstance(payload, dict) else {}
-        safe = save_preset(name, settings, key)
+        safe = save_preset(name, await _posted_settings(request), key)
         return web.json_response({"ok": True, "node_type": key, "name": safe, "presets": _preset_names(key), "settings": load_preset(safe, key)})
 
-    @PromptServer.instance.routes.post("/orion4d_fxmax/preset/{preset_name}")
-    async def save_orion4d_preset(request):
-        name = _safe_preset_name(request.match_info.get("preset_name", ""))
-        try:
-            payload = await request.json()
-        except Exception:
-            payload = {}
-        settings = payload.get("settings", payload) if isinstance(payload, dict) else {}
-        safe = save_preset(name, settings, "sharpnessmax")
-        return web.json_response({"ok": True, "node_type": "sharpnessmax", "name": safe, "presets": _preset_names("sharpnessmax"), "settings": load_preset(safe, "sharpnessmax")})
-
-    @PromptServer.instance.routes.delete("/orion4d_fxmax/preset/{node_type}/{preset_name}")
-    async def delete_orion4d_preset_for_type(request):
-        key = _safe_node_type(request.match_info.get("node_type", "sharpnessmax"))
-        name = _safe_preset_name(request.match_info.get("preset_name", ""))
-        delete_preset(name, key)
+    async def delete_for(request, key):
+        delete_preset(_safe_preset_name(request.match_info.get("preset_name", "")), key)
         return web.json_response({"ok": True, "node_type": key, "presets": _preset_names(key)})
 
+    @PromptServer.instance.routes.post("/orion4d_fxmax/preset/{node_type}/{preset_name}")
+    @_refusing
+    async def save_orion4d_preset_for_type(request):
+        return await save_for(request, _written_type(request))
+
+    @PromptServer.instance.routes.post("/orion4d_fxmax/preset/{preset_name}")
+    @_refusing
+    async def save_orion4d_preset(request):
+        return await save_for(request, "sharpnessmax")
+
+    @PromptServer.instance.routes.delete("/orion4d_fxmax/preset/{node_type}/{preset_name}")
+    @_refusing
+    async def delete_orion4d_preset_for_type(request):
+        return await delete_for(request, _written_type(request))
+
     @PromptServer.instance.routes.delete("/orion4d_fxmax/preset/{preset_name}")
+    @_refusing
     async def delete_orion4d_preset(request):
-        name = _safe_preset_name(request.match_info.get("preset_name", ""))
-        delete_preset(name, "sharpnessmax")
-        return web.json_response({"ok": True, "node_type": "sharpnessmax", "presets": _preset_names("sharpnessmax")})
+        return await delete_for(request, "sharpnessmax")
 
     _ROUTES_REGISTERED = True
 
@@ -1289,9 +1318,6 @@ class Orion4DFilmGrainAppNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_film_grain"
     CATEGORY = "Orion4D_FXMax/filters"
 
-
-# Create all default preset folders when ComfyUI imports the package.
-ensure_presets_dir()
 
 NODE_CLASS_MAPPINGS = {
     "Orion4D_FXMax": Orion4DFXMaxNode,

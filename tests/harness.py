@@ -19,7 +19,15 @@ PACKAGE_NAME = "orion4d_fxmax"
 # `.coveragerc` maps this directory name back to the repository root. It must not equal the
 # repository folder name: path patterns are case-insensitive on Windows.
 COPY_DIR_NAME = "fxmax_pkg_copy"
-PACKAGE_FILES = ("__init__.py", "Orion4D_FXMax.py", "_host.py", "color_fx_common.py", "color_fx_torch.py", "utils.py")
+PACKAGE_FILES = (
+    "__init__.py",
+    "Orion4D_FXMax.py",
+    "_host.py",
+    "color_fx_common.py",
+    "color_fx_torch.py",
+    "preset_store.py",
+    "utils.py",
+)
 PACKAGE_DIRS = ("presets", "web")
 
 

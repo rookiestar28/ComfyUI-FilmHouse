@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
+import sys
+import types
+
 import pytest
 from harness import load_package
 
@@ -13,10 +17,15 @@ def loaded(tmp_path_factory):
 
 @pytest.fixture
 def presets_dir(loaded, tmp_path, monkeypatch):
-    """Redirect preset reads and writes to a per-test directory."""
-    directory = tmp_path / "presets"
-    monkeypatch.setattr(loaded.core, "PRESETS_DIR", directory)
-    return directory
+    """A ComfyUI user directory and a copy of the bundled presets of the test's own. Returns the
+    folder the user's presets are written to."""
+    package = tmp_path / "package_presets"
+    shutil.copytree(loaded.root / "presets", package)
+    monkeypatch.setattr(loaded.core, "PRESETS_DIR", package)
+    folder_paths = types.ModuleType("folder_paths")
+    folder_paths.get_user_directory = lambda: str(tmp_path / "user")
+    monkeypatch.setitem(sys.modules, "folder_paths", folder_paths)
+    return tmp_path / "user" / "default" / "filmhouse" / "presets"
 
 
 @pytest.fixture

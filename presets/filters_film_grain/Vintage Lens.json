@@ -1,0 +1,22 @@
+{
+  "grain_type": "perlin",
+  "grain_motion": "Per frame",
+  "grain_noise": "Legacy",
+  "grain_amount": 0.18,
+  "grain_size": 2.2,
+  "grain_softness": 0.45,
+  "grain_monochrome": false,
+  "grain_chroma": 0.18,
+  "saturation_mix": 0.18,
+  "adaptive_grain": 0.35,
+  "grain_shadow_boost": 0.65,
+  "grain_highlight_protect": 0.45,
+  "halation_strength": 0.18,
+  "vignette_strength": 0.24,
+  "chromatic_aberration": 0.45,
+  "lens_distortion": -0.08,
+  "grain_seed": 0.0,
+  "mask_blur": 0.0,
+  "mask_opacity": 1.0,
+  "invert_mask": "No"
+}

@@ -19,6 +19,8 @@
 | Preview per execution: `ui` token, token routes, trimming with the node index, 8-bit entries, the limits; the APP's token, eviction and no-token fallbacks | `test_node_preview.py`, `test_routes.py`, `js/preview_token.test.mjs`, `js/app_open.test.mjs` | covered |
 | Path prefix: the APP's request and image URLs; no root-absolute request in `web/` | `js/host_compat.test.mjs`, lane H6 (`scripts/run_comfyui_e2e.py`) | covered against the fake host; the real host needs a window |
 | Subgraph source lookup; modified mark on the preset widget | `js/host_compat.test.mjs`; `tests/E2E_TESTING_SOP.md` section 8, items 6 and 10 | covered with a stand-in DOM; the renderers are manual |
+| Preset layers, precedence, delete rule, copy-only migration (matrix, interruption, concurrency), name and path refusals, caps, unreadable presets, manifest equality | `test_node_presets.py`, `test_routes.py`, `test_deploy_runtime.py`, `js/preset_sources.test.mjs` | covered |
+| Presets in an isolated `--user-directory` on a real host | lane H7 (`scripts/run_comfyui_e2e.py`) | needs a host window; the lane itself is tested against the fake host |
 | Two clients with one node id on a real host | lane H5 (`scripts/run_comfyui_e2e.py`) | needs a host window; the lane itself is tested against the fake host |
 | Import without ComfyUI, public node contract | `test_import.py`, gate stage `import` | covered |
 | Former known defects (no open pin) | `test_known_defects.py` | covered |

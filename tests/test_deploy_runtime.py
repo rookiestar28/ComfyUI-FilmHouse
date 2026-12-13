@@ -102,6 +102,14 @@ def test_first_deploy_writes_the_runtime_files_as_committed(world):
     assert not world.target.with_name("ComfyUI-FilmHouse.staging.disabled").exists()
 
 
+def test_migration_leaves_the_sources_preset_manifest(world):
+    old_install(world)
+    put(world.old, "presets/bundled_manifest.json", '{"version": 1, "files": {}}\n')
+    report = world.run(world.upstream, migrate_from=world.old)
+    assert "presets/bundled_manifest.json" not in report["migrated"]
+    assert not (world.target / "presets" / "bundled_manifest.json").exists()
+
+
 def test_migration_copies_only_the_users_presets_and_leaves_the_source(world):
     old_install(world)
     before = snapshot(world.old)

@@ -105,7 +105,7 @@ def test_is_changed(loaded, presets_dir):
     image = fixtures.tensor("rgb_basic")
     embedded = node.IS_CHANGED(image, "P", _payload({"clarity_strength": 0.5}))
     assert embedded.startswith("embedded:clarity:")
-    assert node.IS_CHANGED(image, "P", "").startswith("clarity:P.json:")
+    assert node.IS_CHANGED(image, "P", "").startswith("clarity:user:P.json:")
 
 
 @pytest.mark.parametrize(
@@ -126,7 +126,7 @@ def test_golden_preset_list_matches_tracked_files():
     listed = subprocess.run(
         ["git", "ls-files", "-z", "presets"], cwd=REPO_ROOT, capture_output=True, check=True
     ).stdout.decode("utf-8")
-    tracked = {name for name in listed.split("\0") if name.endswith(".json")}
+    tracked = {name for name in listed.split("\0") if name.endswith(".json")} - {"presets/bundled_manifest.json"}
     expected = {
         f"presets/{golden_cases.PRESET_FOLDERS[node_type]}/{name}.json"
         for node_type, names in golden_cases.PRESET_NAMES.items()
@@ -135,8 +135,6 @@ def test_golden_preset_list_matches_tracked_files():
     assert tracked == expected
 
 
-def test_generated_preset_names_are_code_defaults(loaded):
-    for node_type, names in golden_cases.GENERATED_PRESET_NAMES.items():
-        for name in names:
-            assert name in loaded.core.DEFAULT_PRESETS[node_type]
-            assert name not in golden_cases.PRESET_NAMES[node_type]
+def test_every_code_default_has_a_bundled_file(loaded):
+    for node_type, presets in loaded.core.DEFAULT_PRESETS.items():
+        assert set(presets) <= set(golden_cases.PRESET_NAMES[node_type]), node_type

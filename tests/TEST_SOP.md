@@ -30,8 +30,9 @@ are recorded as skipped and the tests that compare JS with Python are skipped.
 Two rules keep test runs from writing into the source tree:
 
 - Run pytest as `python -m pytest`. A bare `pytest` cannot load `tests/pytest_isolation.py` and stops.
-- Never import the package from the repository. Importing it writes default presets next to its
-  sources, so tests load a temporary copy (`tests/harness.py`).
+- Never import the package from the repository. Tests change and plant preset files next to the
+  sources they load, so they load a temporary copy (`tests/harness.py`), and they give the preset
+  routes a user directory of their own (the `presets_dir` fixture).
 
 ## 3. Full Gate stages
 

@@ -413,6 +413,13 @@ export function serverUrl(route, client) {
   return typeof client?.apiURL === "function" ? client.apiURL(route) : route;
 }
 
+// How the preset list names a preset. `info` is the server's entry for it: its source, and whether it
+// replaces a built-in preset. Built-in ones carry no mark.
+export function presetLabel(name, info) {
+  if (info?.source !== "user") return name;
+  return `${name} (${info.overrides_bundled ? "user override" : "user"})`;
+}
+
 // A file widget's value ("sub/name.mp4", "name.png [temp]" or an object) as a /view file reference.
 // `toUrl` turns the route into the address to load.
 function viewFile(value, toUrl = (route) => route) {

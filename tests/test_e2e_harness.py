@@ -39,7 +39,7 @@ def run(tmp_path, root, *args):
 def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout)
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5", "H6"]
+    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5", "H6", "H7"]
     assert report["lanes"]["H6"]["prefix"] == e2e.PATH_PREFIX
     assert report["lanes"]["H4"]["embedded settings"]["max"] <= 1
     assert len(report["lanes"]["H3"]["chains"]) == 2
@@ -271,3 +271,35 @@ def test_h6_accepts_urls_under_the_prefix():
 )
 def test_h6_reports_a_url_that_loses_the_prefix(changes, problem):
     assert re.search(problem, "; ".join(e2e.prefix_problems(used_urls(**changes), "abc")))
+
+
+def h7_directories(tmp_path):
+    return {name: tmp_path / name for name in ("input", "output", "package", "user")}
+
+
+def test_h7_fails_when_the_legacy_preset_was_not_copied(tmp_path, loaded):
+    with pytest.raises(e2e.LaneFailure, match="H7: the legacy preset was not copied"):
+        e2e.lane_h7(None, loaded, h7_directories(tmp_path))
+
+
+def test_h7_fails_when_an_override_leaves_the_cached_render(tmp_path, loaded, monkeypatch):
+    directories = h7_directories(tmp_path)
+    node_type, name = e2e.LEGACY_PRESET
+    folder = e2e.golden_cases.PRESET_FOLDERS[node_type]
+    home = directories["user"] / "default" / "filmhouse"
+    for path in (directories["package"] / "presets" / folder, home / "presets" / folder):
+        path.mkdir(parents=True)
+        (path / f"{name}.json").write_bytes(b"{}")
+    (home / "migration-v1.json").write_bytes(b"{}")
+    for path in (directories["input"], directories["output"]):
+        path.mkdir()
+    e2e.Image.new("RGB", (8, 8)).save(directories["output"] / "same.png")
+    saved = {"2": {"images": [{"subfolder": "", "filename": "same.png"}]}}
+    monkeypatch.setattr(e2e, "queue_and_wait", lambda client, prompt: saved)
+
+    class Host:
+        def json(self, *_args):
+            return {}
+
+    with pytest.raises(e2e.LaneFailure, match="H7: a user override of the preset did not change the render"):
+        e2e.lane_h7(Host(), loaded, directories)

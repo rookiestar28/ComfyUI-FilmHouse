@@ -259,7 +259,7 @@ def test_the_gpu_golden_check_runs_on_the_cpu():
     script = harness.REPO_ROOT / "scripts" / "check_gpu_goldens.py"
     command = [sys.executable, "-B", str(script), "--device", "cpu"]  # its own process: it loads a package
     result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=90)
-    assert result.returncode == 0 and "474 arrays compared" in result.stdout, result.stdout + result.stderr
+    assert result.returncode == 0 and "472 arrays compared" in result.stdout, result.stdout + result.stderr
 
 
 def test_every_root_module_is_packaged_and_deployed():

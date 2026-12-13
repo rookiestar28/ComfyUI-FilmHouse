@@ -57,6 +57,7 @@ SERVE_CAP = 1800.0  # seconds a --serve host stays up at most
 PROMPT_TIMEOUT = 60.0
 MISSING_PRESET = "E2E No Such Preset"
 PATH_PREFIX = "/comfy"  # where lane H6's reverse proxy serves the host
+LEGACY_PRESET = ("clarity", "E2E Legacy")  # planted in the package before the host starts; lane H7
 
 
 class EnvironmentFailure(Exception):
@@ -233,7 +234,7 @@ def make_directories(base: Path) -> dict:
     for directory in directories.values():
         directory.mkdir(parents=True, exist_ok=True)
     (base / "custom_nodes").mkdir(exist_ok=True)
-    # A copy, never a link: importing the package writes default presets next to its sources.
+    # A copy, never a link: a lane plants a file in it, and the checkout must stay as it is.
     copy_package(base / "custom_nodes", CUSTOM_NODE_DIR)
     return {"base": base, **directories, "package": base / "custom_nodes" / CUSTOM_NODE_DIR}
 
@@ -495,15 +496,17 @@ def lane_h2(client: Client, loaded, directories: dict, h1: dict) -> dict:
     core = loaded.core
     for node_type in golden_cases.NODE_TYPES:
         listing = client.json("GET", f"{ROUTE_BASE}/presets/{node_type}")
-        names = golden_cases.PRESET_NAMES[node_type] + golden_cases.GENERATED_PRESET_NAMES.get(node_type, ())
-        if set(listing["presets"]) != set(names):
+        names = golden_cases.PRESET_NAMES[node_type]
+        expected = set(names) | ({LEGACY_PRESET[1]} if node_type == LEGACY_PRESET[0] else set())
+        if set(listing["presets"]) != expected:
             raise LaneFailure(f"H2: preset list of {node_type}: {listing['presets']}")
 
         url = f"{ROUTE_BASE}/preset/{node_type}/{urllib.parse.quote('E2E Temp')}"
-        stored = directories["package"] / "presets" / golden_cases.PRESET_FOLDERS[node_type] / "E2E Temp.json"
+        home = directories["user"] / "default" / "filmhouse" / "presets"
+        stored = home / golden_cases.PRESET_FOLDERS[node_type] / "E2E Temp.json"
         saved = client.json("POST", url, {"settings": {"mask_opacity": 0.25}})
         if not stored.is_file() or saved["settings"]["mask_opacity"] != 0.25:
-            raise LaneFailure(f"H2: save of {node_type} did not write the preset in the isolated copy")
+            raise LaneFailure(f"H2: save of {node_type} did not write the preset in the user directory")
         if client.json("GET", url)["settings"] != core.normalize_settings({"mask_opacity": 0.25}, node_type):
             raise LaneFailure(f"H2: get of {node_type} differs from what was saved")
         if "E2E Temp" in client.json("DELETE", url)["presets"] or stored.exists():
@@ -798,6 +801,67 @@ def lane_h6(client: Client, loaded, directories: dict) -> dict:
     return {"prefix": PATH_PREFIX, "requests": len(used["requests"]), "images": len(used["images"])}
 
 
+# ---------------------------------------------------------------- lane H7: user presets
+
+
+def plant_legacy_preset(package: Path) -> bytes:
+    """A preset an older version saved into the package, which the host's first use must copy out."""
+    node_type, name = LEGACY_PRESET
+    data = json.dumps({"mask_opacity": 0.5}).encode("utf-8")
+    (package / "presets" / golden_cases.PRESET_FOLDERS[node_type] / f"{name}.json").write_bytes(data)
+    return data
+
+
+def lane_h7(client: Client, loaded, directories: dict) -> dict:
+    """The legacy preset was copied to the user directory; a user override changes the render and
+    deleting it brings the built-in preset back; refused requests change nothing."""
+    node_type, legacy = LEGACY_PRESET
+    folder = golden_cases.PRESET_FOLDERS[node_type]
+    home = directories["user"] / "default" / "filmhouse"
+    source = directories["package"] / "presets" / folder / f"{legacy}.json"
+    copy = home / "presets" / folder / f"{legacy}.json"
+    if not (home / "migration-v1.json").is_file() or not copy.is_file():
+        raise LaneFailure("H7: the legacy preset was not copied to the user directory")
+    if not source.is_file() or copy.read_bytes() != source.read_bytes():
+        raise LaneFailure("H7: the copy differs from the legacy preset, which must stay")
+
+    bundled = next(iter(loaded.core.DEFAULT_PRESETS[node_type]))
+    url = f"{ROUTE_BASE}/preset/{node_type}/{urllib.parse.quote(bundled)}"
+    class_types = {cls.NODE_TYPE: name for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items()}
+    Image.fromarray(input_pixels(), "RGB").save(directories["input"] / INPUT_NAME)
+
+    def render() -> np.ndarray:
+        # No embedded settings: the node reads the preset. The same prompt each time.
+        prompt = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": INPUT_NAME}},
+            "7": {
+                "class_type": class_types[node_type],
+                "inputs": {"image": ["1", 0], "preset": bundled, "raw_settings": ""},
+            },
+            "2": {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": "e2e_h7"}},
+        }
+        saved = queue_and_wait(client, prompt)["2"]["images"][0]
+        return np.asarray(Image.open(directories["output"] / saved["subfolder"] / saved["filename"]).convert("RGB"))
+
+    def refused(method: str, path: str, status: int, body=None) -> None:
+        answered = client.request(method, path, body)[0]
+        if answered != status:
+            raise LaneFailure(f"H7: {method} {path} answered {answered}, not {status}")
+
+    before = render()
+    client.json("POST", url, {"settings": {"clarity_strength": 1.0, "clarity_radius": 4.0}})
+    if np.array_equal(render(), before):
+        raise LaneFailure("H7: a user override of the preset did not change the render")
+    refused("POST", url, 400, [1])
+    refused("POST", url, 413, {"settings": {"padding": "x" * 70000}})
+    refused("POST", f"{ROUTE_BASE}/preset/nonsense/Mine", 404, {"settings": {}})
+    client.json("DELETE", url)
+    if not np.array_equal(render(), before):
+        raise LaneFailure("H7: without the override the built-in preset did not render again")
+    refused("DELETE", url, 409)
+    return {"legacy_copied": True, "override_rendered": True}
+
+
 # ---------------------------------------------------------------- serve
 
 
@@ -838,6 +902,7 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
             lanes["H4"] = lambda: lane_h4(client, loaded, directories)
             lanes["H5"] = lambda: lane_h5(client, loaded, directories)
             lanes["H6"] = lambda: lane_h6(client, loaded, directories)
+            lanes["H7"] = lambda: lane_h7(client, loaded, directories)
     for name, lane in lanes.items():
         begin = time.monotonic()
         detail = lane()
@@ -872,6 +937,9 @@ def run(options, environ: dict, evidence: Path, report: dict) -> None:
                 raise EnvironmentFailure(f"the package differs from {options.expect_commit}: {differing}")
         (Path(tmp) / "reference").mkdir()
         loaded = load_package(Path(tmp) / "reference")
+        if not (options.serve or options.gpu_lane or options.negative_control):
+            plant_legacy_preset(directories["package"])
+            plant_legacy_preset(loaded.root)  # so that H0 expects its name in the preset list
         log_path = evidence / "host.log"
         if options.vhs_dir:
             report["video_nodes"] = copy_video_nodes(options.vhs_dir, options.vhs_revision, base / "custom_nodes")

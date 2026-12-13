@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "files": {
+    "Sharpness_SharpnessMax": {
+      "Clean Upscale": "sha256:2765b6bfa84e06b8343e75dc26f8f1c9c5904b40e76494b8dd8c75d4f288737a",
+      "Landscape Max": "sha256:70088b2c55cb2234d2dca9c3df1b3308159049227cb3f8e646fa56c25ef6342a",
+      "Micro Texture": "sha256:7ba0ca6ba278abac24d609149a37b541993193e7b57814e4bb31de18fcd059a0",
+      "Product Crisp": "sha256:6beed3e3af000800d6cd3125a8c6932b521874e523a827a3fe8cc7664529355d",
+      "Soft Portrait": "sha256:982328c6f243ee6eb3d22ccbe1f19bf8b93ad5f4a90003cb1652f71a31307299"
+    },
+    "Sharpness_Clarity": {
+      "Natural Clarity": "sha256:3efec8df05e3195fe557b4a86253920e5cb2b01dad3dbecc0e757cdc3aa97e03",
+      "Soft Portrait Clarity": "sha256:d27d713069b00b8c342b8367ef841cf0962b815745e67eb9c77454a2d82473f2",
+      "Strong Local Contrast": "sha256:bb23e5b4aedea3025aa139a23bc55fa34ac14a71dcb334f054dcebc0ea2376fc"
+    },
+    "Sharpness_Texture": {
+      "Fine Texture": "sha256:d1b2192dd9421c59cd87d8619a3e154f90f4aaf494b44f9a46fd7e54f55419a7",
+      "Natural Texture": "sha256:c0fdf58216fad18e149ee87abb4a9aef7fd5a9059623710a807f747d14f529b8",
+      "Strong Texture": "sha256:44d890bc09b9097e4af611d275fdb31bf23ffac7ae5d204c02c16b44302bfa60"
+    },
+    "Sharpness_SmartSharpen": {
+      "Clean Upscale Smart": "sha256:e182ecc3ad9282e866e93a5fa3808018b9ef266c2e482d9ea423c54d4a1505f9",
+      "Crisp Smart Sharpen": "sha256:f4502d314fe2861146be93deb3d67fbf7dbd372b99aa2695c1b9fcc07345f808",
+      "Natural Smart Sharpen": "sha256:fc16b230f44c4b43907b5479ce414aacd6a9faf69396c42805c13a0cb9016adf"
+    },
+    "Sharpness_UnsharpMask": {
+      "Fine USM": "sha256:0fc74bb8342ad656751cfc8c2491ca36385f8911bacffcc599b159a2cba51885",
+      "Natural Unsharp Mask": "sha256:eccdac10c7b43acbf574cceca6abd233b38153de96a68bec9619d08cc17b3b03",
+      "Strong USM": "sha256:debc47688a141f9b22e6e41f8f89dbeda053b63e2329a914bb0a234157e83e3d"
+    },
+    "Sharpness_HighPass": {
+      "Crisp High Pass": "sha256:ac70853e6cf88156f4dcc7e489e51f58db0499b9f4ce98d726df9c2164890a6b",
+      "Natural High Pass": "sha256:3f565a0e45cb5ca87c2c786e39ebc70e00083a4b0f1ad442ba178db6f3f81b61",
+      "Soft Light High Pass": "sha256:4a54d3fa0abbd24d67b0593f4ff420badc3339cb2a63484393024986f19308ad"
+    },
+    "color_fx_channel_mixer": {
+      "Mono Red Luma": "sha256:4b0c8b571a558a0f38d19e5eb951b8c853d85d4afaacd6c4d3562b195f6e397a",
+      "Neutral": "sha256:fb8ce3bb68ad07a1b6962c983626f0a96a0be53b4546aff2c47144e8e5aab1e1"
+    },
+    "color_fx_color_balance": {
+      "Cool Shadows": "sha256:9f0a54648ac58b7656f619edb2a2972a6d10d93d8488835aa2b2164efd53f2d7",
+      "Neutral": "sha256:6a590f4204d1abebe50f913649dadf2eadafada2768ce2faf62b15d779fbbd10",
+      "Warm Midtones": "sha256:64bab27398d2d068c046e798ded55f4e027dbc8d145489f8f1885df4138c15b1"
+    },
+    "color_fx_css_filters": {
+      "Neutral": "sha256:a1bdb6300c09157bf626c0caa9b43cf8d4d2aedb7cb75c72c395c6f1c1de66ff",
+      "Punchy": "sha256:65ff688bb318d1cbcc373c6aa3a7091cf108ad34b8f31bd7500239761e90753f",
+      "Soft Sepia": "sha256:9fea76dafe64256e9f59a0359cb4e0b45082bd5536809ca4bf42f7362cc00a62"
+    },
+    "color_fx_dctl_tone_mapper": {
+      "Filmic Strong Contrast": "sha256:ad06a2ff0864b5eda9b570d4131e58d5361e1053574605fbf5711e93489564ef",
+      "Neutral Filmic": "sha256:ec9364e681b874b24432f5522c09d2fb16ebb10ab3a6286149e8c565a230a211"
+    },
+    "color_fx_hsl": {
+      "Cyan Blues": "sha256:16df82c724eb2d863ec4929152aaad7452ba5c8aea31f7bf778580024bd0def4",
+      "Muted Colors": "sha256:c8b110c2709e7e62183da693343e406c5cc7b7b1969030948625bf6c249820c2",
+      "Neutral": "sha256:a49e5ce8d943e90c2f9fafe9cfdf476f5b984135323195fa994dfe34dd32b77e"
+    },
+    "color_fx_matrix_3x3": {
+      "Identity": "sha256:ed78cbf1bd1868ff355af4c43292abc7946fc7982b8d60174d7d9b583f05e28a",
+      "Warm Matrix": "sha256:03ea51bb32e784ec769666a13c1625fe013834bec9af9c9e6626f327d66cb86f"
+    },
+    "color_fx_photo_filter": {
+      "Cooling Blue": "sha256:24db1d27dd141aab11c361fa7b66807b61a9c587b39a480164cb7c717c52627b",
+      "Warming 85": "sha256:b1a8215351324d38d6cb609459881fb403e6701cce68cf60785816373a93210e"
+    },
+    "color_fx_vibrance": {
+      "Desaturated Film": "sha256:e4b0fd2f5dae1091051373d770f3deb8f59140ceabaaa0aa10aaa39bc17117b0",
+      "Natural Vibrance": "sha256:ca935b85e2d46bece1061f9b46757796e10113194dc68ea998b0b24105226231",
+      "Neutral": "sha256:9b4a0ce8abfea45ea6e241a54a93002a4995ebfdfbfc5f9257dc446fdd46cacd"
+    },
+    "color_fx_curves": {
+      "Linear": "sha256:db3c8dd38d545ef87c8c19590b55b7351aacdfc0174e63eabb04b5cb4ccd15c3",
+      "Matte Lift": "sha256:41aec70d9c251c26052a58b10b871e073e33955e32e93adcd6497428d182aaa4",
+      "Negative": "sha256:6492292c11a76983e8429b704c64b304771d5a150b71707b6f632b31596decaf",
+      "Soft Contrast": "sha256:09fc45ea92be0e9323e4812ac654f093c6ac4c989e949c6689bc57c3eebe52fc"
+    },
+    "filters_film_grain": {
+      "Classic 400 ISO": "sha256:45af4ad8135879318768660de39968f621d2a8efe5d257a6730b2ce6bbeb3901",
+      "Fine Film Grain": "sha256:b8fba5633c7d1ea33b9ba7023a90453d7738f9620dc19db3fb5116962c670b83",
+      "Push Process Coarse": "sha256:9327a516a764c293cb5ca3e66440408fd55eaf183a54a75820457e6c2c55189a",
+      "Vintage Lens": "sha256:b9a9f703b3dc6e9a5d5244d158220bbb4074b3f1db932c53f4215701c83de621"
+    }
+  }
+}

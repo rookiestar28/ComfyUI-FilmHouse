@@ -4,7 +4,8 @@ It implements only what the harness uses: startup arguments, loading the node pa
 --base-directory, /system_stats, /object_info, /prompt (with the refusals the lanes look for),
 /history, LoadImage, EmptyLatentImage, SaveImage, a node's `ui` output, its replay when the same
 node runs again on the same inputs, the package's own routes, their /api copies, /view for an input
-file, and the package's web directory. Passing against it says nothing about a real host.
+file, the package's web directory, a `folder_paths` with the user directory, and IS_CHANGED in the
+cache key. Passing against it says nothing about a real host.
 """
 
 from __future__ import annotations
@@ -40,13 +41,17 @@ def load_nodes(package_dir: Path, routes):
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    for name in ("--base-directory", "--input-directory", "--output-directory", "--listen", "--database-url"):
+    names = ("--base-directory", "--user-directory", "--input-directory", "--output-directory", "--listen")
+    for name in (*names, "--database-url"):
         parser.add_argument(name, required=True)
     parser.add_argument("--port", type=int, required=True)
     options, _ = parser.parse_known_args()
     base, inputs, outputs = map(Path, (options.base_directory, options.input_directory, options.output_directory))
 
     package_dir = base / "custom_nodes" / "Orion4D_FXMax"
+    folder_paths = types.ModuleType("folder_paths")
+    folder_paths.get_user_directory = lambda: options.user_directory
+    sys.modules["folder_paths"] = folder_paths
     routes = web.RouteTableDef()
     classes = load_nodes(package_dir, routes)
     print(f"Import times for custom nodes:\n   0.0 seconds: {package_dir}", flush=True)
@@ -87,6 +92,9 @@ def main() -> None:
         }
         if node["class_type"] == "LoadImage":
             values["bytes"] = hashlib.sha256((inputs / values["image"]).read_bytes()).hexdigest()
+        cls = classes.get(node["class_type"])
+        if cls is not None:
+            values["is_changed"] = cls.IS_CHANGED(None, node["inputs"]["preset"], node["inputs"]["raw_settings"])
         return json.dumps([node_id, node["class_type"], values], sort_keys=True)
 
     def execute(prompt: dict) -> dict:

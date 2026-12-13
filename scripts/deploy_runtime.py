@@ -37,6 +37,7 @@ RUNTIME_PATHS = (
     "_host.py",
     "color_fx_common.py",
     "color_fx_torch.py",
+    "preset_store.py",
     "utils.py",
     "web",
     "presets",
@@ -46,7 +47,7 @@ RUNTIME_PATHS = (
     "requirements.txt",
 )
 MANIFEST = ".filmhouse_deploy.json"
-# The package rewrites this preset at import, so migrating it would only mark it as user data.
+# Older code wrote this preset at import, so migrating it would only mark it as user data.
 REWRITTEN_AT_IMPORT = ("presets/filters_film_grain/Vintage Lens.json",)
 FORBIDDEN_TARGET = "orion4d_fxmax"
 STAGING_SUFFIX = ".staging.disabled"  # ComfyUI does not load a custom node folder ending ".disabled"
@@ -184,7 +185,8 @@ def presets_to_migrate(repo: Path, source: Path, upstream: str) -> dict[str, byt
         raise Refused(f"no presets folder in {source}")
     check_no_link(Path(os.path.abspath(presets)))
     bundled = archive_files(repo, resolve_commit(repo, upstream), ("presets",))
-    skipped = {name.casefold() for name in REWRITTEN_AT_IMPORT}
+    # A source's own manifest describes its files, not those of the revision being deployed.
+    skipped = {name.casefold() for name in (*REWRITTEN_AT_IMPORT, "presets/bundled_manifest.json")}
     selected = {}
     for path in sorted(presets.rglob("*.json")):
         relative = path.relative_to(source).as_posix()

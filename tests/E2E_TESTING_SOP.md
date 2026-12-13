@@ -31,7 +31,7 @@ Run the harness itself with the repository `.venv` (see `tests/TEST_SOP.md`).
 
 | Purpose | Command |
 | --- | --- |
-| Host lanes H0 to H6 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
+| Host lanes H0 to H7 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
 | Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
 | GPU lane (H0, H1 and H3) | the same with `--gpu-lane` |
 | Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
@@ -83,12 +83,13 @@ it only when the owner has allowed it for the run.
 | --- | --- |
 | H0 | no import error; the log does not name the checkout's `custom_nodes`; `/object_info` lists all 16 nodes with the input names, order, types, combo choices and outputs of this source tree |
 | H1 | per node type, `LoadImage -> node -> SaveImage` with `neutral` and one bundled preset; the saved PNG is within 1/255 of `floor(255 * golden)` (`SaveImage` truncates). `neutral` has no settings, so it renders the type's first default preset |
-| H2 | preset list, save, get and delete for every node type; preview status and images, by node id, of the last 8 nodes H1 ran |
+| H2 | preset list, save, get and delete for every node type, in the isolated user directory; preview status and images, by node id, of the last 8 nodes H1 ran |
 | H2b | not part of the harness: `deploy_runtime.py --verify` on a deployed folder (below) |
 | H3 | a node whose `mask` input is the MASK output of an unmasked node still shows its full effect (one chain per engine) |
 | H4 | `/prompt` refuses a LATENT linked into `image` with `return_type_mismatch`, and a missing preset without embedded settings with the message that names it; the same preset with embedded settings renders its golden. Not part of the GPU lane |
 | H5 | two prompts with node id 5 and different inputs: each run's token reads its own preview, a cached run reports the same token, the deprecated node-id route shows the latest run, an unknown token is 404. Not part of the GPU lane |
 | H6 | behind a reverse proxy that serves the host only under `/comfy/`: the APP of the package, run by `tests/js/app_prefix.mjs` with Node, shows a run's preview and a connected input image and does New, Save and Delete, with every URL under the prefix and answered; `/comfy/scripts/api.js` and the extension's script are served. The APP runs against a stand-in DOM, and the prefix is given to its API client, not derived by the frontend. Not part of the GPU lane |
+| H7 | a preset planted in the package before the host starts is copied to the isolated user directory, byte for byte, and stays where it was; a user override of a built-in preset changes the render of an unchanged prompt and deleting it restores it; a built-in preset cannot be deleted (409), and a bad body (400), a large one (413) and a save to an unknown node type (404) are refused. Not part of the GPU lane |
 
 The GPU lane starts the host without `--cpu` and runs H0, H1 and H3. Without CUDA in the host
 environment it is reported as unavailable, not failed. It records the GPU model and driver.
@@ -139,6 +140,10 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
     stored preview; after queueing once, the node's own run preview loads
     (for example with the image input removed from `LoadImage` and fed by `RepeatImageBatch`). Known
     limit: a source outside the subgraph is not followed, so before a run the APP shows no input.
+11. Presets: a saved preset is listed as "(user)", one saved under a built-in name as "(user
+    override)"; **Delete** is off for a built-in preset; deleting an override shows the built-in preset
+    of that name again. The files appear under `<user directory>/default/filmhouse/presets`, and none
+    in the package folder.
 
 The frontend these rules were read from and the checklist is run with: `comfyui-frontend-package`
 1.60.3, which the approved host pins in `requirements.txt`. Record the version the browser reports.
