@@ -8,6 +8,7 @@
 #
 # `img` is float32 HxWx3 in [0, 1] and the result has the same shape; the caller clips it to [0, 1].
 # The node layer (Orion4D_FXMax.py) looks an effect up by name and calls it once per batch item.
+# An effect named in FRAME_AWARE_FX also takes `frame_index`, the item's index in the batch.
 
 import numpy as np
 
@@ -16,6 +17,7 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # The effect contract is described at the top of this file.
 FX_REGISTRY: dict = {}
+FRAME_AWARE_FX = frozenset({"film_grain"})
 
 
 def register_fx(type_name: str):
@@ -1109,7 +1111,7 @@ def _apply_lens_distortion_np(img: np.ndarray, strength: float) -> np.ndarray:
 
 
 @register_fx("film_grain")
-def _apply_film_grain(img: np.ndarray, params: dict) -> np.ndarray:
+def _apply_film_grain(img: np.ndarray, params: dict, frame_index: int = 0) -> np.ndarray:
     """Simulation de pellicule photo : grain, halation, vignette, aberration RGB et distorsion.
 
     Paramètres hérités/conservés :
@@ -1144,7 +1146,13 @@ def _apply_film_grain(img: np.ndarray, params: dict) -> np.ndarray:
     highlight_protect = _clamp_float(params.get("grain_highlight_protect", 0.45), 0.45, 0.0, 1.0)
     adaptive_grain = _clamp_float(params.get("adaptive_grain", 0.30), 0.30, 0.0, 2.0)
 
-    rng = np.random.default_rng(seed)
+    # Frame 0, and every frame when Static, must stay on default_rng(seed): single images and first
+    # frames reproduce saved workflows. A later frame's stream must depend on its index, or video
+    # grain freezes; seed + index would repeat another seed's grain, SeedSequence does not.
+    if frame_index == 0 or params.get("grain_motion") == "Static":
+        rng = np.random.default_rng(seed)
+    else:
+        rng = np.random.default_rng(np.random.SeedSequence([seed, frame_index]))
     height, width = original.shape[:2]
 
     if amount > 1e-8:

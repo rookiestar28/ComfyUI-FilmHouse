@@ -101,6 +101,19 @@ def test_every_number_python_normalizes_is_equal_in_js(loaded):
                 assert result[key] == value, (node_type, key)
 
 
+def test_grain_motion_is_normalized_alike(loaded):
+    raws = [
+        {},
+        {"grain_motion": "Static"},
+        {"grain_motion": "Per frame"},
+        {"grain_motion": "static"},
+        {"grain_motion": 1},
+    ]
+    results = js([["color_fx_film_grain", raw] for raw in raws])["results"]
+    for raw, result in zip(raws, results):
+        assert result["grain_motion"] == loaded.core.normalize_settings(raw, "color_fx_film_grain")["grain_motion"], raw
+
+
 def test_integer_fields_are_the_keys_the_render_truncates(loaded):
     specs = js([])["specs"]
     integer = {key for node_type, key in pairs(specs) if specs[node_type][key]["integer"]}

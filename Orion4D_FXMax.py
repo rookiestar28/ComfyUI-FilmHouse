@@ -46,7 +46,7 @@ from .utils import (
     merge_channels,
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
-from .color_fx_common import FX_REGISTRY
+from .color_fx_common import FRAME_AWARE_FX, FX_REGISTRY
 
 ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
@@ -150,6 +150,7 @@ TYPE_DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "color_fx_curves": {"all_curves_json": CURVES_DEFAULT_JSON, "curve_mode": "Smooth"},
     "color_fx_film_grain": {
         "grain_type": "poisson",
+        "grain_motion": "Per frame",
         "grain_amount": 0.18,
         "grain_size": 1.5,
         "grain_softness": 0.20,
@@ -515,6 +516,7 @@ def normalize_settings(raw: Optional[Dict[str, Any]] = None, node_type: str = "s
             saturation_mix = _float(merged.get("saturation_mix", merged.get("grain_chroma")), 0.22, 0.0, 1.0)
             return {
                 "grain_type": _choice(merged.get("grain_type"), ["gaussian", "poisson", "perlin"], "poisson"),
+                "grain_motion": _choice(merged.get("grain_motion"), ["Per frame", "Static"], "Per frame"),
                 "grain_amount": _float(merged.get("grain_amount"), 0.18, 0.0, 1.0),
                 "grain_size": _float(merged.get("grain_size"), 1.5, 0.5, 16.0),
                 "grain_softness": _float(merged.get("grain_softness"), 0.20, 0.0, 3.0),
@@ -1044,7 +1046,9 @@ def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node
     outs = []
     for b in range(src_bhwc.shape[0]):
         img_np = src_bhwc[b].numpy().astype(np.float32)
-        out_np = fn(img_np, params)
+        # b is the frame's index in the whole batch. Code that splits the batch before this loop must
+        # pass the global index, or every part restarts the grain at frame 0.
+        out_np = fn(img_np, params, frame_index=b) if fx_type in FRAME_AWARE_FX else fn(img_np, params)
         out_np = np.clip(out_np, 0.0, 1.0).astype(np.float32)
         outs.append(torch.from_numpy(out_np))
     out_bhwc = torch.stack(outs, dim=0)

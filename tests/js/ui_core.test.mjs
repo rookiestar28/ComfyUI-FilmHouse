@@ -97,3 +97,10 @@ test("keys shared between node types keep their own range", () => {
   assert.equal(core.normalizeSettings({}, "color_fx_css_filters").contrast, 100);
   assert.throws(() => core.numericSpec("color_fx_curves", "contrast"), /No numeric spec/);
 });
+
+test("grain motion defaults to Per frame and keeps only the known choices", () => {
+  const motion = (raw) => core.normalizeSettings(raw, "color_fx_film_grain").grain_motion;
+  assert.equal(motion({}), "Per frame");
+  assert.equal(motion({ grain_motion: "Static" }), "Static");
+  assert.equal(motion({ grain_motion: "sometimes" }), "Per frame");
+});

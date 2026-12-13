@@ -24,8 +24,7 @@ def pin(reason: str, raises=AssertionError):
 
 
 # batch2_same, not batch2: with shifted frames the residual already differs through the
-# luma-dependent response, and the pin would pass while the defect is still there.
-@pin("D2 (M1-02): film grain repeats on every frame of a batch")
+# luma-dependent response, and the test would pass with the grain repeating.
 @pytest.mark.parametrize("grain_type", ["gaussian", "poisson", "perlin"])
 def test_grain_changes_per_frame(loaded, grain_type):
     image = run(loaded, "color_fx_film_grain", {"grain_type": grain_type}, fixture="batch2_same")[0]

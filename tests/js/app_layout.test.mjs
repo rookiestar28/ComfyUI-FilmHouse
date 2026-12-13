@@ -190,6 +190,7 @@ const BASE_CONTROLS = {
   ],
   color_fx_film_grain: [
     "select grain_type|Grain type",
+    "select grain_motion|Motion",
     "number grain_amount|Grain amount",
     "number grain_size|Grain size",
     "number grain_softness|Grain softness",
@@ -228,6 +229,7 @@ test("select options are the base's", () => {
     target: pairs(["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]),
     curve_mode: pairs(["Linear", "Smooth"]),
     grain_type: pairs(core.GRAIN_TYPES),
+    grain_motion: pairs(["Per frame", "Static"]),
     invert_mask: [["No", "Normal"], ["Yes", "Inverted"]],
   };
   for (const [type, layout] of layouts) {

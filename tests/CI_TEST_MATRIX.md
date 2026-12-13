@@ -30,6 +30,7 @@
 | Sharpness goldens on a GPU, within 1e-4 | `scripts/check_gpu_goldens.py` in a booked window | manual; its CPU self-check is in `test_node_device.py` |
 | Performance baseline figures | `scripts/benchmark.py` in a booked Strict window | manual; not part of any gate |
 | Alpha and channel counts: 1, 2, 3 and 4 channels through every node type, preview cache | `test_node_channels.py` | covered |
+| Per-frame film grain: repeatable, frame 0 and `Static` as before, same distribution | `test_node_grain.py` | covered |
 | APP behavior in a browser | `tests/E2E_TESTING_SOP.md` section 8, on a `--serve` host | manual |
 | Browser preview against the Python render | none | not covered |
 | Real ComfyUI host: registration, one workflow per node type, preset and preview routes | `scripts/run_comfyui_e2e.py`, gate option `--with-host` | covered on CPU, one approved host revision; not part of the default gate |
