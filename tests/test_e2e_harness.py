@@ -38,7 +38,8 @@ def run(tmp_path, root, *args):
 def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout)
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert list(report["lanes"]) == ["H0", "H1", "H2"]
+    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3"]
+    assert len(report["lanes"]["H3"]["chains"]) == 2
     assert len(report["lanes"]["H1"]["cases"]) == 32
     assert max(case["max"] for case in report["lanes"]["H1"]["cases"]) <= 1
     assert report["leftover_processes"] == []
@@ -185,3 +186,17 @@ def test_package_is_compared_with_a_commit_as_git_compares(tmp_path, loaded):
     assert e2e.differs_from_commit(sample, ["utils.py"], head) == []
     (sample / "utils.py").write_bytes(committed + b"# changed\n")
     assert e2e.differs_from_commit(sample, ["utils.py"], head) == ["utils.py"]
+
+
+def test_h3_fails_when_the_mask_switches_the_effect_off(tmp_path, loaded, monkeypatch):
+    directories = {name: tmp_path / name for name in ("input", "output")}
+    for path in directories.values():
+        path.mkdir()
+
+    def untouched(client, prompt):  # what an all-black MASK output gave: the second node changes nothing
+        e2e.Image.fromarray(e2e.input_pixels(), "RGB").save(directories["output"] / "saved.png")
+        return {"2": {"images": [{"filename": "saved.png", "subfolder": ""}]}}
+
+    monkeypatch.setattr(e2e, "queue_and_wait", untouched)
+    with pytest.raises(e2e.LaneFailure, match="H3: clarity masked by color_fx_vibrance's MASK output"):
+        e2e.lane_h3(None, loaded, directories)

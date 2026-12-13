@@ -511,6 +511,44 @@ def lane_h2(client: Client, loaded, directories: dict, h1: dict) -> dict:
     return {"preset_types": len(golden_cases.NODE_TYPES), "preview_nodes": len(recent)}
 
 
+# One chain per engine: the node whose effect the second node must show, and the node that feeds it a MASK.
+CHAINS = (("clarity", "color_fx_vibrance"), ("color_fx_channel_mixer", "texture"))
+
+
+def lane_h3(client: Client, loaded, directories: dict) -> dict:
+    """A node takes its mask from an unmasked node: its own effect must still be applied everywhere."""
+    Image.fromarray(input_pixels(), "RGB").save(directories["input"] / INPUT_NAME)
+    class_types = {cls.NODE_TYPE: name for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items()}
+    results = []
+    for index, (node_type, source_type) in enumerate(CHAINS):
+        case = next(c for c in golden_cases.cases_for(loaded, node_type) if c.name.startswith("preset "))
+        golden = golden_cases.read_golden(golden_cases.golden_path(node_type))[1][f"{case.name}|nomask|image"][0]
+        if image_difference(input_pixels(), golden)[0] <= 1:
+            raise LaneFailure(f"H3: {node_type} / {case.name} leaves the image as it is, so it proves nothing")
+        source_id, node_id = str(200 + 2 * index), str(201 + 2 * index)
+        neutral = golden_cases.raw_settings(source_type, "golden", {})
+        raw = golden_cases.raw_settings(node_type, case.preset, case.settings)
+        prompt = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": INPUT_NAME}},
+            source_id: {
+                "class_type": class_types[source_type],
+                "inputs": {"image": ["1", 0], "preset": "golden", "raw_settings": neutral},
+            },
+            node_id: {
+                "class_type": class_types[node_type],
+                "inputs": {"image": ["1", 0], "preset": case.preset, "raw_settings": raw, "mask": [source_id, 1]},
+            },
+            "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": f"e2e_{node_id}"}},
+        }
+        saved_entry = queue_and_wait(client, prompt)["2"]["images"][0]
+        path = directories["output"] / saved_entry["subfolder"] / saved_entry["filename"]
+        worst, _ = image_difference(np.asarray(Image.open(path).convert("RGB")), golden)
+        if worst > 1:
+            raise LaneFailure(f"H3: {node_type} masked by {source_type}'s MASK output differs by {worst}/255")
+        results.append({"node_type": node_type, "mask_from": source_type, "case": case.name, "max": worst})
+    return {"chains": results}
+
+
 # ---------------------------------------------------------------- serve
 
 
@@ -546,6 +584,7 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
         lanes["H1"] = lambda: lane_h1(client, loaded, directories)
         if not options.gpu_lane:
             lanes["H2"] = lambda: lane_h2(client, loaded, directories, report["lanes"]["H1"])
+        lanes["H3"] = lambda: lane_h3(client, loaded, directories)
     for name, lane in lanes.items():
         begin = time.monotonic()
         detail = lane()
@@ -618,7 +657,7 @@ def run(options, environ: dict, evidence: Path, report: dict) -> None:
 
 def main(argv: list[str] | None = None, environ: dict | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--gpu-lane", action="store_true", help="start the host without --cpu and run H0 and H1")
+    parser.add_argument("--gpu-lane", action="store_true", help="start the host without --cpu and run H0, H1 and H3")
     parser.add_argument("--negative-control", action="store_true", help="expect a missing node; H0 must fail")
     parser.add_argument(
         "--serve",

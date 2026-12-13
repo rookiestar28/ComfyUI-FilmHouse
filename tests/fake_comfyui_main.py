@@ -54,16 +54,19 @@ def main() -> None:
             values = node["inputs"]
             if node["class_type"] == "LoadImage":
                 pixels = np.asarray(Image.open(inputs / values["image"]).convert("RGB"), dtype=np.float32) / 255.0
-                results[node_id] = torch.from_numpy(pixels.copy())[None]
+                results[node_id] = (torch.from_numpy(pixels.copy())[None],)
             elif node["class_type"] == "SaveImage":
-                image = results[values["images"][0]][0].numpy()
+                source, slot = values["images"]
+                image = results[source][slot][0].numpy()
                 name = f"{values['filename_prefix']}_00001_.png"
                 Image.fromarray(np.clip(255.0 * image, 0, 255).astype(np.uint8)).save(outputs / name)
                 saved[node_id] = {"images": [{"filename": name, "subfolder": "", "type": "output"}]}
             else:
                 instance = classes[node["class_type"]]()
-                image = results[values["image"][0]]
-                results[node_id] = instance.apply(image, values["preset"], values["raw_settings"], unique_id=node_id)[0]
+                links = {name: results[link[0]][link[1]] for name, link in values.items() if isinstance(link, list)}
+                results[node_id] = instance.apply(
+                    preset=values["preset"], raw_settings=values["raw_settings"], unique_id=node_id, **links
+                )
         return saved
 
     @routes.get("/system_stats")

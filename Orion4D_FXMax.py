@@ -1142,7 +1142,9 @@ class _PresetAppNodeBase:
 
         out_bhwc = map_frames(render, b, chunk_for(b), device, out_device)
         if mask_b1hw is None:
-            out_mask = torch.zeros((b, h, w), dtype=torch.float32, device=out_device)
+            # The MASK output says where the effect was applied: everywhere. Zeros would switch off the
+            # effect of a chained node that takes this output as its mask.
+            out_mask = torch.ones((b, h, w), dtype=out_bhwc.dtype, device=out_bhwc.device)
         else:
             out_mask = mask_b1hw[:, 0, :, :]
 

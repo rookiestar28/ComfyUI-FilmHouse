@@ -51,7 +51,6 @@ def test_linear_curve_uses_every_point(loaded):
     np.testing.assert_allclose(image, expected, atol=2 / 255)
 
 
-@pin("M1-09 (OD-10): the MASK output is black when no mask is connected")
 @pytest.mark.parametrize("node_type", golden_cases.NODE_TYPES)
 def test_unconnected_mask_output_is_white(loaded, node_type):
     mask = run(loaded, node_type)[1]

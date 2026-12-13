@@ -31,9 +31,9 @@ Run the harness itself with the repository `.venv` (see `tests/TEST_SOP.md`).
 
 | Purpose | Command |
 | --- | --- |
-| Host lanes H0 to H2 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
+| Host lanes H0 to H3 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
 | Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
-| GPU lane (H0 and H1) | the same with `--gpu-lane` |
+| GPU lane (H0, H1 and H3) | the same with `--gpu-lane` |
 | Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
 | Host kept up for the browser checklist | `... scripts/run_comfyui_e2e.py --serve --evidence-dir <dir>` (below) |
 
@@ -85,8 +85,9 @@ it only when the owner has allowed it for the run.
 | H1 | per node type, `LoadImage -> node -> SaveImage` with `neutral` and one bundled preset; the saved PNG is within 1/255 of `floor(255 * golden)` (`SaveImage` truncates) |
 | H2 | preset list, save, get and delete for every node type; preview status and images of the last 8 nodes H1 ran (the cache size) |
 | H2b | not part of the harness: `deploy_runtime.py --verify` on a deployed folder (below) |
+| H3 | a node whose `mask` input is the MASK output of an unmasked node still shows its full effect (one chain per engine) |
 
-The GPU lane starts the host without `--cpu` and runs H0 and H1. Without CUDA in the host
+The GPU lane starts the host without `--cpu` and runs H0, H1 and H3. Without CUDA in the host
 environment it is reported as unavailable, not failed. It records the GPU model and driver.
 
 ## 6. Evidence
