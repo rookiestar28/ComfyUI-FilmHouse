@@ -43,7 +43,7 @@ from .utils import (
     blur_mask,
     apply_mask_to_effect,
 )
-from .color_fx_common import apply_fx_chain, build_fx_output, FX_REGISTRY
+from .color_fx_common import FX_REGISTRY
 
 ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
@@ -1023,9 +1023,8 @@ def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node
     params.pop("invert_mask", None)
     fx_type = _color_fx_type_from_node_type(key)
 
-    # Apply the registered FX directly per batch item.
-    # This avoids silent no-op fallbacks when apply_fx_chain swallows an
-    # exception, which made some Color FX appear unchanged in output.
+    # Call the registered effect directly per batch item and let its exceptions propagate.
+    # Swallowing them made some Color FX look unchanged in the output.
     fn = FX_REGISTRY.get(fx_type)
     if fn is None:
         raise ValueError(f"Unknown Color FX type: {fx_type}")

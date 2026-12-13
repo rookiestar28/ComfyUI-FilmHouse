@@ -1,4 +1,4 @@
 # tests/ and scripts/ use the default rule set and are format-checked. scripts/full_gate.py checks the
-# production modules in the repository root with `--select E9,F63,F7,F82` (errors only) and does not
-# format them, so that pre-existing upstream style causes no churn.
+# production modules in the repository root with `--select E9,F63,F7,F82,F401` (errors and unused
+# imports) and does not format them, so that pre-existing upstream style causes no churn.
 line-length = 120

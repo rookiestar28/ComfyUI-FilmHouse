@@ -19,7 +19,7 @@ from importlib import metadata
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PRODUCTION_RULES = "E9,F63,F7,F82"
+PRODUCTION_RULES = "E9,F63,F7,F82,F401"
 # Top-level directories that may change while the gate runs (other tools and sessions write there).
 UNWATCHED = {".git", ".venv", ".venv-wsl", ".tmp", ".planning", "reference"}
 PACKAGES = ("torch", "numpy", "Pillow", "aiohttp", "pytest", "pytest-cov", "ruff", "detect-secrets")
@@ -69,7 +69,7 @@ def stage_lint(work: Path, env: dict) -> str:
     run([*ruff, "check", "--no-cache", "--select", PRODUCTION_RULES, *production], env)
     run([*ruff, "check", "--no-cache", "tests", "scripts"], env)
     run([*ruff, "format", "--no-cache", "--check", "tests", "scripts"], env)
-    return f"errors-only on {len(production)} production files"
+    return f"errors and unused imports on {len(production)} production files"
 
 
 def stage_web(work: Path, env: dict) -> str:

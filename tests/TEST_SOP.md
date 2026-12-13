@@ -35,7 +35,7 @@ The gate stops at the first failing stage, and fails if a file in the tree chang
 | Stage | Checks |
 | --- | --- |
 | `hygiene` | `git diff --check`; no tracked file matches `.gitignore`; secret scan of tracked and new files |
-| `lint` | `ruff check`: errors only on production modules, default rules on `tests/` and `scripts/`; `ruff format --check` on `tests/` and `scripts/` |
+| `lint` | `ruff check`: errors and unused imports on production modules, default rules on `tests/` and `scripts/`; `ruff format --check` on `tests/` and `scripts/` |
 | `web` | `node --check` on an `.mjs` copy of every `web/` script |
 | `tests` | pytest with a coverage report (no threshold) |
 | `goldens` | every node type against `tests/goldens/` |

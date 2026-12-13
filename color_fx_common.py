@@ -1,63 +1,20 @@
 # --- START OF FILE color_fx_common.py ---
 #
-# Color Pro — infrastructure commune des nodes FX de colorimétrie.
+# Color FX registry and effect functions (NumPy only).
 #
-# Architecture émetteur/récepteur :
-#   - Chaque FX (ChannelMixer, CSSFilters, etc.) est un node "émetteur" qui
-#     ne reçoit pas d'image mais produit un dict {"type", "enabled", "label",
-#     "params"} de type COLOR_FX.
-#   - Le récepteur (ColorProReceiver) prend une IMAGE + plusieurs slots
-#     dynamiques fx_1, fx_2, ... de type COLOR_FX, et applique la chaîne
-#     dans l'ordre numérique des slots.
+# Each effect is a pure function registered in FX_REGISTRY with @register_fx("name"):
 #
-# Ce fichier contient :
-#   - Le type custom COLOR_FX (juste une string, ComfyUI gère le reste)
-#   - Les helpers de conversion tensor ↔ numpy
-#   - Le REGISTRY central qui mappe "type" → fonction d'application
-#   - Les fonctions d'effet pures (channel_mixer pour le MVP)
+#     fn(img: np.ndarray, params: dict) -> np.ndarray
 #
-# Ajouter un nouveau FX = implémenter la fonction d'effet pure + l'enregistrer
-# dans FX_REGISTRY via @register_fx("nom"), puis créer le node émetteur.
+# `img` is float32 HxWx3 in [0, 1] and the result has the same shape; the caller clips it to [0, 1].
+# The node layer (Orion4D_FXMax.py) looks an effect up by name and calls it once per batch item.
 
 import numpy as np
-import torch
 
 # ---------------------------------------------------------------------------
-# Type custom pour les connexions entre FX et récepteur
+# Effect registry
 # ---------------------------------------------------------------------------
-# ComfyUI traite les types custom comme des chaînes opaques : il suffit que
-# les deux côtés d'une connexion utilisent la même chaîne pour que le lien
-# soit accepté. Le récepteur fera un `isinstance(value, dict)` au runtime.
-COLOR_FX_TYPE = "COLOR_FX"
-
-
-# ---------------------------------------------------------------------------
-# Helpers de conversion
-# ---------------------------------------------------------------------------
-def tensor_to_numpy(image: torch.Tensor) -> np.ndarray:
-    """(B,H,W,C) ou (H,W,C) torch → (H,W,C) numpy float32 [0..1].
-
-    Le récepteur boucle sur le batch dans sa propre fonction d'exécution,
-    donc on travaille image par image ici.
-    """
-    if image.ndim == 4:
-        image = image[0]
-    return image.cpu().numpy().astype(np.float32)
-
-
-def numpy_to_tensor(arr: np.ndarray) -> torch.Tensor:
-    """(H,W,C) numpy [0..1] → (1,H,W,C) torch float32."""
-    arr = np.clip(arr, 0.0, 1.0).astype(np.float32)
-    return torch.from_numpy(arr).unsqueeze(0)
-
-
-# ---------------------------------------------------------------------------
-# Registry des effets
-# ---------------------------------------------------------------------------
-# Chaque fonction d'effet a la signature :
-#   (img: np.ndarray, params: dict) -> np.ndarray
-# Elle reçoit une image (H, W, C) float32 [0..1] et renvoie une image de
-# même shape également [0..1] (le récotu recupère et passe au suivant).
+# The effect contract is described at the top of this file.
 FX_REGISTRY: dict = {}
 
 
@@ -67,97 +24,6 @@ def register_fx(type_name: str):
         FX_REGISTRY[type_name] = fn
         return fn
     return decorator
-
-
-def apply_fx_chain(image: torch.Tensor, fx_list: list) -> torch.Tensor:
-    """Applique une chaîne de FX sur une image (éventuellement en batch).
-
-    - fx_list est une liste de dicts {"type", "enabled", "label", "params"}
-    - Les FX non-dict ou sans "type" connu sont ignorés avec un warning
-    - Les FX avec enabled=False sont ignorés silencieusement
-    - Le batch est traité image par image
-    """
-    if image.ndim != 4:
-        # (H, W, C) → ajouter la dim batch
-        image = image.unsqueeze(0)
-
-    results = []
-    for b_idx in range(image.shape[0]):
-        img_np = image[b_idx].cpu().numpy().astype(np.float32)
-
-        for fx in fx_list:
-            if not isinstance(fx, dict):
-                continue
-            if not fx.get("enabled", True):
-                continue
-            fx_type = fx.get("type")
-            if fx_type not in FX_REGISTRY:
-                print(f"[ColorPro] FX inconnu ignoré : '{fx_type}'")
-                continue
-            try:
-                img_np = FX_REGISTRY[fx_type](img_np, fx.get("params", {}))
-            except Exception as e:
-                label = fx.get("label") or fx_type
-                print(f"[ColorPro] Erreur dans '{label}' ({fx_type}) : {e}")
-                # On continue avec l'image telle qu'elle était avant ce FX
-                continue
-            img_np = np.clip(img_np, 0.0, 1.0)
-
-        results.append(torch.from_numpy(img_np))
-
-    return torch.stack(results, dim=0).to(torch.float32)
-
-
-def collect_fx_from_kwargs(kwargs: dict) -> list:
-    """Récupère et ordonne tous les fx_N du kwargs par ordre numérique.
-
-    Tolère les trous (fx_1, fx_3, fx_5 → applique dans cet ordre) et ignore
-    les None (slot déclaré mais non branché).
-    """
-    fx_entries = []
-    for key, value in kwargs.items():
-        if not key.startswith("fx_"):
-            continue
-        if value is None:
-            continue
-        try:
-            idx = int(key.split("_", 1)[1])
-        except (ValueError, IndexError):
-            continue
-        fx_entries.append((idx, value))
-    fx_entries.sort(key=lambda e: e[0])
-    return [v for _, v in fx_entries]
-
-
-def build_fx_output(
-    fx_type: str,
-    enabled: bool,
-    label: str,
-    params: dict,
-) -> dict:
-    """Helper utilisé par tous les nodes émetteurs pour construire le dict
-    standard qu'ils émettent. Garantit une forme uniforme."""
-    return {
-        "type":    fx_type,
-        "enabled": bool(enabled),
-        "label":   str(label or ""),
-        "params":  dict(params),
-    }
-
-
-def apply_single_fx_inline(image, fx_dict):
-    """Mode hybride : applique un seul FX directement sur une image.
-
-    Utilisé par les nodes émetteurs qui exposent aussi un input/output
-    IMAGE pour permettre l'usage standalone (sans Color Pro Receiver).
-
-    - Si `image` est None, retourne None (la sortie image du node sera ignorée).
-    - Si le FX est désactivé, on retourne l'image telle quelle.
-    - Sinon, on applique le FX via la chaîne (qui gère 1 ou N effets).
-    """
-    if image is None:
-        return None
-    return apply_fx_chain(image, [fx_dict])
 
 
 # ---------------------------------------------------------------------------
@@ -519,8 +385,7 @@ def _apply_hsl(img: np.ndarray, params: dict) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # FX 4 : Color Balance (équivalent Photoshop "Balance des couleurs")
 # ---------------------------------------------------------------------------
-# Un seul mode actif par node (shadows / midtones / highlights). Pour
-# balancer les 3 zones, chaîner 3 nodes dans le Receiver.
+# One zone per node (shadows / midtones / highlights). To balance all three, chain three nodes.
 
 @register_fx("color_balance")
 def _apply_color_balance(img: np.ndarray, params: dict) -> np.ndarray:
@@ -725,11 +590,9 @@ def _apply_vibrance(img: np.ndarray, params: dict) -> np.ndarray:
 # Courbes Catmull-Rom par canal RGB + courbe globale RGB. Format des points :
 # liste de [x, y] avec x et y dans [0..1], triés par x croissant.
 #
-# Les helpers ci-dessous (LINEAR, DEFAULT_CURVES, apply_curve_pil,
-# process_image_pil, calc_histogram_pil) sont partagés entre ce FX et les
-# nodes Curves Pro (curves_pro.py importe depuis ici).
+# LINEAR, DEFAULT_CURVES, apply_curve_pil and process_image_pil below serve this effect.
 
-from PIL import Image as _PILImage, ImageOps as _PILImageOps
+from PIL import Image as _PILImage
 
 LINEAR = [[0.0, 0.0], [1.0, 1.0]]
 DEFAULT_CURVES = {"rgb": LINEAR, "r": LINEAR, "g": LINEAR, "b": LINEAR}
@@ -803,27 +666,12 @@ def process_image_pil(pil_rgb, curves: dict, smooth=True):
     return apply_curve_pil(merged, curves.get("rgb", LINEAR), smooth=smooth)
 
 
-def calc_histogram_pil(pil_img, channel: str) -> list:
-    """Histogramme d'un canal sous forme de liste 256 valeurs normalisées [0..1]."""
-    hist = []
-    if channel == "RGB":
-        hist = _PILImageOps.grayscale(pil_img).histogram()
-    elif channel in ("Red", "Green", "Blue"):
-        idx = {"Red": 0, "Green": 1, "Blue": 2}[channel]
-        hist = pil_img.split()[idx].histogram()
-    if hist:
-        m = max(hist)
-        if m:
-            hist = [h / m for h in hist]
-    return hist
-
-
 @register_fx("curves")
 def _apply_curves(img: np.ndarray, params: dict) -> np.ndarray:
     """Applique une chaîne de courbes R/G/B + RGB global.
 
     params attendus :
-      all_curves_json : str JSON du dict {rgb, r, g, b}   (format natif Curves Pro)
+      all_curves_json : JSON string of {rgb, r, g, b} (the APP's format)
       OU directement les clés rgb/r/g/b dans params       (fallback)
     """
     import json as _json
