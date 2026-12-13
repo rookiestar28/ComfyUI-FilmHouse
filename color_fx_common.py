@@ -29,6 +29,52 @@ def register_fx(type_name: str):
 
 
 # ---------------------------------------------------------------------------
+# Float helpers (CSS Filters, Curves, Film Grain noise maps and halation)
+# ---------------------------------------------------------------------------
+def _unit_f32(img: np.ndarray) -> np.ndarray:
+    """A float32 copy in [0, 1]. NaN becomes 0, so one bad pixel cannot spread through the blur."""
+    return np.nan_to_num(np.clip(img, 0.0, 1.0).astype(np.float32), copy=False)
+
+
+def _luma601(img: np.ndarray) -> np.ndarray:
+    return 0.299 * img[..., 0] + 0.587 * img[..., 1] + 0.114 * img[..., 2]
+
+
+def _fft_size(n: int) -> int:
+    """The next length whose only prime factors are 2, 3 and 5."""
+    while True:
+        rest = n
+        for factor in (2, 3, 5):
+            while rest % factor == 0:
+                rest //= factor
+        if rest == 1:
+            return n
+        n += 1
+
+
+def _gauss_blur_f32(img: np.ndarray, sigma: float) -> np.ndarray:
+    """A Gaussian of standard deviation `sigma` over the first two axes, cut at 4 sigma, edges replicated."""
+    out = img.astype(np.float32)
+    radius = int(4.0 * sigma + 0.5)
+    if radius < 1:
+        return out
+    x = np.arange(-radius, radius + 1, dtype=np.float64)
+    kernel = np.exp(-0.5 * (x / sigma) ** 2)
+    kernel = (kernel / kernel.sum()).astype(np.float32)
+    # By FFT, so that the time hardly grows with the radius; channel planes first, so that the
+    # transformed axis is contiguous in memory.
+    planes = out[np.newaxis] if out.ndim == 2 else np.moveaxis(out, -1, 0)
+    for _ in range(2):  # blur the last axis, then swap the two image axes
+        planes = np.ascontiguousarray(planes)
+        length = planes.shape[-1]
+        size = _fft_size(length + 2 * radius)
+        spectrum = np.fft.rfft(np.pad(planes, ((0, 0), (0, 0), (radius, radius)), mode="edge"), size)
+        spectrum *= np.fft.rfft(kernel, size)
+        planes = np.fft.irfft(spectrum, size)[..., 2 * radius : 2 * radius + length].swapaxes(1, 2)
+    return planes[0] if img.ndim == 2 else np.moveaxis(planes, 0, -1)
+
+
+# ---------------------------------------------------------------------------
 # FX 1 : Channel Mixer (fonction pure, adaptée du fichier d'origine)
 # ---------------------------------------------------------------------------
 @register_fx("channel_mixer")
@@ -100,8 +146,7 @@ def _apply_channel_mixer(img: np.ndarray, params: dict) -> np.ndarray:
 # Adapté de css_filters_node.py — 8 sous-effets dans un seul FX :
 #   blur, brightness, contrast, grayscale, sepia, hue_rotate, saturate, invert
 #
-# On utilise PIL pour brightness/contrast/saturate/blur (rapide et fiable)
-# et numpy pur pour les autres (pas de dépendance cv2 obligatoire ici).
+# Float32 in [0, 1] throughout; blur, brightness, contrast and saturate keep Pillow's definitions.
 
 @register_fx("css_filters")
 def _apply_css_filters(img: np.ndarray, params: dict) -> np.ndarray:
@@ -117,8 +162,6 @@ def _apply_css_filters(img: np.ndarray, params: dict) -> np.ndarray:
       hue_rotate   : float in [-180..180] — degrés
       invert       : float in [0..100] — 0 = normal, 100 = inversé
     """
-    from PIL import Image, ImageEnhance, ImageFilter
-
     blur        = float(params.get("blur",         0.0))
     brightness  = float(params.get("brightness", 100.0))
     contrast    = float(params.get("contrast",   100.0))
@@ -128,31 +171,28 @@ def _apply_css_filters(img: np.ndarray, params: dict) -> np.ndarray:
     hue_rotate  = float(params.get("hue_rotate",   0.0))
     invert      = float(params.get("invert",       0.0))
 
-    # Conversion vers PIL pour les effets simples
-    pil_img = Image.fromarray((img * 255.0).clip(0, 255).astype(np.uint8))
+    # No 8-bit round trip in the render path: truncating to uint8 darkened by 0.5/255 on average and
+    # posterized, even at neutral settings. Every step is skipped at its neutral value.
+    result = _unit_f32(img)
 
     if blur > 0.0:
-        pil_img = pil_img.filter(ImageFilter.GaussianBlur(radius=blur))
+        result = _gauss_blur_f32(result, blur)
 
     if abs(brightness - 100.0) > 0.01:
-        pil_img = ImageEnhance.Brightness(pil_img).enhance(brightness / 100.0)
+        result = np.clip(result * (brightness / 100.0), 0.0, 1.0)
 
     if abs(contrast - 100.0) > 0.01:
-        pil_img = ImageEnhance.Contrast(pil_img).enhance(contrast / 100.0)
+        # The pivot is the mean luma of the frame, as in Pillow, not the CSS 0.5 (decision OD-2).
+        mean = float(_luma601(result).mean(dtype=np.float64))
+        result = np.clip(mean + (result - mean) * (contrast / 100.0), 0.0, 1.0)
 
     if abs(saturate - 100.0) > 0.01:
-        pil_img = ImageEnhance.Color(pil_img).enhance(saturate / 100.0)
-
-    # Retour en numpy pour les effets matriciels
-    result = np.array(pil_img, dtype=np.float32)  # [0..255]
+        gray = _luma601(result)[..., np.newaxis]
+        result = np.clip(gray + (result - gray) * (saturate / 100.0), 0.0, 1.0)
 
     if grayscale > 0.0:
         # Luminance perceptuelle, broadcast sur 3 canaux
-        gray = (
-            0.299 * result[:, :, 0]
-            + 0.587 * result[:, :, 1]
-            + 0.114 * result[:, :, 2]
-        )
+        gray = _luma601(result)
         gray_rgb = np.stack([gray, gray, gray], axis=-1)
         alpha = grayscale / 100.0
         result = result * (1.0 - alpha) + gray_rgb * alpha
@@ -165,7 +205,7 @@ def _apply_css_filters(img: np.ndarray, params: dict) -> np.ndarray:
             [0.272, 0.534, 0.131],
         ], dtype=np.float32)
         sepia_img = result @ sepia_matrix.T
-        sepia_img = np.clip(sepia_img, 0.0, 255.0)
+        sepia_img = np.clip(sepia_img, 0.0, 1.0)
         alpha = sepia / 100.0
         result = result * (1.0 - alpha) + sepia_img * alpha
 
@@ -189,15 +229,14 @@ def _apply_css_filters(img: np.ndarray, params: dict) -> np.ndarray:
              0.072 + 0.928 * cos_a + 0.072 * sin_a],
         ], dtype=np.float32)
         result = result @ m.T
-        result = np.clip(result, 0.0, 255.0)
+        result = np.clip(result, 0.0, 1.0)
 
     if invert > 0.0:
-        inverted = 255.0 - result
+        inverted = 1.0 - result
         alpha = invert / 100.0
         result = result * (1.0 - alpha) + inverted * alpha
 
-    # Retour à [0..1]
-    return np.clip(result / 255.0, 0.0, 1.0)
+    return np.clip(result, 0.0, 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -592,31 +631,61 @@ def _apply_vibrance(img: np.ndarray, params: dict) -> np.ndarray:
 # Courbes Catmull-Rom par canal RGB + courbe globale RGB. Format des points :
 # liste de [x, y] avec x et y dans [0..1], triés par x croissant.
 #
-# LINEAR, DEFAULT_CURVES, apply_curve_pil and process_image_pil below serve this effect.
-
-from PIL import Image as _PILImage
+# A curve acts on float values: constant before its first point and after its last.
 
 LINEAR = [[0.0, 0.0], [1.0, 1.0]]
 DEFAULT_CURVES = {"rgb": LINEAR, "r": LINEAR, "g": LINEAR, "b": LINEAR}
+CURVE_LUT_SIZE = 65536
 
-def _curve_to_lut(pts, smooth=True) -> list:
-    """Convertit une liste de points de courbe en LUT 256 valeurs [0..255]."""
+
+def _catmull_rom_table(pts: list) -> np.ndarray:
+    """The Smooth curve through `pts`, sorted by x, at CURVE_LUT_SIZE even steps.
+
+    Not clipped: the caller clips after interpolation, so the corners that clipping makes stay exact.
+    """
+    grid = np.linspace(0.0, 1.0, CURVE_LUT_SIZE)
+    out = np.where(grid <= pts[0][0], pts[0][1], pts[-1][1])
+    todo = np.ones(grid.shape, dtype=bool)
+    for j in range(len(pts) - 1):
+        p1, p2 = pts[j], pts[j + 1]
+        p0 = pts[max(0, j - 1)]
+        p3 = pts[min(len(pts) - 1, j + 2)]
+        inside = todo & (grid >= p1[0]) & (grid <= p2[0])
+        span = p2[0] - p1[0]
+        t = (grid[inside] - p1[0]) / span if span else np.zeros(int(inside.sum()))
+        out[inside] = 0.5 * (
+            (2 * p1[1])
+            + (-p0[1] + p2[1]) * t
+            + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t**2
+            + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t**3
+        )
+        todo &= ~inside
+    return out.astype(np.float32)
+
+
+def _lookup(values: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """`values` in [0, 1] interpolated in an even table. Unlike np.interp this needs no search."""
+    position = values.astype(np.float32) * np.float32(len(table) - 1)
+    index = np.minimum(position.astype(np.int32), len(table) - 2)
+    position -= index
+    low = table.take(index)
+    return low + position * (table.take(index + 1) - low)
+
+
+def _apply_curve(values: np.ndarray, pts: list, smooth: bool = True) -> np.ndarray:
+    """`values` through one curve. Points are [x, y] or {"x": .., "y": ..}; fewer than two do nothing."""
     if not pts or len(pts) < 2:
-        return list(range(256))
-    # Tolérance : on accepte {"x":..,"y":..} ou [x, y]
+        return values
     if isinstance(pts[0], dict):
         pts = [[p["x"], p["y"]] for p in pts]
-    pts = sorted(pts, key=lambda p: p[0])
-    lut = [0] * 256
+    pts = sorted(([float(x), float(y)] for x, y in pts), key=lambda p: p[0])
+    if pts == LINEAR:
+        return values
 
     if len(pts) == 2:
-        x0, y0 = pts[0]
-        x1, y1 = pts[1]
+        (x0, y0), (x1, y1) = pts
         span = (x1 - x0) or 1.0
-        for i in range(256):
-            v = i / 255.0
-            out = y0 if v < x0 else (y1 if v > x1 else y0 + (v - x0) / span * (y1 - y0))
-            lut[i] = int(np.clip(out * 255, 0, 255))
+        out = np.where(values < x0, y0, np.where(values > x1, y1, y0 + (values - x0) / span * (y1 - y0)))
     elif not smooth:
         # Linear must use every point: it was once special-cased to the first two, which silently
         # dropped the rest. Of points at the same x the later one wins, as in the APP preview.
@@ -627,57 +696,10 @@ def _curve_to_lut(pts, smooth=True) -> list:
             else:
                 xs.append(x)
                 ys.append(y)
-        for i, out in enumerate(np.interp(np.arange(256) / 255.0, xs, ys)):
-            lut[i] = int(np.clip(out * 255, 0, 255))
+        out = np.interp(values, xs, ys)
     else:
-        # Catmull-Rom
-        for i in range(256):
-            v = i / 255.0
-            out = 0.0
-            found = False
-            for j in range(len(pts) - 1):
-                p1, p2 = pts[j], pts[j + 1]
-                if p1[0] <= v <= p2[0]:
-                    p0 = pts[max(0, j - 1)]
-                    p3 = pts[min(len(pts) - 1, j + 2)]
-                    t = (v - p1[0]) / (p2[0] - p1[0]) if p2[0] != p1[0] else 0
-                    t2, t3 = t * t, t * t * t
-                    out = 0.5 * (
-                        (2 * p1[1])
-                        + (-p0[1] + p2[1]) * t
-                        + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2
-                        + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3
-                    )
-                    found = True
-                    break
-            if not found:
-                out = pts[0][1] if v <= pts[0][0] else pts[-1][1]
-            lut[i] = int(np.clip(out * 255, 0, 255))
-
-    return lut
-
-
-def apply_curve_pil(pil_img, pts, smooth=True):
-    """Applique une courbe à une image PIL (mode L ou RGB)."""
-    try:
-        lut = _curve_to_lut(pts, smooth=smooth)
-        if pil_img.mode == "RGB":
-            lut = lut * 3
-        return pil_img.point(lut)
-    except Exception as e:
-        print(f"[curves] apply_curve_pil error: {e}")
-        return pil_img
-
-
-def process_image_pil(pil_rgb, curves: dict, smooth=True):
-    """Applique courbes R/G/B puis RGB global sur une image PIL RGB."""
-    r, g, b = pil_rgb.split()
-    merged = _PILImage.merge("RGB", (
-        apply_curve_pil(r, curves.get("r",   LINEAR), smooth=smooth),
-        apply_curve_pil(g, curves.get("g",   LINEAR), smooth=smooth),
-        apply_curve_pil(b, curves.get("b",   LINEAR), smooth=smooth),
-    ))
-    return apply_curve_pil(merged, curves.get("rgb", LINEAR), smooth=smooth)
+        out = _lookup(values, _catmull_rom_table(pts))
+    return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
 @register_fx("curves")
@@ -706,12 +728,11 @@ def _apply_curves(img: np.ndarray, params: dict) -> np.ndarray:
 
     smooth = str(params.get("curve_mode", "Smooth")).lower() == "smooth"
 
-    # Conversion vers PIL pour réutiliser les helpers existants
-    pil_img = _PILImage.fromarray((img * 255.0).clip(0, 255).astype(np.uint8))
-    pil_result = process_image_pil(pil_img, curves, smooth=smooth)
-    result = np.array(pil_result, dtype=np.float32) / 255.0
-    return np.clip(result, 0.0, 1.0)
-
+    # Float in, float out: an 8-bit lookup here truncated twice and posterized steep curves.
+    result = _unit_f32(img)
+    for channel, key in enumerate(("r", "g", "b")):
+        result[..., channel] = _apply_curve(result[..., channel], curves.get(key, LINEAR), smooth)
+    return _apply_curve(result, curves.get("rgb", LINEAR), smooth)
 
 
 # ---------------------------------------------------------------------------
@@ -911,14 +932,11 @@ def _resize_map(map_array: np.ndarray, width: int, height: int, mode: str = "bil
     if mx - mn < 1e-8:
         return np.zeros((height, width), dtype=np.float32)
 
-    n01 = (src - mn) / (mx - mn)
-    pil = Image.fromarray((n01 * 255.0).clip(0, 255).astype(np.uint8), mode="L")
     resampling_obj = getattr(Image, "Resampling", Image)
     resampling = getattr(resampling_obj, "NEAREST" if mode == "nearest" else "BILINEAR")
-    pil = pil.resize((width, height), resampling)
-    out = np.asarray(pil).astype(np.float32) / 255.0
-    out = out * (mx - mn) + mn
-    return out.astype(np.float32)
+    # Mode F keeps the map in float32; an 8-bit image here quantized the grain.
+    pil = Image.fromarray(src).resize((width, height), resampling)
+    return np.array(pil, dtype=np.float32)
 
 
 def _resize_rgb_map(map_array: np.ndarray, width: int, height: int, mode: str = "bilinear") -> np.ndarray:
@@ -934,28 +952,12 @@ def _soften_noise(noise: np.ndarray, radius: float) -> np.ndarray:
     if radius <= 0.0:
         return noise.astype(np.float32)
 
-    from PIL import Image, ImageFilter
-
     n = noise.astype(np.float32)
     if n.ndim == 2:
         n = n[..., np.newaxis]
 
-    softened = []
-    for c in range(n.shape[-1]):
-        ch = n[..., c]
-        mn = float(ch.min())
-        mx = float(ch.max())
-        if mx - mn < 1e-8:
-            softened.append(np.zeros_like(ch, dtype=np.float32))
-            continue
-        ch01 = (ch - mn) / (mx - mn)
-        pil = Image.fromarray((ch01 * 255.0).clip(0, 255).astype(np.uint8), mode="L")
-        pil = pil.filter(ImageFilter.GaussianBlur(radius=float(radius)))
-        out = np.asarray(pil).astype(np.float32) / 255.0
-        out = out * (mx - mn) + mn
-        softened.append(out.astype(np.float32))
-
-    out = np.stack(softened, axis=-1)
+    out = _gauss_blur_f32(n, float(radius))
+    out[..., (n.max(axis=(0, 1)) - n.min(axis=(0, 1))) < 1e-8] = 0.0
     if noise.ndim == 2:
         out = out[..., 0]
     return _normalize_noise(out)
@@ -965,10 +967,9 @@ def _box_downsample_rgb(img: np.ndarray, width: int, height: int) -> np.ndarray:
     """Downsample RGB via PIL pour générer un grain poisson à une échelle donnée."""
     from PIL import Image
 
-    pil = Image.fromarray((img[:, :, :3] * 255.0).clip(0, 255).astype(np.uint8), mode="RGB")
     resampling = getattr(getattr(Image, "Resampling", Image), "BILINEAR")
-    pil = pil.resize((width, height), resampling)
-    return np.asarray(pil).astype(np.float32) / 255.0
+    planes = [Image.fromarray(img[:, :, c].astype(np.float32)).resize((width, height), resampling) for c in range(3)]
+    return np.stack([np.array(plane, dtype=np.float32) for plane in planes], axis=-1)
 
 
 def _generate_gaussian_grain(height: int, width: int, channels: int, size: float, rng) -> np.ndarray:
@@ -1026,17 +1027,13 @@ def _apply_halation_np(img: np.ndarray, strength: float) -> np.ndarray:
     if strength <= 0.0 or img.shape[-1] < 3:
         return img
 
-    from PIL import Image, ImageFilter
-
     height, width = img.shape[:2]
     luma = (0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2]).astype(np.float32)
     highlights = np.clip((luma - 0.72) * 4.0, 0.0, 1.0)
     red_glow = (img[:, :, 0] * highlights).astype(np.float32)
 
     radius = max(1.0, float(strength) * max(width, height) / 45.0)
-    glow_img = Image.fromarray((np.clip(red_glow, 0.0, 1.0) * 255.0).astype(np.uint8), mode="L")
-    glow_img = glow_img.filter(ImageFilter.GaussianBlur(radius=radius))
-    glow = np.asarray(glow_img).astype(np.float32) / 255.0
+    glow = _gauss_blur_f32(np.clip(red_glow, 0.0, 1.0), radius)
 
     out = img.copy()
     out[:, :, 0] = out[:, :, 0] + glow * strength

@@ -41,7 +41,6 @@ def test_shape_range_and_determinism(loaded, node_type):
 
 @pytest.mark.parametrize("node_type", sorted(NEUTRAL))
 def test_neutral_is_identity_on_8bit_values(loaded, node_type):
-    # Float inputs off the k/255 grid are not preserved by CSS Filters and Curves (defect D3).
     image, _ = run(loaded, node_type, NEUTRAL[node_type])
     np.testing.assert_allclose(image.numpy(), fixtures.array("rgb_basic"), atol=2e-6)
 

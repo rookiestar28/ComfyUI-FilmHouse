@@ -32,7 +32,6 @@ def test_grain_changes_per_frame(loaded, grain_type):
 
 
 # grad_float, not a k/255 fixture: exact 8-bit values survive the floor truncation.
-@pin("D3 (M1-03): neutral CSS Filters and Curves quantize float input")
 @pytest.mark.parametrize("node_type", ["color_fx_css_filters", "color_fx_curves"])
 def test_neutral_is_identity_on_float_input(loaded, node_type):
     image = run(loaded, node_type, fixture="grad_float")[0]

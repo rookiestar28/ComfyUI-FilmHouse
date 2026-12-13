@@ -126,8 +126,8 @@ LINEAR_CURVES = [
 def test_linear_curves_are_the_same_in_the_preview_and_the_render(loaded):
     luts = js([], [[points, "Linear"] for points in LINEAR_CURVES])["luts"]
     for points, preview in zip(LINEAR_CURVES, luts, strict=True):
-        render = np.array(loaded.fx._curve_to_lut(points, smooth=False)) / 255.0
-        np.testing.assert_allclose(preview, render, atol=1 / 255 + 1e-6, rtol=0, err_msg=str(points))
+        render = loaded.fx._apply_curve(np.arange(256) / 255.0, points, smooth=False)
+        np.testing.assert_allclose(preview, render, atol=1e-6, rtol=0, err_msg=str(points))
 
 
 def test_integer_fields_are_the_keys_the_render_truncates(loaded):
