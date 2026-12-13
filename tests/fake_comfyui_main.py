@@ -3,7 +3,8 @@
 It implements only what the harness uses: startup arguments, loading the node package from
 --base-directory, /system_stats, /object_info, /prompt (with the refusals the lanes look for),
 /history, LoadImage, EmptyLatentImage, SaveImage, a node's `ui` output, its replay when the same
-node runs again on the same inputs, and the package's own routes. Passing against it says nothing about a real host.
+node runs again on the same inputs, the package's own routes, their /api copies, /view for an input
+file, and the package's web directory. Passing against it says nothing about a real host.
 """
 
 from __future__ import annotations
@@ -145,8 +146,22 @@ def main() -> None:
         prompt_id = request.match_info["prompt_id"]
         return web.json_response({prompt_id: history[prompt_id]} if prompt_id in history else {})
 
+    @routes.get("/view")
+    async def view(request):
+        return web.FileResponse(inputs / Path(request.query["filename"]).name)
+
+    @routes.get("/scripts/api.js")
+    async def api_script(request):
+        return web.Response(text="export const api = {};", content_type="text/javascript")
+
     app = web.Application()
+    # As server.py: every route once more under /api.
+    mirrored = web.RouteTableDef()
+    for route in routes:
+        mirrored.route(route.method, "/api" + route.path)(route.handler, **route.kwargs)
+    app.add_routes(mirrored)
     app.add_routes(routes)
+    app.router.add_static("/extensions/" + package_dir.name, package_dir / "web")
     web.run_app(app, host=options.listen, port=options.port, print=None)
 
 

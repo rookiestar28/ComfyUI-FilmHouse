@@ -31,7 +31,7 @@ Run the harness itself with the repository `.venv` (see `tests/TEST_SOP.md`).
 
 | Purpose | Command |
 | --- | --- |
-| Host lanes H0 to H5 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
+| Host lanes H0 to H6 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
 | Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
 | GPU lane (H0, H1 and H3) | the same with `--gpu-lane` |
 | Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
@@ -88,6 +88,7 @@ it only when the owner has allowed it for the run.
 | H3 | a node whose `mask` input is the MASK output of an unmasked node still shows its full effect (one chain per engine) |
 | H4 | `/prompt` refuses a LATENT linked into `image` with `return_type_mismatch`, and a missing preset without embedded settings with the message that names it; the same preset with embedded settings renders its golden. Not part of the GPU lane |
 | H5 | two prompts with node id 5 and different inputs: each run's token reads its own preview, a cached run reports the same token, the deprecated node-id route shows the latest run, an unknown token is 404. Not part of the GPU lane |
+| H6 | behind a reverse proxy that serves the host only under `/comfy/`: the APP of the package, run by `tests/js/app_prefix.mjs` with Node, shows a run's preview and a connected input image and does New, Save and Delete, with every URL under the prefix and answered; `/comfy/scripts/api.js` and the extension's script are served. The APP runs against a stand-in DOM, and the prefix is given to its API client, not derived by the frontend. Not part of the GPU lane |
 
 The GPU lane starts the host without `--cpu` and runs H0, H1 and H3. Without CUDA in the host
 environment it is reported as unavailable, not failed. It records the GPU model and driver.
@@ -120,7 +121,10 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
 4. **New**, **Save**, **Delete** and **Save & close** change the preset list and the node's
    `preset` value as named.
 5. Save the workflow, reload the page, open it again: the settings are still there.
-6. The hidden `raw_settings` widget does not appear, and an edited preset is marked as modified.
+6. The hidden `raw_settings` widget does not appear. After a control changes, the node's preset widget
+   reads `preset • modified`; Save, or choosing a preset on the node, removes the mark. Check once with
+   the canvas renderer and once with Nodes 2.0 (setting `Comfy.VueNodes.Enabled`), with a screenshot
+   of each.
 7. The browser console at APP open shows no error from a file of this package.
 8. The preview source row of the status bar, with `--video-fixtures`: a `LoadImage` input shows
    "Connected image"; core `Load Video` -> `Get Video Components` shows the red frame 0 as "First
@@ -130,3 +134,11 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
 9. Layout: sections open and close and stay as left while the APP is open (all start open except
    Mask); on/off settings are two-option switches; an "Approximate" badge sits at the right of the
    status bar while a preview is shown; no upstream name appears anywhere in the APP.
+10. Subgraph: convert a `LoadImage` and an affected node into a subgraph, open the subgraph and open
+    the APP: the preview shows that image; before its first run a node inside a subgraph never shows a
+    stored preview; after queueing once, the node's own run preview loads
+    (for example with the image input removed from `LoadImage` and fed by `RepeatImageBatch`). Known
+    limit: a source outside the subgraph is not followed, so before a run the APP shows no input.
+
+The frontend these rules were read from and the checklist is run with: `comfyui-frontend-package`
+1.60.3, which the approved host pins in `requirements.txt`. Record the version the browser reports.

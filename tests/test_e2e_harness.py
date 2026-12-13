@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -38,7 +39,8 @@ def run(tmp_path, root, *args):
 def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout)
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5"]
+    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5", "H6"]
+    assert report["lanes"]["H6"]["prefix"] == e2e.PATH_PREFIX
     assert report["lanes"]["H4"]["embedded settings"]["max"] <= 1
     assert len(report["lanes"]["H3"]["chains"]) == 2
     assert len(report["lanes"]["H1"]["cases"]) == 32
@@ -235,3 +237,37 @@ def test_h5_fails_when_a_run_reports_no_token(tmp_path, loaded, monkeypatch):
     monkeypatch.setattr(e2e, "queue_and_wait", lambda client, prompt: {})
     with pytest.raises(e2e.LaneFailure, match="H5: the run reports no preview token.*the second prompt's input"):
         e2e.lane_h5(LatestOnly(), loaded, directories)
+
+
+def used_urls(**changes) -> dict:
+    """What tests/js/app_prefix.mjs prints for an APP that keeps the prefix."""
+    base = "/comfy/api/orion4d_fxmax"
+    used = {
+        "requests": [
+            {"method": m, "url": f"{base}/preset/clarity/Mine", "status": 200} for m in ("GET", "POST", "DELETE")
+        ],
+        "images": [
+            {"url": f"{base}/preview/abc?kind=original", "status": 200, "image": True},
+            {"url": f"{base}/preview/abc?kind=mask", "status": 404, "image": False},
+            {"url": "/comfy/api/view?filename=a.png&type=input&subfolder=", "status": 200, "image": True},
+        ],
+    }
+    used.update(changes)
+    return used
+
+
+def test_h6_accepts_urls_under_the_prefix():
+    assert e2e.prefix_problems(used_urls(), "abc") == []
+
+
+@pytest.mark.parametrize(
+    "changes, problem",
+    [
+        ({"requests": [{"method": "GET", "url": "/orion4d_fxmax/presets/clarity", "status": 404}]}, "has no prefix"),
+        ({"requests": []}, "the APP sent no DELETE or GET or POST"),
+        ({"images": [{"url": "/comfy/api/view?x", "status": 404, "image": False}]}, "answered 404, not an image"),
+        ({"images": []}, "did not show the run's preview.*did not show the input image"),
+    ],
+)
+def test_h6_reports_a_url_that_loses_the_prefix(changes, problem):
+    assert re.search(problem, "; ".join(e2e.prefix_problems(used_urls(**changes), "abc")))

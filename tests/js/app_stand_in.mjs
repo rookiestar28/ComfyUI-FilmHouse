@@ -1,0 +1,151 @@
+// The real APP source of a web directory, opened against a minimal fake DOM and server. Used by
+// app_open.test.mjs, and by app_urls.mjs for the host's path-prefix lane.
+import { readFile } from "node:fs/promises";
+
+// A preset the stand-in server does not have: it answers with another one and says so.
+const GONE = { success: true, name: "Gone", fallback: true, substituted: "Soft Portrait", settings: {} };
+
+export const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+class Events {
+  listeners = {};
+  addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+  removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] ?? []).filter((l) => l !== listener); }
+  fire(type, event = {}) {
+    const full = { target: this, preventDefault() {}, stopPropagation() {}, ...event };
+    return (this.listeners[type] ?? []).map((listener) => listener(full));
+  }
+}
+
+const context2d = () => new Proxy({
+  getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(128), width: w, height: h }),
+  measureText: (text) => ({ width: text.length * 6 }),
+}, { get: (target, name) => (name in target ? target[name] : () => {}), set: () => true });
+
+class Element extends Events {
+  children = [];
+  attributes = {};
+  dataset = {};
+  classes = new Set();
+  style = { setProperty() {} };
+  value = "";
+  hidden = false;
+  parent = null;
+  text = "";
+  constructor(tag) { super(); this.tagName = tag.toUpperCase(); }
+  get className() { return [...this.classes].join(" "); }
+  set className(value) { this.classes = new Set(value.split(" ").filter(Boolean)); }
+  get classList() {
+    const set = this.classes;
+    const toggle = (name, on = !set.has(name)) => { if (on) set.add(name); else set.delete(name); return on; };
+    return {
+      add: (...names) => names.forEach((name) => set.add(name)),
+      remove: (...names) => names.forEach((name) => set.delete(name)),
+      contains: (name) => set.has(name), toggle,
+    };
+  }
+  get textContent() { return this.children.length ? this.children.map((c) => c.textContent ?? c).join("") : this.text; }
+  set textContent(value) { this.children = []; this.text = String(value); }
+  set innerHTML(value) { this.textContent = ""; }
+  append(...nodes) { for (const node of nodes) this.appendChild(node); }
+  appendChild(node) { if (node instanceof Element) node.parent = this; this.children.push(node); return node; }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  *walk() { yield this; for (const child of this.children) if (child instanceof Element) yield* child.walk(); }
+  all(className) { return [...this.walk()].filter((el) => el.classes.has(className)); }
+  one(className) { return this.all(className)[0]; }
+  contains(node) { return [...this.walk()].includes(node); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
+  getContext() { return context2d(); }
+  click() { return this.fire("click"); }
+  blur() {}
+}
+
+export async function loadApp(web = new URL("../../web/", import.meta.url)) {
+  const read = (name) => readFile(new URL(name, web), "utf8");
+  const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("fxmax_ui_core.js"))}`);
+  const source = (await read("orion4d_fxmax.js")).replace(/\r\n/g, "\n").replace(/^import\s[\s\S]*?from\s+"[^"]+";\n/gm, "");
+
+  async function open(comfyClass, options = {}) {
+    const { cachedFrame = true, preset = "Soft Portrait", raw = "", token, stored = true } = options;
+    // listed: the preset the server has. echoNames: it answers each preset request with the name asked.
+    // fetch, and loadImage(url) -> loaded: a real server in place of the stand-in one.
+    const { listed = "Soft Portrait", echoNames = false, apiBase = "", inputs = [], graph, appGraph } = options;
+    const saved = new Set([listed]);
+    const calls = [];
+    const images = [];
+    let extension;
+    const body = new Element("body");
+    const window = new Events();
+    const document = {
+      body, head: new Element("head"), activeElement: null,
+      createElement: (tag) => new Element(tag),
+      querySelector: (selector) => body.one(selector.slice(1)) ?? null,
+    };
+    const Image = class {
+      naturalWidth = 4;
+      naturalHeight = 3;
+      set src(url) {
+        images.push(url.replace(/[?&]t=\d+/g, ""));
+        const settled = (found) => (found ? this.onload?.() : this.onerror?.(new Error("404")));
+        if (options.loadImage) options.loadImage(url).then(settled);
+        else queueMicrotask(() => settled(cachedFrame && (url.includes("original") || url.includes("/view?"))));
+      }
+    };
+    const ImageData = class {
+      constructor(data, width, height) {
+        Object.assign(this, typeof data === "number" ? { width: data, height: width, data: new Uint8ClampedArray(data * width * 4) }
+          : { data, width, height });
+      }
+    };
+    const requests = [];
+    const fetch = async (url, options = {}) => {
+      const method = options.method || "GET";
+      requests.push(`${method} ${url}`);
+      calls.push({ method, url, body: options.body ?? null });
+      if (url.includes("/preview/") && !stored) return { ok: false, status: 404, text: async () => "Not found" };
+      const asked = echoNames ? /\/preset\/[^/]+\/([^/?]+)/.exec(url)?.[1] : undefined;
+      const name = asked === undefined ? listed : decodeURIComponent(asked);
+      if (method === "POST") saved.add(name);
+      if (method === "DELETE") saved.delete(name);
+      const reply = url.includes("/preset/") && url.includes("/Gone?")
+        ? GONE : { success: true, name, presets: echoNames ? [...saved] : [listed], settings: {} };
+      return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) };
+    };
+    // The frontend's API client, as far as the APP uses it: every route gets the prefix and /api.
+    const apiURL = (route) => `${apiBase}${route.startsWith("/api") ? "" : "/api"}${route}`;
+    const names = {
+      ...core, document, window, Image, ImageData, fetch: options.fetch ?? fetch,
+      api: { api_base: apiBase, apiURL, fetchApi: (route, init) => (options.fetch ?? fetch)(apiURL(route), init) },
+      app: {
+        canvas: {}, graph: appGraph ?? { setDirtyCanvas() {}, change() {}, getNodeById: () => null, links: {} },
+        registerExtension(value) { extension = value; },
+      },
+      ResizeObserver: class { observe() {} disconnect() {} },
+      setTimeout: (fn) => { fn(); return 0; },
+      clearTimeout: () => {},
+      confirm: () => true,
+      prompt: () => "Mine",
+      console: { ...console, warn: () => {} },
+    };
+    const [openApp, syncFromPreset] = new Function(...Object.keys(names),
+      `${source}\nreturn [openSharpnessApp, syncEmbeddedSettingsFromSelectedPreset];`)(...Object.values(names));
+    const node = {
+      id: 7, comfyClass, inputs, graph, setDirtyCanvas() {},
+      widgets: [{ name: "preset", value: preset, options: { values: [] } }, { name: "raw_settings", value: raw }],
+    };
+    if (token) node.__o4dPreviewToken = token;
+    await openApp(node);
+    await settle();
+    const overlay = body.one("ppx-overlay");
+    return {
+      body: document.body, overlay, window, node, requests, calls, images, extension, syncFromPreset,
+      message: () => overlay.one("ppx-message").textContent,
+    };
+  }
+
+  return { core, source, open };
+}

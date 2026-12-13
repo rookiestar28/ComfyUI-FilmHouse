@@ -28,3 +28,11 @@ test("an evicted token falls back to the node id", async () => {
 test("without a token the node id is read and nothing is asked", async () => {
   assert.deepEqual(await root(undefined, true), { value: "/x/image/12%3A5", asked: [] });
 });
+
+// Inside a subgraph node.id is not the execution id the server indexes.
+test("a node inside a subgraph is read by its token only", async () => {
+  const inner = async (token, stored) => core.previewCacheRoot("/x", 7, token, async () => stored, false);
+  assert.equal(await inner("abc", true), "/x/preview/abc");
+  assert.equal(await inner("abc", false), null);
+  assert.equal(await inner(undefined, true), null);
+});

@@ -407,8 +407,15 @@ const widgetValue = (node, name) => node?.widgets?.find((w) => w.name === name)?
 // A widget converted to an input keeps its old value: with a link, that value is not what runs.
 const isLinked = (node, name) => Boolean(node?.inputs?.some((i) => i.name === name && i.link != null));
 
+// The address of a server route. `client` is the frontend's API client, whose apiURL adds the path
+// prefix ComfyUI is served under; without one the route is used as it is.
+export function serverUrl(route, client) {
+  return typeof client?.apiURL === "function" ? client.apiURL(route) : route;
+}
+
 // A file widget's value ("sub/name.mp4", "name.png [temp]" or an object) as a /view file reference.
-function viewFile(value) {
+// `toUrl` turns the route into the address to load.
+function viewFile(value, toUrl = (route) => route) {
   const object = value && typeof value === "object" ? value : null;
   const text = String((object ? object.filename || object.image || object.name : value) ?? "");
   const tagged = /^(.*?) ?\[(input|output|temp)\]$/.exec(text);
@@ -418,8 +425,8 @@ function viewFile(value) {
   if (!filename) return null;
   const type = tagged?.[2] || object?.type || "input";
   const subfolder = object?.subfolder || path.slice(0, Math.max(0, slash));
-  const url = `/view?filename=${encodeURIComponent(filename)}&type=${encodeURIComponent(type)}&subfolder=${encodeURIComponent(subfolder)}`;
-  return { filename, url };
+  const route = `/view?filename=${encodeURIComponent(filename)}&type=${encodeURIComponent(type)}&subfolder=${encodeURIComponent(subfolder)}`;
+  return { filename, url: toUrl(route) };
 }
 
 function nameFromUrl(url) {
@@ -428,8 +435,8 @@ function nameFromUrl(url) {
   try { return decodeURIComponent(match[1]); } catch (_) { return match[1]; }
 }
 
-function videoSource(node, widgetName, loader, origin) {
-  const file = isLinked(node, widgetName) ? null : viewFile(widgetValue(node, widgetName));
+function videoSource(node, widgetName, loader, origin, toUrl) {
+  const file = isLinked(node, widgetName) ? null : viewFile(widgetValue(node, widgetName), toUrl);
   if (!file) return null;
   const number = (name) => Number(widgetValue(node, name)) || 0;
   const params = {
@@ -445,7 +452,8 @@ function videoSource(node, widgetName, loader, origin) {
 
 // What feeds `inputName` of `node`: null (nothing connected), {kind: "image"|"video"} with a URL,
 // or {kind: "cache"} when only a run of the workflow can show it. `graph.originOf(node, inputName)`
-// returns the connected node or null.
+// returns the connected node or null; `graph.toUrl(route)`, when given, addresses a server route. An
+// image the node already shows keeps its own address.
 export function resolvePreviewSource(node, graph, inputName = "image") {
   const origin = graph.originOf(node, inputName);
   if (!origin) return null;
@@ -453,17 +461,17 @@ export function resolvePreviewSource(node, graph, inputName = "image") {
   const where = { id: origin.id, title: origin.title || type || "node" };
   const cache = { kind: "cache", origin: where };
 
-  if (VIDEO_LOADERS[type]) return videoSource(origin, "video", VIDEO_LOADERS[type], where) ?? cache;
+  if (VIDEO_LOADERS[type]) return videoSource(origin, "video", VIDEO_LOADERS[type], where, graph.toUrl) ?? cache;
   if (type === "GetVideoComponents") {
     const loader = graph.originOf(origin, "video");
     if (nodeType(loader) !== "LoadVideo") return cache;
-    return videoSource(loader, "file", "Load Video", where) ?? cache;
+    return videoSource(loader, "file", "Load Video", where, graph.toUrl) ?? cache;
   }
 
   const shown = origin.imgs?.[0];
   const url = shown?.currentSrc || shown?.src;
   if (url) return { kind: "image", url, name: nameFromUrl(url), origin: where };
-  const file = viewFile(widgetValue(origin, "image"));
+  const file = viewFile(widgetValue(origin, "image"), graph.toUrl);
   return file ? { kind: "image", url: file.url, name: file.filename, origin: where } : cache;
 }
 
@@ -545,12 +553,14 @@ export function previewToken(output) {
 
 // Where the APP reads a node's server cache: this node's own run while its token is still stored,
 // else the latest run of the node id (a deprecated route, which may serve another workflow's run).
-export async function previewCacheRoot(backend, nodeId, token, isStored) {
+// The server knows a run by its execution id, and inside a subgraph node.id is only the local number:
+// that route could then show nothing but another node's run, so such a node gets null instead.
+export async function previewCacheRoot(backend, nodeId, token, isStored, inRootGraph = true) {
   if (token) {
     const own = `${backend}/preview/${encodeURIComponent(token)}`;
     if (await isStored(`${own}/status`)) return own;
   }
-  return `${backend}/image/${encodeURIComponent(nodeId)}`;
+  return inRootGraph ? `${backend}/image/${encodeURIComponent(nodeId)}` : null;
 }
 
 // The frame the APP should show and the text of its source row. The selected file wins over the

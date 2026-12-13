@@ -1,9 +1,10 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 import {
   APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
   accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
   curveLut, extractFirstVideoFrame, filmPreviewNoise, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
-  parseCurvesPayload, previewCacheRoot, previewToken, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, stepValue,
+  parseCurvesPayload, previewCacheRoot, previewToken, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
@@ -52,6 +53,16 @@ function setWidgetValue(node, name, value) {
   if (w.callback) w.callback(value, app.canvas, node, undefined);
   node.setDirtyCanvas(true, true);
   app.graph.setDirtyCanvas(true, true);
+}
+
+// The preset widget's label marks edited settings: both node renderers draw it, while only the classic
+// one calls onDrawForeground.
+function setPresetModified(node, modified) {
+  node.__o4dSharpnessPresetDirty = modified;
+  const w = widget(node, "preset");
+  if (!w) return;
+  if (w.__o4dFxMaxLabel === undefined) w.__o4dFxMaxLabel = w.label ?? null;
+  w.label = modified ? `${w.__o4dFxMaxLabel || w.name} • modified` : w.__o4dFxMaxLabel ?? undefined;
 }
 
 function hideRawSettingsWidget(node) {
@@ -148,7 +159,7 @@ async function syncEmbeddedSettingsFromSelectedPreset(node, spec, presetName) {
       return;
     }
     writeEmbeddedSettings(node, nodeType, payload.name || name, payload.settings || {});
-    node.__o4dSharpnessPresetDirty = false;
+    setPresetModified(node, false);
     node.setDirtyCanvas?.(true, true);
     app.graph?.setDirtyCanvas?.(true, true);
   } catch (err) {
@@ -315,8 +326,9 @@ function encodePresetName(name) {
   return encodeURIComponent(name || "");
 }
 
-async function fetchJSON(url, options = {}) {
-  const res = await fetch(url, options);
+// The one place a request is sent. `route` is a server route: the API client adds the path prefix.
+async function fetchJSON(route, options = {}) {
+  const res = await (typeof api?.fetchApi === "function" ? api.fetchApi(route, options) : fetch(route, options));
   if (!res.ok) throw new Error(await res.text());
   return await res.json();
 }
@@ -351,16 +363,16 @@ function loadImage(url) {
   });
 }
 
-function getGraphLink(linkId) {
-  if (linkId === undefined || linkId === null || !app.graph?.links) return null;
-  return app.graph.links[linkId] ?? app.graph.links.get?.(linkId) ?? null;
-}
-
+// Links and nodes are looked up in the graph that holds the node: inside a subgraph, that is not
+// app.graph, and the same numbers there name other nodes.
 const previewGraph = {
+  toUrl: (route) => serverUrl(route, api),
   originOf(node, inputName) {
+    const graph = node.graph ?? app.graph;
     const input = node.inputs?.find((i) => i.name === inputName) || (inputName === "image" ? node.inputs?.[0] : null);
-    const link = input?.link ? getGraphLink(input.link) : null;
-    return link ? app.graph?.getNodeById?.(link.origin_id) ?? null : null;
+    const linkId = input?.link;
+    const link = linkId ? graph?.links?.[linkId] ?? graph?.links?.get?.(linkId) ?? null : null;
+    return link ? graph.getNodeById?.(link.origin_id) ?? null : null;
   },
 };
 
@@ -1389,7 +1401,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     isDirty = Boolean(value);
     const presetWidget = widget(node, "preset");
     if (presetWidget) presetWidget.__o4dSharpnessDirty = isDirty;
-    node.__o4dSharpnessPresetDirty = isDirty;
+    setPresetModified(node, isDirty);
     presetBlock.classList.toggle("dirty", isDirty);
     presetState.textContent = isDirty ? "Modified" : "Saved";
     node.setDirtyCanvas?.(true, true);
@@ -1937,8 +1949,11 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const isStored = (url) => fetchJSON(`${url}?t=${stamp}`).then(() => true, () => false);
     let root = null;
     const cacheUrl = async (kind) => {
-      root ??= previewCacheRoot(BACKEND_BASE, node.id, node.__o4dPreviewToken, isStored);
-      return `${await root}?kind=${kind}&t=${stamp}`;
+      const inRootGraph = !node.graph || node.graph === app.graph;
+      root ??= previewCacheRoot(BACKEND_BASE, node.id, node.__o4dPreviewToken, isStored, inRootGraph);
+      const base = await root;
+      if (!base) throw new Error("no stored run of this node");
+      return serverUrl(`${base}?kind=${kind}&t=${stamp}`, api);
     };
     const fresh = (url) => `${url}${url.includes("?") ? "&" : "?"}t=${stamp}`;
     const still = async (url) => {
@@ -2170,25 +2185,6 @@ function roundedRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawDirtyPresetRow(node, ctx) {
-  const presetWidget = widget(node, "preset");
-  const y = Number.isFinite(presetWidget?.last_y) ? presetWidget.last_y : 58;
-  const h = Number.isFinite(presetWidget?.computedHeight) ? presetWidget.computedHeight : 28;
-  ctx.save();
-  ctx.globalAlpha = 1;
-  roundedRectPath(ctx, 5, y - 2, Math.max(40, node.size?.[0] - 10 || 300), h + 4, 8);
-  ctx.fillStyle = "rgba(255, 42, 42, 0.16)";
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(255, 75, 75, 0.95)";
-  ctx.stroke();
-  ctx.fillStyle = "#ff6969";
-  ctx.font = "bold 10px Arial";
-  ctx.textAlign = "right";
-  ctx.fillText("MODIFIED", Math.max(40, node.size?.[0] - 12 || 300), y + h - 7);
-  ctx.restore();
-}
-
 app.registerExtension({
   name: EXTENSION_NAME,
   async beforeRegisterNodeDef(nodeType, nodeData) {
@@ -2211,13 +2207,6 @@ app.registerExtension({
       onExecuted?.apply(this, arguments);
       const token = previewToken(output);
       if (token) this.__o4dPreviewToken = token;
-    };
-
-    const onDrawForeground = nodeType.prototype.onDrawForeground;
-    nodeType.prototype.onDrawForeground = function (ctx) {
-      const ret = onDrawForeground?.apply(this, arguments);
-      if (this.__o4dSharpnessPresetDirty) drawDirtyPresetRow(this, ctx);
-      return ret;
     };
   },
 });

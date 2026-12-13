@@ -9,18 +9,22 @@ Exit codes: 0 pass, 1 lane failure, 2 environment or approval failure.
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
 import datetime
 import hashlib
 import io
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -52,6 +56,7 @@ STARTUP_TIMEOUT = 180.0
 SERVE_CAP = 1800.0  # seconds a --serve host stays up at most
 PROMPT_TIMEOUT = 60.0
 MISSING_PRESET = "E2E No Such Preset"
+PATH_PREFIX = "/comfy"  # where lane H6's reverse proxy serves the host
 
 
 class EnvironmentFailure(Exception):
@@ -679,6 +684,120 @@ def lane_h5(client: Client, loaded, directories: dict) -> dict:
     return {"node_id": node_id, "tokens_differ": True, "replayed_on_cache_hit": True}
 
 
+# ---------------------------------------------------------------- lane H6: behind a path prefix
+
+
+@contextlib.contextmanager
+def prefix_proxy(upstream: str, prefix: str = PATH_PREFIX):
+    """A reverse proxy that serves `upstream` under `prefix` and nowhere else. Yields its address."""
+    from aiohttp import ClientSession, web
+    from yarl import URL
+
+    loop, session, runner = asyncio.new_event_loop(), None, None
+
+    async def forward(request):
+        url = URL(upstream + request.raw_path[len(prefix) :], encoded=True)
+        headers = {name: value for name, value in request.headers.items() if name.lower() == "content-type"}
+        async with session.request(request.method, url, data=await request.read(), headers=headers) as response:
+            kind = response.headers.get("Content-Type", "application/octet-stream")
+            return web.Response(status=response.status, body=await response.read(), headers={"Content-Type": kind})
+
+    async def start() -> int:
+        nonlocal session, runner
+        app = web.Application()
+        app.router.add_route("*", prefix + "/{tail:.*}", forward)
+        session, runner = ClientSession(), web.AppRunner(app)
+        await runner.setup()
+        port = free_port()
+        await web.TCPSite(runner, "127.0.0.1", port).start()
+        return port
+
+    async def stop() -> None:
+        await runner.cleanup()
+        await session.close()
+
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    try:
+        port = asyncio.run_coroutine_threadsafe(start(), loop).result(30)
+        try:
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            asyncio.run_coroutine_threadsafe(stop(), loop).result(30)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(30)
+        loop.close()
+
+
+def prefix_problems(used: dict, token: str, prefix: str = PATH_PREFIX) -> list[str]:
+    """What is wrong with the URLs the APP used behind `prefix`, and with the answers to them."""
+    problems = []
+    for item in used["requests"] + used["images"]:
+        if not item["url"].startswith(f"{prefix}/api/"):
+            problems.append(f"{item['url']} has no prefix")
+    for item in used["requests"]:
+        if item["status"] != 200:
+            problems.append(f"{item['method']} {item['url']} answered {item['status']}")
+    for item in used["images"]:
+        # A run without a mask has no mask preview.
+        if not item["image"] and "kind=mask" not in item["url"]:
+            problems.append(f"{item['url']} answered {item['status']}, not an image")
+    missing = {"GET", "POST", "DELETE"} - {item["method"] for item in used["requests"]}
+    if missing:
+        problems.append(f"the APP sent no {' or '.join(sorted(missing))}")
+    shown = [item["url"] for item in used["images"] if item["image"]]
+    for what, part in (("the run's preview", f"/preview/{token}?kind=original"), ("the input image", "/view?")):
+        if not any(part in url for url in shown):
+            problems.append(f"the APP did not show {what}")
+    return problems
+
+
+def lane_h6(client: Client, loaded, directories: dict) -> dict:
+    """The APP behind a path prefix: its preset and preview requests, sent through a proxy to the host."""
+    node = shutil.which("node")
+    if node is None:
+        raise EnvironmentFailure("H6: Node.js not found")
+    Image.fromarray(input_pixels(), "RGB").save(directories["input"] / INPUT_NAME)
+    class_types = {cls.NODE_TYPE: name for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items()}
+    preset, raw = golden_cases.node_inputs(loaded, "clarity", {})
+    prompt = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": INPUT_NAME}},
+        "6": {
+            "class_type": class_types["clarity"],
+            "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw},
+        },
+        "2": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": "e2e_h6"}},
+    }
+    entries = queue_and_wait(client, prompt).get("6", {}).get("orion4d_fxmax_preview", [])
+    if not entries:
+        raise LaneFailure("H6: the run reports no preview token")
+    token = entries[0]["token"]
+
+    with prefix_proxy(client.base) as address:
+        proxied = Client(int(address.rsplit(":", 1)[1]))
+        # The proxy must refuse what has no prefix, or the lane proves nothing.
+        if proxied.request("GET", f"{ROUTE_BASE}/presets/clarity")[0] != 404:
+            raise LaneFailure("H6: the proxy serves a route without the prefix")
+        # The APP's own two files, as the browser asks for them behind the prefix.
+        for path in (f"/extensions/{CUSTOM_NODE_DIR}/orion4d_fxmax.js", "/scripts/api.js"):
+            status = proxied.request("GET", PATH_PREFIX + path)[0]
+            if status != 200:
+                raise LaneFailure(f"H6: {PATH_PREFIX}{path} answered {status}")
+        script = REPO_ROOT / "tests" / "js" / "app_prefix.mjs"
+        args = [str(directories["package"] / "web"), address, PATH_PREFIX, token, INPUT_NAME, preset]
+        result = subprocess.run(
+            [node, str(script), *args], capture_output=True, encoding="utf-8", timeout=120, check=False
+        )
+        if result.returncode != 0:
+            raise LaneFailure(f"H6: the APP failed: {result.stderr.strip()[-600:]}")
+        used = json.loads(result.stdout)
+    problems = prefix_problems(used, token)
+    if problems:
+        raise LaneFailure("H6: " + "; ".join(problems[:8]))
+    return {"prefix": PATH_PREFIX, "requests": len(used["requests"]), "images": len(used["images"])}
+
+
 # ---------------------------------------------------------------- serve
 
 
@@ -718,6 +837,7 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
         if not options.gpu_lane:
             lanes["H4"] = lambda: lane_h4(client, loaded, directories)
             lanes["H5"] = lambda: lane_h5(client, loaded, directories)
+            lanes["H6"] = lambda: lane_h6(client, loaded, directories)
     for name, lane in lanes.items():
         begin = time.monotonic()
         detail = lane()
