@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import {
   APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
   accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
-  curveLut, extractFirstVideoFrame, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
+  curveLut, extractFirstVideoFrame, filmPreviewNoise, formatNumeric, loadPreviewFrame, normalizeCurvePoints, normalizeSettings, numericSpec,
   parseCurvesPayload, rangeLabel, rejectNotice, resolutionLabel, resolveEdit, resolvePreviewSource, stepValue,
 } from "./fxmax_ui_core.js";
 
@@ -668,41 +668,6 @@ function applyDctlPreviewPixel(r, g, b, s) {
     rr = clamp(rr, 0, 1); gg = clamp(gg, 0, 1); bb = clamp(bb, 0, 1);
   }
   return [rr * 255, gg * 255, bb * 255];
-}
-
-function grainRand01(x, y, channel, seed) {
-  let n = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(channel | 0, 1442695041) + Math.imul(seed | 0, 1274126177)) >>> 0;
-  n ^= n >>> 13;
-  n = Math.imul(n, 1274126177) >>> 0;
-  n ^= n >>> 16;
-  return n / 4294967295;
-}
-
-function grainNoise(x, y, channel, seed) {
-  // Somme de deux uniformes : distribution triangulaire stable et légère.
-  return (grainRand01(x, y, channel, seed) + grainRand01(x + 17, y - 31, channel + 7, seed + 101) - 1);
-}
-
-function filmPreviewNoise(x, y, channel, seed, type, luma = 0.5) {
-  if (type === "perlin") {
-    let amp = 1;
-    let total = 0;
-    let maxAmp = 0;
-    for (let o = 0; o < 4; o++) {
-      const scale = 8 / Math.pow(2, o);
-      const nx = Math.floor(x / Math.max(1, scale));
-      const ny = Math.floor(y / Math.max(1, scale));
-      total += grainNoise(nx, ny, channel + o * 11, seed + o * 37) * amp;
-      maxAmp += amp;
-      amp *= 0.5;
-    }
-    return total / Math.max(1e-6, maxAmp);
-  }
-  if (type === "poisson") {
-    const shot = 0.45 + Math.sqrt(clamp(luma, 0, 1)) * 0.55;
-    return grainNoise(x, y, channel, seed) * shot;
-  }
-  return grainNoise(x, y, channel, seed);
 }
 
 function applyPreviewHalation(imageData, strength) {

@@ -110,3 +110,20 @@ test("a linear curve follows every point and holds its ends", () => {
   const at = (x) => Math.round(lut[Math.round(x * 255)] * 100) / 100;
   assert.deepEqual([at(0), at(0.2), at(0.4), at(0.6), at(0.8), at(1)], [0.1, 0.1, 0.8, 0.55, 0.3, 0.3]);
 });
+
+test("the preview's uniform and laplacian grain are centred, as strong as its gaussian and shaped like their names", () => {
+  const stats = (type) => {
+    const values = [];
+    for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) values.push(core.filmPreviewNoise(x, y, 0, 7, type));
+    const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+    const moment = (p) => values.reduce((sum, v) => sum + (v - mean) ** p, 0) / values.length;
+    return { mean, deviation: Math.sqrt(moment(2)), kurtosis: moment(4) / moment(2) ** 2 - 3, finite: values.every(Number.isFinite) };
+  };
+  const reference = stats("gaussian").deviation;
+  for (const [type, kurtosis] of [["uniform", -1.2], ["laplacian", 3]]) {
+    const s = stats(type);
+    assert.ok(s.finite && Math.abs(s.mean) < 0.02, `${type} mean ${s.mean}`);
+    assert.ok(Math.abs(s.deviation - reference) < 0.02, `${type} deviation ${s.deviation}`);
+    assert.ok(Math.abs(s.kurtosis - kurtosis) < 0.4, `${type} kurtosis ${s.kurtosis}`);
+  }
+});

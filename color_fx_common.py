@@ -18,6 +18,8 @@ import numpy as np
 # The effect contract is described at the top of this file.
 FX_REGISTRY: dict = {}
 FRAME_AWARE_FX = frozenset({"film_grain"})
+# The Film Grain `grain_type` choices; the APP's list is GRAIN_TYPES in web/fxmax_ui_core.js.
+GRAIN_TYPES = ("gaussian", "poisson", "perlin", "uniform", "laplacian")
 
 
 def register_fx(type_name: str):
@@ -972,10 +974,19 @@ def _box_downsample_rgb(img: np.ndarray, width: int, height: int) -> np.ndarray:
     return np.stack([np.array(plane, dtype=np.float32) for plane in planes], axis=-1)
 
 
-def _generate_gaussian_grain(height: int, width: int, channels: int, size: float, rng) -> np.ndarray:
+# Grain types that draw one independent value per cell. _normalize_noise gives every one zero mean and
+# unit deviation, so `grain_amount` means the same for all and only the shape of the noise differs.
+_IID_SAMPLERS = {
+    "gaussian": lambda rng, shape: rng.normal(0.0, 1.0, shape),
+    "uniform": lambda rng, shape: rng.uniform(-1.0, 1.0, shape),
+    "laplacian": lambda rng, shape: rng.laplace(0.0, 1.0, shape),
+}
+
+
+def _generate_iid_grain(height: int, width: int, channels: int, size: float, rng, sampler) -> np.ndarray:
     low_h = max(1, int(round(height / max(1.0, size))))
     low_w = max(1, int(round(width / max(1.0, size))))
-    noise = rng.normal(0.0, 1.0, (low_h, low_w, channels)).astype(np.float32)
+    noise = sampler(rng, (low_h, low_w, channels)).astype(np.float32)
     if size > 1.05:
         noise = _resize_rgb_map(noise, width, height, mode="nearest")
     return _normalize_noise(noise)
@@ -1128,7 +1139,7 @@ def _apply_film_grain(img: np.ndarray, params: dict, frame_index: int = 0) -> np
       grain_shadow_boost, grain_highlight_protect, grain_seed.
 
     Paramètres ajoutés depuis le node AdvancedPhotoGrain :
-      grain_type: "gaussian" | "poisson" | "perlin"
+      grain_type: one of GRAIN_TYPES
       saturation_mix: 0 = grain N&B, 1 = grain couleur
       adaptive_grain, halation_strength, vignette_strength,
       chromatic_aberration, lens_distortion.
@@ -1138,7 +1149,9 @@ def _apply_film_grain(img: np.ndarray, params: dict, frame_index: int = 0) -> np
 
     amount = _clamp_float(params.get("grain_amount", 0.18), 0.18, 0.0, 1.0)
     grain_type = str(params.get("grain_type", "poisson") or "poisson").lower()
-    if grain_type not in {"gaussian", "poisson", "perlin"}:
+    # An unknown type renders as poisson without a warning. An older install therefore renders a
+    # workflow that names a newer type as poisson.
+    if grain_type not in GRAIN_TYPES:
         grain_type = "poisson"
 
     size = _clamp_float(params.get("grain_size", 1.5), 1.5, 0.5, 16.0)
@@ -1165,8 +1178,8 @@ def _apply_film_grain(img: np.ndarray, params: dict, frame_index: int = 0) -> np
     height, width = original.shape[:2]
 
     if amount > 1e-8:
-        if grain_type == "gaussian":
-            grain = _generate_gaussian_grain(height, width, 3, size, rng)
+        if grain_type in _IID_SAMPLERS:
+            grain = _generate_iid_grain(height, width, 3, size, rng, _IID_SAMPLERS[grain_type])
         elif grain_type == "poisson":
             grain = _generate_poisson_grain(result, size, rng)
         else:

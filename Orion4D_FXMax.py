@@ -46,7 +46,7 @@ from .utils import (
     merge_channels,
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
-from .color_fx_common import FRAME_AWARE_FX, FX_REGISTRY
+from .color_fx_common import FRAME_AWARE_FX, FX_REGISTRY, GRAIN_TYPES
 
 ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
@@ -419,7 +419,7 @@ def _preset_names(node_type: str = "sharpnessmax") -> list[str]:
     return [fallback]
 
 
-def _choice(value: Any, allowed: list[str], fallback: str) -> str:
+def _choice(value: Any, allowed: list[str] | tuple[str, ...], fallback: str) -> str:
     value = str(value or fallback)
     return value if value in allowed else fallback
 
@@ -515,7 +515,7 @@ def normalize_settings(raw: Optional[Dict[str, Any]] = None, node_type: str = "s
         if key == "color_fx_film_grain":
             saturation_mix = _float(merged.get("saturation_mix", merged.get("grain_chroma")), 0.22, 0.0, 1.0)
             return {
-                "grain_type": _choice(merged.get("grain_type"), ["gaussian", "poisson", "perlin"], "poisson"),
+                "grain_type": _choice(merged.get("grain_type"), GRAIN_TYPES, "poisson"),
                 "grain_motion": _choice(merged.get("grain_motion"), ["Per frame", "Static"], "Per frame"),
                 "grain_amount": _float(merged.get("grain_amount"), 0.18, 0.0, 1.0),
                 "grain_size": _float(merged.get("grain_size"), 1.5, 0.5, 16.0),

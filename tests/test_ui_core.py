@@ -115,6 +115,13 @@ def test_grain_motion_is_normalized_alike(loaded):
         assert result["grain_motion"] == loaded.core.normalize_settings(raw, "color_fx_film_grain")["grain_motion"], raw
 
 
+def test_grain_type_is_normalized_alike(loaded):
+    raws = [{"grain_type": t} for t in (*loaded.fx.GRAIN_TYPES, "Uniform", "blue", "", None)]
+    results = js([["color_fx_film_grain", raw] for raw in raws])["results"]
+    for raw, result in zip(raws, results, strict=True):
+        assert result["grain_type"] == loaded.core.normalize_settings(raw, "color_fx_film_grain")["grain_type"], raw
+
+
 LINEAR_CURVES = [
     [[0.0, 0.1], [1.0, 0.9]],
     [[0.0, 0.0], [0.5, 0.8], [1.0, 1.0]],

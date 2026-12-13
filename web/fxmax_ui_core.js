@@ -8,7 +8,7 @@ export const MODE_COLORS = ["Luma", "RGB"];
 export const BLEND_MODES = ["Overlay", "SoftLight"];
 export const DEFAULT_CURVES = { rgb: [[0,0],[1,1]], r: [[0,0],[1,1]], g: [[0,0],[1,1]], b: [[0,0],[1,1]] };
 export const DEFAULT_CURVES_JSON = JSON.stringify(DEFAULT_CURVES);
-export const GRAIN_TYPES = ["gaussian", "poisson", "perlin"];
+export const GRAIN_TYPES = ["gaussian", "poisson", "perlin", "uniform", "laplacian"];
 export const GRAIN_MOTIONS = ["Per frame", "Static"];
 
 export const DEFAULT_SETTINGS = {
@@ -231,6 +231,50 @@ export function curveLut(points, mode = "Smooth") {
     }
   }
   return lut;
+}
+
+// Despite the name the result is uniform in [-0.5, 0.5]: the last XOR leaves a signed integer. So
+// grainNoise is centred on -1, not 0, which darkens the preview of the older grain types.
+function grainRand01(x, y, channel, seed) {
+  let n = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(channel | 0, 1442695041) + Math.imul(seed | 0, 1274126177)) >>> 0;
+  n ^= n >>> 13;
+  n = Math.imul(n, 1274126177) >>> 0;
+  n ^= n >>> 16;
+  return n / 4294967295;
+}
+
+function grainNoise(x, y, channel, seed) {
+  // Somme de deux uniformes : distribution triangulaire stable et légère.
+  return (grainRand01(x, y, channel, seed) + grainRand01(x + 17, y - 31, channel + 7, seed + 101) - 1);
+}
+
+// One value of the preview's grain, deviation 0.4; approximate, not the render's noise.
+export function filmPreviewNoise(x, y, channel, seed, type, luma = 0.5) {
+  if (type === "perlin") {
+    let amp = 1;
+    let total = 0;
+    let maxAmp = 0;
+    for (let o = 0; o < 4; o++) {
+      const scale = 8 / Math.pow(2, o);
+      const nx = Math.floor(x / Math.max(1, scale));
+      const ny = Math.floor(y / Math.max(1, scale));
+      total += grainNoise(nx, ny, channel + o * 11, seed + o * 37) * amp;
+      maxAmp += amp;
+      amp *= 0.5;
+    }
+    return total / Math.max(1e-6, maxAmp);
+  }
+  // The render normalizes every type to one deviation; these match the 0.408 of grainNoise.
+  if (type === "uniform") return grainRand01(x, y, channel, seed) * Math.SQRT2;
+  if (type === "laplacian") {
+    const u = grainRand01(x, y, channel, seed);
+    return -Math.sign(u) * Math.log(Math.max(1e-6, 1 - 2 * Math.abs(u))) / Math.sqrt(12);
+  }
+  if (type === "poisson") {
+    const shot = 0.45 + Math.sqrt(clamp(luma, 0, 1)) * 0.55;
+    return grainNoise(x, y, channel, seed) * shot;
+  }
+  return grainNoise(x, y, channel, seed);
 }
 
 export function curvesToJson(curves) {

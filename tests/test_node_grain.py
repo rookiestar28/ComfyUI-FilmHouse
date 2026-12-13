@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import fixtures
 import golden_cases
+import numpy as np
 import pytest
 import torch
 
-GRAIN_TYPES = ("gaussian", "poisson", "perlin")
+GRAIN_TYPES = ("gaussian", "poisson", "perlin", "uniform", "laplacian")
 
 
 def run(loaded, image, **settings):
@@ -61,3 +62,26 @@ def test_grain_motion_is_normalized(loaded):
 def test_bundled_film_grain_presets_load_with_the_default(loaded):
     for name in loaded.core._preset_names("color_fx_film_grain"):
         assert loaded.core.load_preset(name, "color_fx_film_grain")["grain_motion"] == "Per frame", name
+
+
+@pytest.mark.parametrize(("grain_type", "excess_kurtosis"), [("gaussian", 0.0), ("uniform", -1.2), ("laplacian", 3.0)])
+def test_grain_map_statistics(loaded, grain_type, excess_kurtosis):
+    sampler = loaded.fx._IID_SAMPLERS[grain_type]
+    grain = loaded.fx._generate_iid_grain(1024, 1024, 1, 1.0, np.random.default_rng(12345), sampler)
+    values = grain.astype(np.float64).ravel()
+    assert abs(values.mean()) <= 0.02 and abs(values.std() - 1) <= 0.02
+    centred = values - values.mean()
+    assert abs((centred**4).mean() / (centred**2).mean() ** 2 - 3 - excess_kurtosis) <= 0.3
+
+
+def test_every_grain_type_is_a_setting_and_differs(loaded):
+    assert GRAIN_TYPES == loaded.fx.GRAIN_TYPES
+    frames = clip(1)
+    renders = [run(loaded, frames, grain_type=grain_type) for grain_type in GRAIN_TYPES]
+    for index, grain_type in enumerate(GRAIN_TYPES):
+        assert (
+            loaded.core.normalize_settings({"grain_type": grain_type}, "color_fx_film_grain")["grain_type"]
+            == grain_type
+        )
+        assert all(not torch.equal(renders[index], other) for other in renders[index + 1 :])
+    assert loaded.core.normalize_settings({"grain_type": "blue"}, "color_fx_film_grain")["grain_type"] == "poisson"

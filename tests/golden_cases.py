@@ -239,7 +239,7 @@ def _boundary_cases(node_type: str) -> list[Case]:
             Case("linear_multi_point", {"curve_mode": "Linear", "all_curves_json": _curves(s_curve)}),
         ]
     if node_type == "color_fx_film_grain":
-        grain_types = ("gaussian", "poisson", "perlin")
+        grain_types = ("gaussian", "poisson", "perlin", "uniform", "laplacian")
         return [
             *_value_cases("grain_amount", 0.0, 1.0),
             *_value_cases("grain_size", 0.5, 16.0),
