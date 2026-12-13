@@ -40,60 +40,6 @@ def test_neutral_is_identity_on_float_input(loaded, node_type):
     np.testing.assert_allclose(image.numpy(), fixtures.array("grad_float"), atol=1e-6)
 
 
-@pin("D4 (M1-01): the alpha channel is dropped")
-@pytest.mark.parametrize("node_type", golden_cases.NODE_TYPES)
-def test_alpha_is_preserved(loaded, node_type):
-    image = run(loaded, node_type, fixture="rgba")[0]
-    assert image.shape[-1] == 4
-    assert torch.equal(image[..., 3], fixtures.tensor("rgba")[..., 3])
-
-
-# How each node type fails on a 1-channel input today. AssertionError means it returns without an
-# error: clarity, texture, unsharp_mask and high_pass return a 0-channel image, the DCTL tone mapper
-# a 1-channel one.
-GRAY1_FAILURES = {
-    "sharpnessmax": RuntimeError,
-    "clarity": AssertionError,
-    "texture": AssertionError,
-    "smart_sharpen": RuntimeError,
-    "unsharp_mask": AssertionError,
-    "high_pass": AssertionError,
-    "color_fx_channel_mixer": IndexError,
-    "color_fx_color_balance": IndexError,
-    "color_fx_css_filters": TypeError,
-    "color_fx_dctl_tone_mapper": AssertionError,
-    "color_fx_hsl": IndexError,
-    "color_fx_matrix_3x3": ValueError,
-    "color_fx_photo_filter": IndexError,
-    "color_fx_vibrance": IndexError,
-    "color_fx_curves": TypeError,
-    "color_fx_film_grain": IndexError,
-}
-
-
-@pytest.mark.parametrize(
-    "node_type",
-    [
-        pytest.param(node_type, marks=pin("D4 (M1-01, OD-6): 1-channel input does not return RGB", raises=error))
-        for node_type, error in GRAY1_FAILURES.items()
-    ],
-)
-def test_gray_input_returns_rgb(loaded, node_type):
-    image = run(loaded, node_type, fixture="gray1")[0]
-    assert image.shape == (1, 64, 96, 3)
-
-
-# Today's silent failures, asserted explicitly: no error, but the colour channels are lost or not
-# expanded. M1-01 removes this test together with the pin above.
-@pytest.mark.parametrize(
-    "node_type, channels",
-    [("clarity", 0), ("texture", 0), ("unsharp_mask", 0), ("high_pass", 0), ("color_fx_dctl_tone_mapper", 1)],
-)
-def test_gray_input_silent_output_today(loaded, node_type, channels):
-    image = run(loaded, node_type, fixture="gray1")[0]
-    assert image.shape == (1, 64, 96, channels)
-
-
 @pin("M1-08: Curves in Linear mode uses only the first two points")
 def test_linear_curve_uses_every_point(loaded):
     points = [[0.0, 0.0], [0.25, 0.1], [0.75, 0.9], [1.0, 1.0]]

@@ -42,6 +42,8 @@ from .utils import (
     ensure_mask_b1hw,
     blur_mask,
     apply_mask_to_effect,
+    split_channels,
+    merge_channels,
 )
 from .color_fx_common import FX_REGISTRY
 
@@ -1095,9 +1097,12 @@ class _PresetAppNodeBase:
 
     def apply(self, image, preset, raw_settings="", mask=None, unique_id=None):
         settings = resolve_node_settings(preset, raw_settings, self.NODE_TYPE)
-        x = ensure_tensor_bchw(image).to(torch.float32)
-        b, c, h, w = x.shape
-        base = x[:, :3, :, :] if c > 3 else x
+        # Effects get exactly 3 channels; alpha must bypass every effect, mask blend and clamp
+        # untouched. Split while the image is still [B,H,W,C]: ensure_tensor_bchw leaves a 2-channel
+        # image unpermuted, which would read its height as the channel axis.
+        rgb_bhwc, alpha = split_channels(image, self.NODE_TYPE)
+        base = ensure_tensor_bchw(rgb_bhwc).to(torch.float32)
+        b, _, h, w = base.shape
 
         effect = apply_settings_for_type(base, settings, self.NODE_TYPE)
 
@@ -1114,8 +1119,9 @@ class _PresetAppNodeBase:
             out_mask = torch.zeros((b, h, w), dtype=base.dtype, device=base.device)
 
         out_bhwc = to_bhwc(out)
-        _store_preview(unique_id, image, out_bhwc, mask_b1hw)
-        return (out_bhwc, out_mask)
+        # The preview has no alpha display: both sides are stored as RGB.
+        _store_preview(unique_id, rgb_bhwc, out_bhwc, mask_b1hw)
+        return (merge_channels(out_bhwc, alpha), out_mask)
 
 
 class Orion4DFXMaxNode(_PresetAppNodeBase):

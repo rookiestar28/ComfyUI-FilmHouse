@@ -1,6 +1,8 @@
 # Orion4D_SharpnessMax/utils.py
 # Shared helpers for sharpness filters.
 import math
+from typing import Optional
+
 import torch
 import torch.nn.functional as F
 
@@ -23,6 +25,32 @@ def to_bhwc(img_bchw: torch.Tensor) -> torch.Tensor:
 
 def clamp01(x: torch.Tensor) -> torch.Tensor:
     return x.clamp(0.0, 1.0)
+
+
+# ---------- Channels ----------
+def split_channels(img_bhwc: torch.Tensor, node_type: str):
+    """A ComfyUI `[B,H,W,C]` image as (RGB, alpha): RGB is `[B,H,W,3]`, alpha `[B,H,W,1]` or None.
+
+    1 and 2 channels are gray and gray + alpha; gray is repeated to RGB. 4 channels are RGBA.
+    """
+    if not isinstance(img_bhwc, torch.Tensor):
+        raise TypeError("Expected torch.Tensor image")
+    if img_bhwc.ndim != 4:
+        raise ValueError("Expected image with shape [B,H,W,C]")
+    channels = img_bhwc.shape[-1]
+    if channels not in (1, 2, 3, 4):
+        raise ValueError(f"{node_type}: the image must have 1, 2, 3 or 4 channels, got {channels}")
+    alpha = img_bhwc[..., -1:] if channels in (2, 4) else None
+    if channels >= 3:
+        return img_bhwc[..., :3], alpha
+    return img_bhwc[..., :1].expand(-1, -1, -1, 3), alpha
+
+
+def merge_channels(rgb_bhwc: torch.Tensor, alpha_bhwc: Optional[torch.Tensor]) -> torch.Tensor:
+    """Put the untouched alpha back behind the processed RGB."""
+    if alpha_bhwc is None:
+        return rgb_bhwc
+    return torch.cat((rgb_bhwc, alpha_bhwc.to(rgb_bhwc.device, rgb_bhwc.dtype)), dim=-1)
 
 # ---------- Gaussian blur ----------
 def get_sigma_from_radius(radius: float) -> float:
