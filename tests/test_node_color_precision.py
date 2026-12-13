@@ -32,8 +32,8 @@ def base_goldens(node_type: str) -> tuple[dict, dict]:
 
 def render(loaded, node_type, settings, fixture="rgb_basic") -> np.ndarray:
     node = loaded.node_class(node_type)()
-    payload = golden_cases.raw_settings(node_type, "golden", settings)
-    return node.apply(fixtures.tensor(fixture), "golden", payload)[0].numpy()
+    preset, payload = golden_cases.node_inputs(loaded, node_type, settings)
+    return node.apply(fixtures.tensor(fixture), preset, payload)[0].numpy()
 
 
 @pytest.mark.parametrize("node_type", sorted(color_reference.REFERENCES))
@@ -161,10 +161,10 @@ def test_legacy_film_grain_reproduces_the_previous_goldens(loaded, monkeypatch):
     legacy_film_grain.install(loaded.fx, loaded.fx_torch, monkeypatch)
     for case in manifest["cases"]:
         node = loaded.node_class(node_type)()
-        payload = golden_cases.raw_settings(node_type, "golden", case["settings"])
+        preset, payload = golden_cases.node_inputs(loaded, node_type, case["settings"])
         for variant in case["variants"]:
             mask = fixtures.tensor(case["mask"]) if variant == "mask" else None
-            out = node.apply(fixtures.tensor(case["fixture"]), "golden", payload, mask=mask)[0].numpy()
+            out = node.apply(fixtures.tensor(case["fixture"]), preset, payload, mask=mask)[0].numpy()
             key = f"{case['name']}|{variant}|image"
             np.testing.assert_allclose(out, arrays[key], atol=1 / 255, rtol=0, err_msg=key)
 

@@ -16,8 +16,8 @@ import torch
 
 def run(loaded, node_type, image, mask=None, unique_id=None):
     node = loaded.node_class(node_type)()
-    payload = golden_cases.raw_settings(node_type, "golden", {})
-    return node.apply(image, "golden", payload, mask=mask, unique_id=unique_id)
+    preset, payload = golden_cases.node_inputs(loaded, node_type, {})
+    return node.apply(image, preset, payload, mask=mask, unique_id=unique_id)
 
 
 def rgba() -> torch.Tensor:

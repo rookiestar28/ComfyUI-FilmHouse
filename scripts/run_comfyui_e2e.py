@@ -50,6 +50,7 @@ PREVIEW_CACHE_SIZE = 8
 STARTUP_TIMEOUT = 180.0
 SERVE_CAP = 1800.0  # seconds a --serve host stays up at most
 PROMPT_TIMEOUT = 60.0
+MISSING_PRESET = "E2E No Such Preset"
 
 
 class EnvironmentFailure(Exception):
@@ -426,33 +427,46 @@ def input_pixels() -> np.ndarray:
     return np.round(fixtures.array("rgb_basic")[0] * 255.0).astype(np.uint8)
 
 
-def queue_and_wait(client: Client, prompt: dict, timeout: float = PROMPT_TIMEOUT) -> dict:
-    queued = client.json("POST", "/prompt", {"prompt": prompt, "client_id": uuid.uuid4().hex})
-    if queued.get("node_errors"):
-        raise LaneFailure(f"prompt rejected: {queued['node_errors']}")
-    prompt_id = queued["prompt_id"]
+def wait_history(client: Client, prompt_id: str, timeout: float = PROMPT_TIMEOUT) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         entry = client.json("GET", f"/history/{prompt_id}").get(prompt_id)
         if entry:
-            status = entry.get("status", {})
-            if status.get("status_str") != "success":
-                raise LaneFailure(f"execution failed: {json.dumps(status)[:800]}")
-            return entry["outputs"]
+            return entry
         time.sleep(0.1)
     raise LaneFailure(f"prompt did not finish in {timeout:.0f} s")
+
+
+def queue_and_wait(client: Client, prompt: dict, timeout: float = PROMPT_TIMEOUT) -> dict:
+    queued = client.json("POST", "/prompt", {"prompt": prompt, "client_id": uuid.uuid4().hex})
+    if queued.get("node_errors"):
+        raise LaneFailure(f"prompt rejected: {queued['node_errors']}")
+    entry = wait_history(client, queued["prompt_id"], timeout)
+    status = entry.get("status", {})
+    if status.get("status_str") != "success":
+        raise LaneFailure(f"execution failed: {json.dumps(status)[:800]}")
+    return entry["outputs"]
+
+
+def queue_refusal(client: Client, prompt: dict, node_id: str) -> tuple[list | None, dict | None]:
+    """(the errors `node_id` is refused with, None), or (None, the history entry) of an accepted prompt."""
+    status, payload = client.request("POST", "/prompt", {"prompt": prompt, "client_id": uuid.uuid4().hex})
+    answer = json.loads(payload)
+    if status == 200:
+        return None, wait_history(client, answer["prompt_id"])
+    return answer.get("node_errors", {}).get(node_id, {}).get("errors", []), None
 
 
 def lane_h1(client: Client, loaded, directories: dict) -> dict:
     Image.fromarray(input_pixels(), "RGB").save(directories["input"] / INPUT_NAME)
     results, failures = [], []
     for node_type, class_type, node_id, case in h1_cases(loaded):
-        raw = golden_cases.raw_settings(node_type, case.preset, case.settings)
+        preset, raw = golden_cases.node_inputs(loaded, node_type, case.settings, case.preset)
         prompt = {
             "1": {"class_type": "LoadImage", "inputs": {"image": INPUT_NAME}},
             node_id: {
                 "class_type": class_type,
-                "inputs": {"image": ["1", 0], "preset": case.preset, "raw_settings": raw},
+                "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw},
             },
             "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": f"e2e_{node_id}"}},
         }
@@ -526,17 +540,17 @@ def lane_h3(client: Client, loaded, directories: dict) -> dict:
         if image_difference(input_pixels(), golden)[0] <= 1:
             raise LaneFailure(f"H3: {node_type} / {case.name} leaves the image as it is, so it proves nothing")
         source_id, node_id = str(200 + 2 * index), str(201 + 2 * index)
-        neutral = golden_cases.raw_settings(source_type, "golden", {})
-        raw = golden_cases.raw_settings(node_type, case.preset, case.settings)
+        source_preset, source_raw = golden_cases.node_inputs(loaded, source_type, {})
+        preset, raw = golden_cases.node_inputs(loaded, node_type, case.settings, case.preset)
         prompt = {
             "1": {"class_type": "LoadImage", "inputs": {"image": INPUT_NAME}},
             source_id: {
                 "class_type": class_types[source_type],
-                "inputs": {"image": ["1", 0], "preset": "golden", "raw_settings": neutral},
+                "inputs": {"image": ["1", 0], "preset": source_preset, "raw_settings": source_raw},
             },
             node_id: {
                 "class_type": class_types[node_type],
-                "inputs": {"image": ["1", 0], "preset": case.preset, "raw_settings": raw, "mask": [source_id, 1]},
+                "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw, "mask": [source_id, 1]},
             },
             "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": f"e2e_{node_id}"}},
         }
@@ -547,6 +561,73 @@ def lane_h3(client: Client, loaded, directories: dict) -> dict:
             raise LaneFailure(f"H3: {node_type} masked by {source_type}'s MASK output differs by {worst}/255")
         results.append({"node_type": node_type, "mask_from": source_type, "case": case.name, "max": worst})
     return {"chains": results}
+
+
+def lane_h4(client: Client, loaded, directories: dict) -> dict:
+    """The host refuses a wrong link type and a missing preset at queue time; embedded settings render."""
+    Image.fromarray(input_pixels(), "RGB").save(directories["input"] / INPUT_NAME)
+    class_types = {cls.NODE_TYPE: name for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items()}
+    node_type, node_id = "clarity", "300"
+    goldens = golden_cases.read_golden(golden_cases.golden_path(node_type))[1]
+    case = next(c for c in golden_cases.cases_for(loaded, node_type) if c.name.startswith("preset "))
+    first, _ = golden_cases.node_inputs(loaded, node_type, {})
+    # Written out, not asked of the package: the lane also runs against the package before the fix.
+    message = (
+        f"FilmHouse: preset '{MISSING_PRESET}' was not found for Clarity, "
+        "and the workflow has no embedded settings for it."
+    )
+    load = {"class_type": "LoadImage", "inputs": {"image": INPUT_NAME}}
+    latent = {"class_type": "EmptyLatentImage", "inputs": {"width": 64, "height": 64, "batch_size": 1}}
+
+    def prompt(source: dict, preset: str, raw: str) -> dict:
+        return {
+            "1": source,
+            node_id: {
+                "class_type": class_types[node_type],
+                "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw},
+            },
+            "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": "e2e_h4"}},
+        }
+
+    def saved_difference(outputs: dict, name: str) -> int:
+        saved_entry = outputs["2"]["images"][0]
+        path = directories["output"] / saved_entry["subfolder"] / saved_entry["filename"]
+        return image_difference(np.asarray(Image.open(path).convert("RGB")), goldens[f"{name}|nomask|image"][0])[0]
+
+    def refused(source: dict, preset: str, raw: str, error_type: str, text: str) -> dict:
+        errors, entry = queue_refusal(client, prompt(source, preset, raw), node_id)
+        if errors is None:
+            said = f"accepted at queue time, then {entry.get('status', {}).get('status_str')}"
+            if "2" in entry.get("outputs", {}):
+                worst = saved_difference(entry["outputs"], f"preset {first}")
+                said += f"; the saved image is {worst}/255 from the golden of the preset {first}"
+            raise LaneFailure(said)
+        match = next((e for e in errors if e.get("type") == error_type and text in e.get("details", "")), None)
+        if match is None:
+            raise LaneFailure(f"refused without a {error_type} saying {text!r}: {json.dumps(errors)[:600]}")
+        return {"type": error_type, "details": match["details"]}
+
+    def portable() -> dict:
+        raw = golden_cases.raw_settings(node_type, MISSING_PRESET, case.settings)
+        worst = saved_difference(queue_and_wait(client, prompt(load, MISSING_PRESET, raw)), case.name)
+        if worst > 1:
+            raise LaneFailure(f"differs from {case.name} by {worst}/255")
+        return {"case": case.name, "max": worst}
+
+    checks = {
+        "wrong link type": lambda: refused(latent, case.preset, "", "return_type_mismatch", "LATENT"),
+        "missing preset": lambda: refused(load, MISSING_PRESET, "", "custom_validation_failed", message),
+        "embedded settings": portable,
+    }
+    results, failures = {}, []
+    for label, check in checks.items():
+        try:
+            results[label] = check()
+        except LaneFailure as error:
+            failures.append(f"{label}: {error}")
+    if failures:
+        raise LaneFailure("H4: " + "; ".join(failures))
+    return results
 
 
 # ---------------------------------------------------------------- serve
@@ -585,6 +666,8 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
         if not options.gpu_lane:
             lanes["H2"] = lambda: lane_h2(client, loaded, directories, report["lanes"]["H1"])
         lanes["H3"] = lambda: lane_h3(client, loaded, directories)
+        if not options.gpu_lane:
+            lanes["H4"] = lambda: lane_h4(client, loaded, directories)
     for name, lane in lanes.items():
         begin = time.monotonic()
         detail = lane()

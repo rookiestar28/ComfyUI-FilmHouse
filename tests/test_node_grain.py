@@ -14,8 +14,8 @@ GRAIN_TYPES = ("gaussian", "poisson", "perlin", "uniform", "laplacian")
 
 def run(loaded, image, **settings):
     node = loaded.node_class("color_fx_film_grain")()
-    payload = golden_cases.raw_settings("color_fx_film_grain", "golden", settings)
-    return node.apply(image, "golden", payload)[0]
+    preset, payload = golden_cases.node_inputs(loaded, "color_fx_film_grain", settings)
+    return node.apply(image, preset, payload)[0]
 
 
 def clip(frames: int) -> torch.Tensor:

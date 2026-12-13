@@ -15,8 +15,8 @@ import torch
 
 def run(loaded, node_type, settings=None, fixture="rgb_basic", mask=None):
     node = loaded.node_class(node_type)()
-    payload = golden_cases.raw_settings(node_type, "golden", settings or {})
-    return node.apply(fixtures.tensor(fixture), "golden", payload, mask=mask)
+    preset, payload = golden_cases.node_inputs(loaded, node_type, settings or {})
+    return node.apply(fixtures.tensor(fixture), preset, payload, mask=mask)
 
 
 def pin(reason: str, raises=AssertionError):
@@ -59,7 +59,6 @@ def test_large_radius_on_a_small_image(loaded):
     assert image.shape == (1, 64, 96, 3)
 
 
-@pin("D8 (M1-04): a missing preset is silently replaced by another one")
 def test_missing_preset_is_rejected(loaded, presets_dir):
     result = loaded.node_class("clarity").VALIDATE_INPUTS(preset="No Such Preset", raw_settings="")
     assert isinstance(result, str) and "No Such Preset" in result

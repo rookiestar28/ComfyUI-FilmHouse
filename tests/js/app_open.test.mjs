@@ -67,7 +67,10 @@ class Element extends Events {
   blur() {}
 }
 
-async function open(comfyClass, { cachedFrame = true } = {}) {
+// A preset the stand-in server does not have: it answers with another one and says so.
+const GONE = { success: true, name: "Gone", fallback: true, substituted: "Soft Portrait", settings: {} };
+
+async function open(comfyClass, { cachedFrame = true, preset = "Soft Portrait", raw = "" } = {}) {
   const body = new Element("body");
   const window = new Events();
   const document = {
@@ -89,7 +92,8 @@ async function open(comfyClass, { cachedFrame = true } = {}) {
   const requests = [];
   const fetch = async (url, options = {}) => {
     requests.push(`${options.method || "GET"} ${url}`);
-    const reply = { success: true, name: "Soft Portrait", presets: ["Soft Portrait"], settings: {} };
+    const reply = url.includes("/preset/") && url.includes("/Gone?")
+      ? GONE : { success: true, name: "Soft Portrait", presets: ["Soft Portrait"], settings: {} };
     return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) };
   };
   const names = {
@@ -102,15 +106,18 @@ async function open(comfyClass, { cachedFrame = true } = {}) {
     prompt: () => "Mine",
     console: { ...console, warn: () => {} },
   };
-  const openApp = new Function(...Object.keys(names), `${source}\nreturn openSharpnessApp;`)(...Object.values(names));
+  const [openApp, syncFromPreset] = new Function(...Object.keys(names),
+    `${source}\nreturn [openSharpnessApp, syncEmbeddedSettingsFromSelectedPreset];`)(...Object.values(names));
   const node = {
     id: 7, comfyClass, inputs: [], setDirtyCanvas() {},
-    widgets: [{ name: "preset", value: "Soft Portrait", options: { values: [] } }, { name: "raw_settings", value: "" }],
+    widgets: [{ name: "preset", value: preset, options: { values: [] } }, { name: "raw_settings", value: raw }],
   };
   await openApp(node);
   await settle();
   const overlay = body.one("ppx-overlay");
-  return { body, overlay, window, node, requests, message: () => overlay.one("ppx-message").textContent };
+  return {
+    body, overlay, window, node, requests, syncFromPreset, message: () => overlay.one("ppx-message").textContent,
+  };
 }
 
 const classes = [...source.matchAll(/^ {2}(Orion4D_FXMax\w*): \{ nodeType: "(\w+)" \}/gm)].map(([, name, type]) => [name, type]);
@@ -203,4 +210,29 @@ test("without a frame the APP shows the empty card and no preview badge", async 
   assert.equal(overlay.one("ppx-resolution").textContent, "No cached frame yet");
   assert.equal(overlay.one("ppx-parity").hidden, true);
   assert.equal(message(), "Waiting for an input");
+});
+
+const NOTICE = "Preset \u201cGone\u201d was not found. Showing \u201cSoft Portrait\u201d instead.";
+
+test("a missing preset is named when another one takes its place", async () => {
+  const { overlay, node } = await open("Orion4D_FXMax_Clarity", { preset: "Gone" });
+  assert.equal(overlay.all("ppx-notice")[0].textContent, NOTICE);
+  assert.equal(node.widgets[0].value, "Soft Portrait");
+  assert.equal(JSON.parse(node.widgets[1].value).preset, "Soft Portrait");
+});
+
+test("embedded settings stay, and nothing is replaced, when their preset is missing here", async () => {
+  const embedded = JSON.stringify({ version: 6, node_type: "clarity", preset: "Gone", settings: { clarity_strength: 0.8 } });
+  const { overlay, node } = await open("Orion4D_FXMax_Clarity", { preset: "Gone", raw: embedded });
+  assert.equal(overlay.all("ppx-notice")[0].textContent, "");
+  assert.equal(node.widgets[0].value, "Gone");
+  assert.equal(node.widgets[1].value, embedded);
+});
+
+// Embedding a substitute under the missing name would get past the queue's refusal.
+test("picking a missing preset on the node embeds nothing", async () => {
+  const { node, syncFromPreset } = await open("Orion4D_FXMax_Clarity");
+  const before = node.widgets[1].value;
+  await syncFromPreset(node, { nodeType: "clarity" }, "Gone");
+  assert.equal(node.widgets[1].value, before);
 });

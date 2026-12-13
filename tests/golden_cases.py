@@ -271,6 +271,8 @@ def _preset_settings(loaded: LoadedPackage, node_type: str, name: str) -> dict:
 
 def cases_for(loaded: LoadedPackage, node_type: str) -> list[Case]:
     names = PRESET_NAMES[node_type] + GENERATED_PRESET_NAMES.get(node_type, ())
+    # `neutral` has no settings, so it renders the type's first default preset (node_inputs), not neutral
+    # settings; so do the other cases without settings.
     cases = [Case("neutral", variants=("nomask", "mask"))]
     cases += [Case(f"preset {name}", _preset_settings(loaded, node_type, name), preset=name) for name in names]
     cases += _boundary_cases(node_type)
@@ -283,13 +285,27 @@ def raw_settings(node_type: str, preset: str, settings: dict) -> str:
     return json.dumps({"version": 6, "node_type": node_type, "preset": preset, "settings": settings})
 
 
+def node_inputs(loaded: LoadedPackage, node_type: str, settings: dict, preset: str = "golden") -> tuple[str, str]:
+    """The `preset` and `raw_settings` a node is run with.
+
+    Empty settings are not embedded settings, so the node reads a preset file: name the type's first
+    default preset. A preset that does not exist is refused.
+    """
+    if not settings:
+        preset = next(iter(loaded.core.DEFAULT_PRESETS[node_type]))
+        bundled = REPO_ROOT / "presets" / PRESET_FOLDERS[node_type] / f"{preset}.json"
+        assert bundled.is_file(), f"{node_type}: {preset} is not a bundled preset"
+    return preset, raw_settings(node_type, preset, settings)
+
+
 def run_case(loaded: LoadedPackage, node_type: str, case: Case, variant: str) -> tuple[np.ndarray, np.ndarray]:
     """Run one case through the node's apply(), the same entry point ComfyUI calls."""
     node = loaded.node_class(node_type)()
+    preset, payload = node_inputs(loaded, node_type, case.settings, case.preset)
     image, mask = node.apply(
         fixtures.tensor(case.fixture),
-        case.preset,
-        raw_settings(node_type, case.preset, case.settings),
+        preset,
+        payload,
         mask=fixtures.tensor(case.mask) if variant == "mask" else None,
     )
     return image.detach().cpu().numpy().copy(), mask.detach().cpu().numpy().copy()

@@ -1,14 +1,15 @@
 """A stand-in for ComfyUI's main.py, so the E2E harness can be tested without a host.
 
 It implements only what the harness uses: startup arguments, loading the node package from
---base-directory, /system_stats, /object_info, /prompt, /history, LoadImage, SaveImage, and the
-package's own routes. Passing against it says nothing about a real host.
+--base-directory, /system_stats, /object_info, /prompt (with the refusals the lanes look for),
+/history, LoadImage, EmptyLatentImage, SaveImage, and the package's own routes. Passing against it says nothing about a real host.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import inspect
 import sys
 import types
 import uuid
@@ -47,6 +48,31 @@ def main() -> None:
     print(f"Import times for custom nodes:\n   0.0 seconds: {package_dir}", flush=True)
     history: dict = {}
 
+    def node_errors(prompt: dict) -> dict:
+        """The host's rules for a link's type and for VALIDATE_INPUTS, as far as the lanes use them."""
+        core_outputs = {"LoadImage": ("IMAGE", "MASK"), "EmptyLatentImage": ("LATENT",)}
+        errors: dict = {}
+        for node_id, node in prompt.items():
+            cls = classes.get(node["class_type"])
+            if cls is None:
+                continue
+            declared = {**cls.INPUT_TYPES()["required"], **cls.INPUT_TYPES().get("optional", {})}
+            arguments = inspect.getfullargspec(cls.VALIDATE_INPUTS).args
+            found = []
+            for name, value in node["inputs"].items():
+                if not isinstance(value, list) or "input_types" in arguments:
+                    continue
+                source = prompt[value[0]]["class_type"]
+                received = (core_outputs.get(source) or classes[source].RETURN_TYPES)[value[1]]
+                if received != declared[name][0]:
+                    found.append({"type": "return_type_mismatch", "details": f"{name}, {received} mismatch"})
+            verdict = cls.VALIDATE_INPUTS(preset=node["inputs"]["preset"], raw_settings=node["inputs"]["raw_settings"])
+            if verdict is not True:
+                found.append({"type": "custom_validation_failed", "details": f"preset - {verdict}"})
+            if found:
+                errors[node_id] = {"errors": found}
+        return errors
+
     def execute(prompt: dict) -> dict:
         results: dict = {}
         saved: dict = {}
@@ -84,8 +110,13 @@ def main() -> None:
 
     @routes.post("/prompt")
     async def queue_prompt(request):
+        prompt = (await request.json())["prompt"]
+        errors = node_errors(prompt)
+        if errors:
+            body = {"error": {"type": "prompt_outputs_failed_validation"}, "node_errors": errors}
+            return web.json_response(body, status=400)
         prompt_id = uuid.uuid4().hex
-        outputs_by_node = execute((await request.json())["prompt"])
+        outputs_by_node = execute(prompt)
         history[prompt_id] = {"outputs": outputs_by_node, "status": {"status_str": "success", "completed": True}}
         return web.json_response({"prompt_id": prompt_id, "node_errors": {}})
 

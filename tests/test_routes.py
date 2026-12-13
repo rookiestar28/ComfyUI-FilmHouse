@@ -6,6 +6,7 @@ import asyncio
 import io
 
 import fixtures
+import golden_cases
 import numpy as np
 import pytest
 import torch
@@ -120,7 +121,8 @@ def test_deleting_every_preset_restores_one_default(loaded, presets_dir):
 @pytest.mark.parametrize("kind", ["original", "processed", "mask", "bogus"])
 def test_preview_image(loaded, presets_dir, preview_cache, kind):
     node = loaded.node_class("clarity")()
-    node.apply(fixtures.tensor("rgb_basic"), "golden", "", mask=fixtures.tensor("mask_soft"), unique_id="7")
+    preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
+    node.apply(fixtures.tensor("rgb_basic"), preset, payload, mask=fixtures.tensor("mask_soft"), unique_id="7")
 
     async def scenario(client):
         response = await client.get(f"{BASE}/image/7?kind={kind}")
@@ -144,7 +146,8 @@ def test_preview_missing(loaded, preview_cache):
 
 
 def test_preview_status_without_mask(loaded, presets_dir, preview_cache):
-    loaded.node_class("clarity")().apply(fixtures.tensor("rgb_basic"), "golden", "", unique_id="3")
+    preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
+    loaded.node_class("clarity")().apply(fixtures.tensor("rgb_basic"), preset, payload, unique_id="3")
 
     async def scenario(client):
         mask = await client.get(f"{BASE}/image/3?kind=mask")
@@ -156,8 +159,9 @@ def test_preview_status_without_mask(loaded, presets_dir, preview_cache):
 
 def test_preview_cache_keeps_at_most_eight_entries(loaded, presets_dir, preview_cache):
     node = loaded.node_class("texture")()
+    preset, payload = golden_cases.node_inputs(loaded, "texture", {})
     for index in range(10):
-        node.apply(fixtures.tensor("rgb_basic"), "golden", "", unique_id=str(index))
+        node.apply(fixtures.tensor("rgb_basic"), preset, payload, unique_id=str(index))
     assert list(preview_cache) == [str(index) for index in range(2, 10)]
 
 
@@ -166,7 +170,8 @@ def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_
     monkeypatch.setattr(loaded.core, "PREVIEW_CACHE_MAX_BYTES", 200_000)
     frames = torch.cat([fixtures.tensor("rgb_basic") * (1.0 - index / 10) for index in range(8)])
     masks = torch.cat([fixtures.tensor("mask_soft") * (1.0 - index / 10) for index in range(8)])
-    out, _ = loaded.node_class("clarity")().apply(frames, "golden", "", mask=masks, unique_id="9")
+    preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
+    out, _ = loaded.node_class("clarity")().apply(frames, preset, payload, mask=masks, unique_id="9")
 
     entry = preview_cache["9"]
     assert {kind: value.shape[0] for kind, value in entry.items()} == {"original": 1, "processed": 1, "mask": 1}

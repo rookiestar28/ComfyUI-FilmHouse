@@ -17,7 +17,7 @@
 | Settings, `raw_settings`, fingerprints, `IS_CHANGED`, preset names | `test_settings.py` | covered |
 | HTTP routes and preview cache | `test_routes.py` | covered with a fake `server` module |
 | Import without ComfyUI, public node contract | `test_import.py`, gate stage `import` | covered |
-| Known defects | `test_known_defects.py` | pinned |
+| Former known defects (no open pin) | `test_known_defects.py` | covered |
 | Web script syntax | gate stage `web` | syntax only |
 | APP numeric fields: parsing, clamping, arrow steps, labels | gate stage `js` (`tests/js/`) | covered; needs Node.js |
 | JS settings normalization against Python (ranges, fallbacks, integer keys), no slider left | `test_ui_core.py` | covered; needs Node.js |
@@ -37,6 +37,8 @@
 | `Fast` grain on a GPU equal to the CPU bit for bit | `scripts/check_gpu_goldens.py` in a booked window | manual |
 | Every golden on a GPU, within 1e-4 | `scripts/check_gpu_goldens.py` in a booked window | manual; its CPU self-check is in `test_node_device.py` |
 | APP behavior in a browser | `tests/E2E_TESTING_SOP.md` section 8, on a `--serve` host | manual |
+| Input validation: signature, the three preset outcomes, the message and its titles, `apply`, `IS_CHANGED`, the routes' `fallback` flag, the APP notice | `test_node_validation.py`, `js/preset_fallback.test.mjs` | covered |
+| The host refuses a wrong link type and a missing preset at queue time | lane H4 (`scripts/run_comfyui_e2e.py`) | needs a host window; the lane itself is tested against the fake host |
 | Browser preview against the Python render | none | not covered |
 | Real ComfyUI host: registration, one workflow per node type, preset and preview routes | `scripts/run_comfyui_e2e.py`, gate option `--with-host` | covered on CPU, one approved host revision; not part of the default gate |
 | Harness logic without a host | `test_e2e_harness.py` | covered against a stand-in host |

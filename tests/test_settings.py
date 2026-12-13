@@ -108,11 +108,6 @@ def test_is_changed(loaded, presets_dir):
     assert node.IS_CHANGED(image, "P", "").startswith("clarity:P.json:")
 
 
-def test_validate_inputs_accepts_any_preset(loaded):
-    # Characterizes today's behavior; M1-04 changes it (see test_known_defects.py).
-    assert loaded.node_class("clarity").VALIDATE_INPUTS(preset="anything", raw_settings="") is True
-
-
 @pytest.mark.parametrize(
     "name, expected",
     [

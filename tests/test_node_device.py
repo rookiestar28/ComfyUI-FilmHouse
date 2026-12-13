@@ -23,8 +23,8 @@ ACCELERATOR = torch.device("meta")  # any device whose type is not "cpu"
 
 def run(loaded, node_type, image, mask=None, settings=None):
     node = loaded.node_class(node_type)()
-    payload = golden_cases.raw_settings(node_type, "golden", settings or {})
-    return node.apply(image, "golden", payload, mask=mask)
+    preset, payload = golden_cases.node_inputs(loaded, node_type, settings or {})
+    return node.apply(image, preset, payload, mask=mask)
 
 
 def batch(frames: int = 5) -> torch.Tensor:

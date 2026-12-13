@@ -26,8 +26,8 @@ NEUTRAL = {
 
 def run(loaded, node_type, settings=None, fixture="rgb_basic", mask=None):
     node = loaded.node_class(node_type)()
-    payload = golden_cases.raw_settings(node_type, "golden", settings or {})
-    return node.apply(fixtures.tensor(fixture), "golden", payload, mask=mask)
+    preset, payload = golden_cases.node_inputs(loaded, node_type, settings or {})
+    return node.apply(fixtures.tensor(fixture), preset, payload, mask=mask)
 
 
 @pytest.mark.parametrize("node_type", golden_cases.SHARPNESS_TYPES)

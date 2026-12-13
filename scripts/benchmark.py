@@ -213,7 +213,8 @@ def worker(request: dict) -> int:
         for case in (Case(**item) for item in request["cases"]):
             try:
                 node = loaded.node_class(case.node_type)()
-                payload = golden_cases.raw_settings(case.node_type, PRESET, case.settings)
+                # A case without settings (`default`) renders the type's first default preset.
+                preset, payload = golden_cases.node_inputs(loaded, case.node_type, case.settings, PRESET)
                 base_bytes = memory_bytes()[0]
                 # IMAGE stays on the CPU, as ComfyUI hands it to a node; a GPU case needs the
                 # host's answers, or the sharpness engine would silently compute on the CPU.
@@ -233,7 +234,7 @@ def worker(request: dict) -> int:
                         torch.cuda.synchronize()
                     start = time.perf_counter()
                     with torch.inference_mode():  # as the ComfyUI executor calls a node
-                        node.apply(image, PRESET, payload, unique_id="benchmark")
+                        node.apply(image, preset, payload, unique_id="benchmark")
                     if synchronize[0]:
                         torch.cuda.synchronize()
                     seconds = time.perf_counter() - start

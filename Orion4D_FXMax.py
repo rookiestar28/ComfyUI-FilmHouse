@@ -564,20 +564,72 @@ def normalize_settings(raw: Optional[Dict[str, Any]] = None, node_type: str = "s
     }
 
 
-def load_preset(name: str, node_type: str = "sharpnessmax") -> Dict[str, Any]:
+# The names the APP shows for the node types; a test holds them equal to APP_LAYOUTS in
+# web/fxmax_ui_core.js.
+NODE_TITLES = {
+    "sharpnessmax": "Sharpness",
+    "clarity": "Clarity",
+    "texture": "Texture",
+    "smart_sharpen": "Smart Sharpen",
+    "unsharp_mask": "Unsharp Mask",
+    "high_pass": "High Pass",
+    "color_fx_channel_mixer": "Channel Mixer",
+    "color_fx_color_balance": "Color Balance",
+    "color_fx_css_filters": "CSS Filters",
+    "color_fx_dctl_tone_mapper": "DCTL Tone Mapper",
+    "color_fx_hsl": "HSL",
+    "color_fx_matrix_3x3": "Matrix 3x3",
+    "color_fx_photo_filter": "Photo Filter",
+    "color_fx_vibrance": "Vibrance",
+    "color_fx_curves": "Curves",
+    "color_fx_film_grain": "Film Grain",
+}
+
+
+def _substitute_preset(name: str, node_type: str) -> Optional[str]:
+    """The preset load_preset reads in place of a `name` that has no file; None when it has one."""
     key = _safe_node_type(node_type)
     ensure_presets_dir(key)
-    path = _preset_path(key, name)
-    if not path.exists():
-        names = _preset_names(key)
-        if names:
-            path = _preset_path(key, names[0])
+    if _preset_path(key, name).exists():
+        return None
+    return _preset_names(key)[0]
+
+
+def missing_preset_error(preset: str, raw_settings: Any, node_type: str) -> Optional[str]:
+    """Why the node cannot render with this preset, or None.
+
+    Embedded settings that belong to the node type and preset make the preset file unnecessary.
+    """
+    key = _safe_node_type(node_type)
+    if _raw_settings_matches_preset(raw_settings, preset, key) and _parse_raw_settings(raw_settings, key) is not None:
+        return None
+    if _substitute_preset(preset, key) is None:
+        return None
+    return (f"FilmHouse: preset '{preset}' was not found for {NODE_TITLES[key]}, "
+            "and the workflow has no embedded settings for it.")
+
+
+def load_preset(name: str, node_type: str = "sharpnessmax") -> Dict[str, Any]:
+    """The settings of a preset. A missing one reads as the first preset: for the APP's routes only,
+    which say so; a render goes through resolve_node_settings, which refuses."""
+    key = _safe_node_type(node_type)
+    substitute = _substitute_preset(name, key)
+    path = _preset_path(key, name if substitute is None else substitute)
     try:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
     except Exception:
         data = next(iter(DEFAULT_PRESETS[key].values())).copy()
     return normalize_settings(data, key)
+
+
+def _preset_payload(node_type: str, name: str) -> Dict[str, Any]:
+    """What the APP reads for a preset; `fallback` and `substituted` say that another one was read."""
+    payload = {"node_type": node_type, "name": name, "settings": load_preset(name, node_type)}
+    substitute = _substitute_preset(name, node_type)
+    if substitute is not None:
+        payload.update(fallback=True, substituted=substitute)
+    return payload
 
 
 def save_preset(name: str, settings: Dict[str, Any], node_type: str = "sharpnessmax") -> str:
@@ -645,6 +697,10 @@ def resolve_node_settings(preset: str, raw_settings: Any = "", node_type: str = 
         embedded = _parse_raw_settings(raw_settings, node_type)
         if embedded is not None:
             return embedded
+    # A render never takes another preset's settings for a missing one.
+    error = missing_preset_error(preset, raw_settings, node_type)
+    if error:
+        raise ValueError(error)
     return load_preset(preset, node_type)
 
 
@@ -866,14 +922,12 @@ def register_preview_routes() -> None:
     async def get_orion4d_preset_for_type(request):
         key = _safe_node_type(request.match_info.get("node_type", "sharpnessmax"))
         name = _safe_preset_name(request.match_info.get("preset_name", ""))
-        settings = load_preset(name, key)
-        return web.json_response({"node_type": key, "name": name, "settings": settings})
+        return web.json_response(_preset_payload(key, name))
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/preset/{preset_name}")
     async def get_orion4d_preset(request):
         name = _safe_preset_name(request.match_info.get("preset_name", ""))
-        settings = load_preset(name, "sharpnessmax")
-        return web.json_response({"node_type": "sharpnessmax", "name": name, "settings": settings})
+        return web.json_response(_preset_payload("sharpnessmax", name))
 
     @PromptServer.instance.routes.post("/orion4d_fxmax/preset/{node_type}/{preset_name}")
     async def save_orion4d_preset_for_type(request):
@@ -1079,12 +1133,14 @@ class _PresetAppNodeBase:
     CATEGORY = "Orion4D_FXMax/Sharpness"
 
     @classmethod
-    def VALIDATE_INPUTS(cls, input_types=None, image=None, preset=None, raw_settings="", mask=None, unique_id=None, **kwargs):
-        # Workflows may embed a preset name that no longer exists as a local JSON
-        # file. That is valid when raw_settings contains the actual settings.
-        # Returning True prevents ComfyUI's combo validation from rejecting the
-        # workflow before apply() can read the embedded settings.
-        return True
+    def VALIDATE_INPUTS(cls, preset, raw_settings=""):
+        # Guard: never add `input_types` or `**kwargs` here. ComfyUI reads this signature: either one
+        # silently switches off its link type, range and list checks. `preset` is named to skip only the
+        # list check, because a workflow may name a preset kept on another machine.
+        # A linked value arrives as None: unknown here, so apply() decides.
+        if preset is None or raw_settings is None:
+            return True
+        return missing_preset_error(preset, raw_settings, cls.NODE_TYPE) or True
 
     @classmethod
     def IS_CHANGED(cls, image, preset, raw_settings="", mask=None, unique_id=None, **kwargs):

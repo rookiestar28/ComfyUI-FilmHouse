@@ -141,6 +141,12 @@ async function syncEmbeddedSettingsFromSelectedPreset(node, spec, presetName) {
   if (embeddedSettingsMatchesPreset(node, nodeType, name)) return;
   try {
     const payload = await getPreset(nodeType, name);
+    // Never embed a substitute under the missing name: the node would then render the wrong settings.
+    // Left alone, the queue refuses the node and names the preset.
+    if (payload.fallback) {
+      console.warn(`FilmHouse: ${presetFallbackNotice(name, payload.substituted)}`);
+      return;
+    }
     writeEmbeddedSettings(node, nodeType, payload.name || name, payload.settings || {});
     node.__o4dSharpnessPresetDirty = false;
     node.setDirtyCanvas?.(true, true);
@@ -1646,7 +1652,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   async function loadPresetIntoUI(name) {
     try {
       const payload = await getPreset(nodeType, name);
-      presetName = payload.name || name;
+      // A substitute goes under its own name, and the APP says which preset was missing.
+      presetName = payload.fallback ? payload.substituted : payload.name || name;
       state = normalizeSettings(payload.settings || {}, nodeType);
       presetSelect.value = presetName;
       node.__o4dFxMaxAppIsWritingPreset = true;
@@ -1658,9 +1665,16 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       setPresetDirty(false);
       schedulePreview();
       setStatus(`Preset loaded: ${presetName}`);
+      if (payload.fallback) showPresetFallback(name);
     } catch (err) {
       setStatus(`Unable to load preset: ${String(err.message || err)}`);
     }
+  }
+
+  // In the notice row, not the status line: the preview that follows a load rewrites the status.
+  function showPresetFallback(missing) {
+    const note = presetFallbackNotice(missing, presetName);
+    if (note) notices.show(layout.sections[0].id, note, "error");
   }
 
   async function refreshPresetList(selected = null) {
@@ -1960,7 +1974,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   }
 
   try {
+    const requested = presetName;
     await refreshPresetList(presetName);
+    const missing = presets.includes(requested) ? "" : requested;
     const embedded = readEmbeddedSettings(node, nodeType);
     if (embedded) {
       presetName = embedded.preset || presetName;
@@ -1978,9 +1994,11 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       refreshControlsValues();
 
       let localMatchesEmbedded = false;
+      let localMissing = false;
       try {
         const localPayload = await getPreset(nodeType, presetName);
-        localMatchesEmbedded = settingsAreEqual(localPayload.settings || {}, state, nodeType);
+        localMissing = Boolean(localPayload.fallback);
+        localMatchesEmbedded = !localMissing && settingsAreEqual(localPayload.settings || {}, state, nodeType);
       } catch (_) {
         localMatchesEmbedded = false;
       }
@@ -1989,9 +2007,13 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       schedulePreview();
       setStatus(localMatchesEmbedded
         ? `Embedded workflow settings loaded from preset: ${presetName}.`
-        : `Embedded workflow settings loaded. They differ from the local “${presetName}” preset.`);
+        : localMissing
+          ? `Embedded workflow settings loaded. There is no “${presetName}” preset here.`
+          : `Embedded workflow settings loaded. They differ from the local “${presetName}” preset.`);
+      showPresetFallback(missing);
     } else {
       await loadPresetIntoUI(presetName);
+      showPresetFallback(missing);
     }
   } catch (err) {
     setStatus(`Preset error: ${String(err.message || err)}`);

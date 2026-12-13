@@ -38,7 +38,8 @@ def run(tmp_path, root, *args):
 def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout)
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3"]
+    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4"]
+    assert report["lanes"]["H4"]["embedded settings"]["max"] <= 1
     assert len(report["lanes"]["H3"]["chains"]) == 2
     assert len(report["lanes"]["H1"]["cases"]) == 32
     assert max(case["max"] for case in report["lanes"]["H1"]["cases"]) <= 1
@@ -200,3 +201,23 @@ def test_h3_fails_when_the_mask_switches_the_effect_off(tmp_path, loaded, monkey
     monkeypatch.setattr(e2e, "queue_and_wait", untouched)
     with pytest.raises(e2e.LaneFailure, match="H3: clarity masked by color_fx_vibrance's MASK output"):
         e2e.lane_h3(None, loaded, directories)
+
+
+def test_h4_fails_when_the_host_accepts_what_it_must_refuse(tmp_path, loaded, monkeypatch):
+    directories = {name: tmp_path / name for name in ("input", "output")}
+    for path in directories.values():
+        path.mkdir()
+
+    def accepted(client, prompt, node_id):
+        return None, {"status": {"status_str": "success"}}
+
+    def unused(client, prompt):
+        raise e2e.LaneFailure("not run")
+
+    monkeypatch.setattr(e2e, "queue_refusal", accepted)
+    monkeypatch.setattr(e2e, "queue_and_wait", unused)
+    with pytest.raises(
+        e2e.LaneFailure,
+        match="H4: wrong link type: accepted at queue time, then success; missing preset: accepted at queue time",
+    ):
+        e2e.lane_h4(None, loaded, directories)

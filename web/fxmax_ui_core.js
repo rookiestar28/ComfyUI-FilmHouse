@@ -758,6 +758,12 @@ export function createNoticeBoard() {
   };
 }
 
+// One line for a preset that does not exist here and was replaced by another; "" when none was.
+export function presetFallbackNotice(missing, substituted) {
+  if (!missing || !substituted || missing === substituted) return "";
+  return `Preset “${missing}” was not found. Showing “${substituted}” instead.`;
+}
+
 // Status-bar sizes. A cached frame is already downscaled, so its original size is unknown.
 export function resolutionLabel(tone, natural, preview) {
   if (!preview) return "No cached frame yet";

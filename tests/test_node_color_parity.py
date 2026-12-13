@@ -126,9 +126,9 @@ def test_the_numpy_reference_matches_the_float64_reference(loaded, node_type):
 def test_film_grain_keeps_its_frame_index_across_chunks(loaded, monkeypatch):
     node_type = "color_fx_film_grain"
     node = loaded.node_class(node_type)()
-    payload = golden_cases.raw_settings(node_type, "golden", {})
+    preset, payload = golden_cases.node_inputs(loaded, node_type, {})
     frames = fixtures.tensor("rgb_basic").repeat(5, 1, 1, 1)
-    whole = node.apply(frames, "golden", payload)[0]
+    whole = node.apply(frames, preset, payload)[0]
     monkeypatch.setattr(loaded.core, "frames_per_chunk", lambda device, height, width, count: 2)
-    assert torch.equal(node.apply(frames, "golden", payload)[0], whole)
+    assert torch.equal(node.apply(frames, preset, payload)[0], whole)
     assert not torch.equal(whole[0], whole[2])
