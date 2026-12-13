@@ -210,32 +210,7 @@ export function parseCurvesPayload(value) {
   };
 }
 
-// The preview's lookup table of one curve: 256 values in [0, 1].
-export function curveLut(points, mode = "Smooth") {
-  const pts = normalizeCurvePoints(points);
-  const lut = new Float32Array(256);
-  let j = 0;
-  for (let i = 0; i < 256; i++) {
-    const x = i / 255;
-    while (j < pts.length - 2 && x > pts[j + 1][0]) j++;
-    const p1 = pts[j], p2 = pts[Math.min(j + 1, pts.length - 1)];
-    const span = Math.max(1e-6, p2[0] - p1[0]);
-    const t = clamp((x - p1[0]) / span, 0, 1);
-    if (mode === "Smooth" && pts.length > 2) {
-      const p0 = pts[Math.max(0, j - 1)];
-      const p3 = pts[Math.min(pts.length - 1, j + 2)];
-      const t2 = t * t, t3 = t2 * t;
-      const y = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-      lut[i] = clamp(y, 0, 1);
-    } else {
-      lut[i] = clamp(p1[1] + (p2[1] - p1[1]) * t, 0, 1);
-    }
-  }
-  return lut;
-}
-
-// Despite the name the result is uniform in [-0.5, 0.5]: the last XOR leaves a signed integer. So
-// grainNoise is centred on -1, not 0, which darkens the preview of the older grain types.
+// Despite the name the result is uniform in [-0.5, 0.5]: the last XOR leaves a signed integer.
 function grainRand01(x, y, channel, seed) {
   let n = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(channel | 0, 1442695041) + Math.imul(seed | 0, 1274126177)) >>> 0;
   n ^= n >>> 13;
@@ -246,7 +221,7 @@ function grainRand01(x, y, channel, seed) {
 
 function grainNoise(x, y, channel, seed) {
   // Somme de deux uniformes : distribution triangulaire stable et légère.
-  return (grainRand01(x, y, channel, seed) + grainRand01(x + 17, y - 31, channel + 7, seed + 101) - 1);
+  return grainRand01(x, y, channel, seed) + grainRand01(x + 17, y - 31, channel + 7, seed + 101);
 }
 
 // One value of the preview's grain, deviation 0.4; approximate, not the render's noise.
@@ -613,6 +588,23 @@ export async function previewCacheRoot(backend, nodeId, token, isStored, inRootG
   return inRootGraph ? `${backend}/image/${encodeURIComponent(nodeId)}` : null;
 }
 
+// Where the server says what it stores under a cache root, the source size of the frame included.
+export function previewStatusUrl(root) {
+  return root.includes("/preview/") ? `${root}/status` : root.replace("/image/", "/status/");
+}
+
+// Preview pixels per render pixel: what the settings measured in pixels are multiplied by.
+export function previewScale(previewWidth, frame) {
+  return frame?.width > 0 ? previewWidth / (frame.width * (frame.renderScale ?? 1)) : 1;
+}
+
+// Render pixels per file pixel of a video loader with a custom size; it scales to cover, then crops.
+// A linked size is unknown here, and the source row already says so.
+function loaderScale({ customWidth, customHeight, linked }, width, height) {
+  if (linked.includes("custom_width") || linked.includes("custom_height")) return 1;
+  return Math.max(customWidth > 0 ? customWidth / width : 0, customHeight > 0 ? customHeight / height : 0) || 1;
+}
+
 // The frame the APP should show and the text of its source row. The selected file wins over the
 // server cache: the cache holds the last run's input, which may be a file selected earlier.
 // Each injected loader resolves to {data, width, height} or rejects.
@@ -621,12 +613,14 @@ export async function loadPreviewFrame(source, { loadImage, loadVideo, loadCache
   if (source?.kind === "image" || source?.kind === "video") {
     try {
       const still = source.kind === "image" || source.asImage;
-      const frame = still ? await loadImage(source.url) : await loadVideo(source.url, source.params.startTime);
+      let frame = still ? await loadImage(source.url) : await loadVideo(source.url, source.params.startTime);
       if (source.kind === "image") {
         const label = source.name ? `Connected image · ${source.name}` : "Connected image";
         return { frame, row: { tone: "exact", label, badge: "" } };
       }
       const { exact, note } = describeVideoFrame(source.params, frame.width, frame.height);
+      const renderScale = loaderScale(source.params, frame.width, frame.height);
+      if (renderScale !== 1) frame = { ...frame, renderScale };
       const label = `First frame · ${source.name}`;
       return exact
         ? { frame, row: { tone: "exact", label: `${label} (${source.loader})`, badge: "" } }

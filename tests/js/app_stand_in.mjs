@@ -83,7 +83,7 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
     const { cachedFrame = true, preset = "Soft Portrait", raw = "", token, stored = true } = options;
     // listed: the preset the server has. echoNames: it answers each preset request with the name asked.
     // fetch, and loadImage(url) -> loaded: a real server in place of the stand-in one.
-    const { listed = "Soft Portrait", echoNames = false, apiBase = "", inputs = [], graph, appGraph, sources } = options;
+    const { listed = "Soft Portrait", echoNames = false, apiBase = "", inputs = [], graph, appGraph, sources, size } = options;
     const saved = new Set([listed]);
     const calls = [];
     const images = [];
@@ -123,6 +123,8 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       if (method === "DELETE") saved.delete(name);
       const reply = url.includes("/preset/") && url.includes("/Gone?")
         ? GONE : { success: true, name, presets: echoNames ? [...saved] : [listed], sources, settings: {} };
+      // size: what a status route says about the frame it stores.
+      if (url.includes("/status")) Object.assign(reply, size);
       return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) };
     };
     // The frontend's API client, as far as the APP uses it: every route gets the prefix and /api.

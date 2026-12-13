@@ -1,110 +1,710 @@
-// The APP's preview math: the browser's approximation of the Python render. No DOM, no ComfyUI and no
-// side effects at import: the backend also loads this file on its own, and Node runs it in the tests.
+// The APP's preview math: a mirror of the Python render path. No DOM, no ComfyUI and no side effects at
+// import: the backend also loads this file on its own, and Node runs it in the tests.
 // Images are {data, width, height} with 8-bit RGBA bytes, the layout of ImageData.
-import { clamp, parseCurvesPayload, curveLut, filmPreviewNoise, normalizeSettings } from "./fxmax_ui_core.js";
+//
+// Guard: this mirrors utils.py, color_fx_torch.py and the sharpness functions of Orion4D_FXMax.py.
+// Change both together: tests/js/preview_parity.test.mjs holds the 15 deterministic types to a maximum
+// of 2/255 and a mean of 0.25/255 against the Python output. Values stay floats in [0, 1] until the one
+// rounding at the end; rounding between steps breaks that bound. Film Grain has its own noise and stays
+// an approximation.
+import { clamp, filmPreviewNoise, normalizeSettings } from "./fxmax_ui_core.js";
+
+const EPS = 1e-6;
+// The settings measured in pixels of the render; a preview of another size scales them.
+const PIXEL_SETTINGS = [
+  "texture_radius", "clarity_radius", "sharpen_radius", "smart_radius", "highpass_radius", "mask_blur", "blur",
+  "grain_size", "chromatic_aberration",
+];
+const LUT_SIZE = 65536;
 
 const pixels = (data, width, height) => ({ data, width, height });
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const toByte = (v) => Math.floor(clamp01(v) * 255 + 0.5);
 
-function clampByte(v) {
-  return Math.max(0, Math.min(255, Math.round(v)));
-}
+// ------------------------------------------------------------------------------------- planes
+// A frame is three planes [r, g, b], each a Float32Array of width * height values.
 
-function rgbToHsv255(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const d = max - min;
-  let h = 0;
-  const s = max === 0 ? 0 : d / max;
-  const v = max;
-  if (d !== 0) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h *= 60;
-    if (h < 0) h += 360;
+function toPlanes(image) {
+  const n = image.width * image.height;
+  const planes = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) planes[c][i] = image.data[i * 4 + c] / 255;
   }
-  return [h, s, v];
+  return planes;
 }
 
-function hsvToRgb255(h, s, v) {
-  h = ((h % 360) + 360) % 360;
-  const c = v * s;
-  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
-  const m = v - c;
-  let r1 = 0, g1 = 0, b1 = 0;
-  if (h < 60) [r1, g1, b1] = [c, x, 0];
-  else if (h < 120) [r1, g1, b1] = [x, c, 0];
-  else if (h < 180) [r1, g1, b1] = [0, c, x];
-  else if (h < 240) [r1, g1, b1] = [0, x, c];
-  else if (h < 300) [r1, g1, b1] = [x, 0, c];
-  else [r1, g1, b1] = [c, 0, x];
-  return [clampByte((r1 + m) * 255), clampByte((g1 + m) * 255), clampByte((b1 + m) * 255)];
+function toImage(planes, width, height, alphaSource) {
+  const out = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    for (let c = 0; c < 3; c++) out[i * 4 + c] = toByte(planes[c][i]);
+    out[i * 4 + 3] = alphaSource[i * 4 + 3];
+  }
+  return pixels(out, width, height);
 }
 
-function hueDistanceDeg(a, b) {
-  let d = Math.abs(((a - b + 540) % 360) - 180);
-  return d;
+function mapPlane(a, fn) {
+  const out = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) out[i] = fn(a[i], i);
+  return out;
 }
 
-function hslTargetMask(h, s, target) {
-  if (!target || target === "Master") return 1;
-  const centers = { Reds: 0, Yellows: 60, Greens: 120, Cyans: 180, Blues: 240, Magentas: 300 };
-  const center = centers[target];
-  if (center === undefined) return 1;
-  const sigma = 28;
-  const d = hueDistanceDeg(h, center);
-  const gauss = Math.exp(-(d * d) / (2 * sigma * sigma));
-  return gauss * s;
+// fn(r, g, b, i, set) over every pixel; `set` writes that pixel of the result.
+function mapPixels([r, g, b], fn) {
+  const R = new Float32Array(r.length), G = new Float32Array(r.length), B = new Float32Array(r.length);
+  let i = 0;
+  const set = (x, y, z) => { R[i] = x; G[i] = y; B[i] = z; };
+  for (; i < r.length; i++) fn(r[i], g[i], b[i], i, set);
+  return [R, G, B];
 }
 
+const clampPlanes = (planes) => planes.map((p) => mapPlane(p, clamp01));
 
-export function buildCurvesApplier(curves, mode = "Smooth") {
-  // Build LUTs once per preview render.
-  // v10 accidentally rebuilt the four LUTs for every pixel, which could freeze
-  // the browser on 1400px+ images. This keeps the curve preview O(pixels).
-  const c = parseCurvesPayload(curves);
-  const lutRGB = curveLut(c.rgb, mode);
-  const lutR = curveLut(c.r, mode);
-  const lutG = curveLut(c.g, mode);
-  const lutB = curveLut(c.b, mode);
-  return (r, g, b) => {
-    let rr = lutRGB[clampByte(r)] * 255;
-    let gg = lutRGB[clampByte(g)] * 255;
-    let bb = lutRGB[clampByte(b)] * 255;
-    rr = lutR[clampByte(rr)] * 255;
-    gg = lutG[clampByte(gg)] * 255;
-    bb = lutB[clampByte(bb)] * 255;
-    return [rr, gg, bb];
-  };
+// ------------------------------------------------------------------------- filters (utils.py)
+
+// utils.reflect_pad: the mirror repeats with period 2n - 2, for any pad size.
+export function reflectIndex(i, n) {
+  if (n === 1) return 0;
+  const period = 2 * n - 2;
+  const at = ((i % period) + period) % period;
+  return at >= n ? period - at : at;
 }
 
-function applyCurvesPixel(r, g, b, curves, mode = "Smooth") {
-  return buildCurvesApplier(curves, mode)(r, g, b);
+const edgeIndex = (i, n) => (i < 0 ? 0 : i >= n ? n - 1 : i);
+
+// The centre and one side of a normalized Gaussian cut at `truncate` sigma.
+function gaussianHalf(sigma, truncate) {
+  const radius = Math.floor(truncate * sigma + 0.5);
+  const half = new Float64Array(radius + 1);
+  let sum = 0;
+  for (let d = 0; d <= radius; d++) {
+    half[d] = Math.exp(-(d * d) / (2 * sigma * sigma));
+    sum += d ? 2 * half[d] : half[d];
+  }
+  return half.map((v) => v / sum);
 }
 
-function imageToFloatRGB(imageData) {
-  const src = imageData.data;
-  const out = new Float32Array(imageData.width * imageData.height * 3);
-  for (let p = 0, q = 0; q < out.length; p += 4, q += 3) {
-    out[q] = src[p];
-    out[q + 1] = src[p + 1];
-    out[q + 2] = src[p + 2];
+// A symmetric separable filter; `half[d]` weighs the two pixels d steps away.
+function filterPlane(src, w, h, half, index) {
+  const radius = half.length - 1;
+  const columns = new Float32Array(src.length);
+  const row = new Float64Array(w);
+  for (let y = 0; y < h; y++) {
+    const at = y * w;
+    for (let x = 0; x < w; x++) row[x] = half[0] * src[at + x];
+    for (let d = 1; d <= radius; d++) {
+      const above = index(y - d, h) * w, below = index(y + d, h) * w, weight = half[d];
+      for (let x = 0; x < w; x++) row[x] += weight * (src[above + x] + src[below + x]);
+    }
+    columns.set(row, at);
+  }
+  const out = new Float32Array(src.length);
+  const line = new Float64Array(w + 2 * radius);
+  for (let y = 0; y < h; y++) {
+    const at = y * w;
+    for (let x = -radius; x < w + radius; x++) line[x + radius] = columns[at + index(x, w)];
+    for (let x = 0; x < w; x++) {
+      const middle = x + radius;
+      let sum = half[0] * line[middle];
+      for (let d = 1; d <= radius; d++) sum += half[d] * (line[middle - d] + line[middle + d]);
+      out[at + x] = sum;
+    }
   }
   return out;
 }
 
-function floatRGBToImageData(rgb, w, h, alphaSource) {
-  const out = new Uint8ClampedArray(w * h * 4);
-  for (let px = 0, q = 0, p = 0; px < w * h; px++, q += 3, p += 4) {
-    out[p] = clampByte(rgb[q]);
-    out[p + 1] = clampByte(rgb[q + 1]);
-    out[p + 2] = clampByte(rgb[q + 2]);
-    out[p + 3] = alphaSource ? alphaSource[p + 3] : 255;
-  }
-  return pixels(out, w, h);
+// utils.gaussian_blur with get_sigma_from_radius: reflect padding, cut at 3 sigma.
+export function gaussianBlur(src, w, h, radius) {
+  if (radius <= 0) return src;
+  return filterPlane(src, w, h, gaussianHalf(Math.max(0.15, radius * 0.5 + 0.25), 3), reflectIndex);
 }
 
-export function boxBlurRGB(src, w, h, radius) {
+// utils.box_mean (`size` odd), as running sums: the cost does not grow with the size.
+export function boxMean(src, w, h, size) {
+  const half = (size - 1) / 2;
+  const columns = new Float64Array(src.length);
+  const sum = new Float64Array(w);
+  for (let d = -half; d <= half; d++) {
+    const at = reflectIndex(d, h) * w;
+    for (let x = 0; x < w; x++) sum[x] += src[at + x];
+  }
+  for (let y = 0; y < h; y++) {
+    columns.set(sum, y * w);
+    const add = reflectIndex(y + half + 1, h) * w, drop = reflectIndex(y - half, h) * w;
+    for (let x = 0; x < w; x++) sum[x] += src[add + x] - src[drop + x];
+  }
+  const out = new Float32Array(src.length);
+  const line = new Float64Array(w + 2 * half + 1);
+  for (let y = 0; y < h; y++) {
+    const at = y * w;
+    for (let x = -half; x <= w + half; x++) line[x + half] = columns[at + reflectIndex(x, w)];
+    let total = 0;
+    for (let d = 0; d < size; d++) total += line[d];
+    for (let x = 0; x < w; x++) {
+      out[at + x] = total / (size * size);
+      total += line[x + size] - line[x];
+    }
+  }
+  return out;
+}
+
+const lumaPlane = ([r, g, b]) => mapPlane(r, (v, i) => 0.2126 * v + 0.7152 * g[i] + 0.0722 * b[i]);
+
+// _apply_luma_detail and utils.luma_to_rgb: the luma moves, the chroma follows by one factor.
+function lumaDetail(rgb, luma, detail, amount) {
+  const scale = mapPlane(luma, (l, i) => (clamp01(l + amount * detail[i]) + EPS) / (l + EPS));
+  return rgb.map((p) => mapPlane(p, (v, i) => clamp01(v * scale[i])));
+}
+
+// ---------------------------------------------------------------- sharpness (Orion4D_FXMax.py)
+
+// _texture
+function texture(rgb, w, h, radius, strength, lumaOnly) {
+  if (Math.abs(strength) < 1e-6) return rgb;
+  if (lumaOnly) {
+    const luma = lumaPlane(rgb);
+    // The blur is linear: the luma of the blurred image is the blurred luma.
+    const low = gaussianBlur(luma, w, h, radius);
+    return lumaDetail(rgb, luma, mapPlane(luma, (l, i) => l - low[i]), strength);
+  }
+  return rgb.map((p) => {
+    const low = gaussianBlur(p, w, h, radius);
+    return mapPlane(p, (v, i) => clamp01(v + strength * (v - low[i])));
+  });
+}
+
+// utils.midtone_mask
+function midtoneMask(luma, softness) {
+  const s = Math.max(1e-6, Math.min(0.5, softness));
+  return mapPlane(luma, (l) => {
+    if (l > 0.5 + s || l < 0.5 - s) return 0;
+    return (clamp(Math.cos(((l - 0.5) * Math.PI) / (2 * s)), -1, 1) + 1) / 2;
+  });
+}
+
+// _clarity
+function clarity(rgb, w, h, radius, strength, softness, lumaOnly) {
+  if (Math.abs(strength) < 1e-6) return rgb;
+  const luma = lumaPlane(rgb);
+  const mask = midtoneMask(luma, softness);
+  if (lumaOnly) {
+    const low = gaussianBlur(luma, w, h, radius);
+    return lumaDetail(rgb, luma, mapPlane(luma, (l, i) => (l - low[i]) * mask[i]), strength);
+  }
+  return rgb.map((p) => {
+    const low = gaussianBlur(p, w, h, radius);
+    return mapPlane(p, (v, i) => clamp01(v + strength * ((v - low[i]) * mask[i])));
+  });
+}
+
+// _unsharp
+function unsharp(rgb, w, h, radius, amount, threshold, lumaOnly) {
+  if (amount <= 0) return rgb;
+  const gate = (d) => (threshold > 0 && !(Math.abs(d) > threshold) ? 0 : d);
+  if (lumaOnly) {
+    const luma = lumaPlane(rgb);
+    const low = gaussianBlur(luma, w, h, radius);
+    return lumaDetail(rgb, luma, mapPlane(luma, (l, i) => gate(l - low[i])), amount);
+  }
+  return rgb.map((p) => {
+    const low = gaussianBlur(p, w, h, radius);
+    return mapPlane(p, (v, i) => clamp01(v + amount * gate(v - low[i])));
+  });
+}
+
+// utils.guided_smooth on a luma plane. Python rounds halves to even and then forces an odd size, which
+// ends at the same size as rounding halves up.
+function guidedSmooth(luma, w, h, radius, eps) {
+  let size = Math.max(1, Math.floor(radius + 0.5));
+  if (size % 2 === 0) size += 1;
+  const mean = boxMean(luma, w, h, size);
+  const square = boxMean(mapPlane(luma, (l) => l * l), w, h, size);
+  const a = mapPlane(mean, (m, i) => {
+    const variance = square[i] - m * m;
+    return variance / (variance + eps);
+  });
+  const meanA = boxMean(a, w, h, size);
+  const meanB = boxMean(mapPlane(mean, (m, i) => (1 - a[i]) * m), w, h, size);
+  return mapPlane(luma, (l, i) => meanA[i] * l + meanB[i]);
+}
+
+// _smart
+function smartSharpen(rgb, w, h, s) {
+  if (s.smart_amount <= 0) return rgb;
+  const luma = lumaPlane(rgb);
+  const smooth = guidedSmooth(luma, w, h, Math.max(1, s.smart_radius * 2), 1e-3);
+  const power = Math.max(0.01, 1 - s.reduce_noise);
+  const detail = mapPlane(luma, (l, i) => {
+    let d = l - smooth[i];
+    if (s.reduce_noise > 0) d *= Math.pow(Math.abs(d) / (Math.abs(d) + 0.03), power);
+    return d * (1 - s.fade_shadows * clamp01(1 - l)) * (1 - s.fade_highlights * clamp01(l));
+  });
+  return lumaDetail(rgb, luma, detail, s.smart_amount);
+}
+
+// _high_pass, with utils.blend_overlay, blend_soft_light and apply_opacity
+function highPass(rgb, w, h, s, lumaOnly) {
+  const amount = s.highpass_amount, opacity = s.highpass_opacity, radius = s.highpass_radius;
+  if (amount <= 0 || opacity <= 0) return rgb;
+  const layerOf = (value, low) => mapPlane(value, (v, i) => clamp01(0.5 + amount * (v - low[i])));
+  let shared = null;
+  if (lumaOnly) {
+    const luma = lumaPlane(rgb);
+    shared = layerOf(luma, gaussianBlur(luma, w, h, radius));
+  }
+  const blend = s.highpass_blend === "Overlay"
+    ? (base, top) => (base <= 0.5 ? 2 * base * top : 1 - 2 * (1 - base) * (1 - top))
+    : (base, top) => (1 - 2 * top) * base * base + 2 * top * base;
+  return rgb.map((p) => {
+    const layer = shared ?? layerOf(p, gaussianBlur(p, w, h, radius));
+    return mapPlane(p, (v, i) => clamp01(v * (1 - opacity) + clamp01(blend(v, layer[i])) * opacity));
+  });
+}
+
+// apply_settings_for_type
+function sharpness(rgb, w, h, s, nodeType) {
+  const lumaOnly = s.mode_color === "Luma";
+  if (nodeType === "texture") return texture(rgb, w, h, s.texture_radius, s.texture_strength, lumaOnly);
+  if (nodeType === "clarity") {
+    return clarity(rgb, w, h, s.clarity_radius, s.clarity_strength, s.midtone_softness, lumaOnly);
+  }
+  if (nodeType === "smart_sharpen") return smartSharpen(rgb, w, h, s);
+  if (nodeType === "unsharp_mask") {
+    return unsharp(rgb, w, h, s.sharpen_radius, s.sharpen_amount, s.threshold, lumaOnly);
+  }
+  if (nodeType === "high_pass") return highPass(rgb, w, h, s, lumaOnly);
+
+  const pipeline = s.pipeline;
+  let effect = rgb;
+  if (["Balanced", "Texture + Clarity", "Maximum Stack"].includes(pipeline)) {
+    effect = texture(effect, w, h, s.texture_radius, s.texture_strength, lumaOnly);
+    effect = clarity(effect, w, h, s.clarity_radius, s.clarity_strength, s.midtone_softness, lumaOnly);
+  }
+  if (["Balanced", "USM Only", "Maximum Stack"].includes(pipeline)) {
+    effect = unsharp(effect, w, h, s.sharpen_radius, s.sharpen_amount, s.threshold, lumaOnly);
+  }
+  if (["Balanced", "Smart Only", "Maximum Stack"].includes(pipeline)) effect = smartSharpen(effect, w, h, s);
+  if (["HighPass Only", "Maximum Stack"].includes(pipeline) || (pipeline === "Balanced" && s.highpass_amount > 0)) {
+    effect = highPass(effect, w, h, s, lumaOnly);
+  }
+  return effect;
+}
+
+// ---------------------------------------------------------------- color (color_fx_torch.py)
+
+const luma601 = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+const luma709 = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+// _keep_luma: the factor that gives (r, g, b) the luma of the original pixel.
+function lumaRatio(luma, original, r, g, b, floor) {
+  const now = luma(r, g, b);
+  return now > floor ? original / now : 1;
+}
+
+// _channel_mixer
+function channelMixer(rgb, s) {
+  const red = s.red_source / 100, green = s.green_source / 100, blue = s.blue_source / 100;
+  const output = ["Red", "Green", "Blue"].indexOf(s.output_channel);
+  return mapPixels(rgb, (r, g, b, i, set) => {
+    const mixed = clamp01(r * red + g * green + b * blue + s.constant / 100);
+    let x = r, y = g, z = b;
+    if (s.monochrome) x = y = z = mixed;
+    else if (output === 1) y = mixed;
+    else if (output === 2) z = mixed;
+    else x = mixed;
+    const keep = s.preserve_luminosity && !s.monochrome ? lumaRatio(luma601, luma601(r, g, b), x, y, z, 1e-3) : 1;
+    set(x * keep, y * keep, z * keep);
+  });
+}
+
+// _frame_mean of the 601 luma
+function meanLuma([r, g, b]) {
+  let sum = 0;
+  for (let i = 0; i < r.length; i++) sum += Math.fround(luma601(r[i], g[i], b[i]));
+  return Math.fround(sum / r.length);
+}
+
+// _css_filters
+function cssFilters(rgb, w, h, s) {
+  let out = clampPlanes(rgb);
+  if (s.blur > 0 && Math.floor(4 * s.blur + 0.5) >= 1) {
+    const half = gaussianHalf(s.blur, 4);
+    // _gauss_blur replicates the edges; the Gaussian of utils reflects them.
+    out = out.map((p) => filterPlane(p, w, h, half, edgeIndex));
+  }
+  const each = (fn) => { out = out.map((p) => mapPlane(p, fn)); };
+  const perPixel = (fn) => { out = mapPixels(out, fn); };
+  if (Math.abs(s.brightness - 100) > 0.01) each((v) => clamp01(v * (s.brightness / 100)));
+  if (Math.abs(s.contrast - 100) > 0.01) {
+    const mean = meanLuma(out);
+    each((v) => clamp01(mean + (v - mean) * (s.contrast / 100)));
+  }
+  if (Math.abs(s.saturate - 100) > 0.01) {
+    const amount = s.saturate / 100;
+    perPixel((r, g, b, i, set) => {
+      const gray = luma601(r, g, b);
+      set(clamp01(gray + (r - gray) * amount), clamp01(gray + (g - gray) * amount), clamp01(gray + (b - gray) * amount));
+    });
+  }
+  if (s.grayscale > 0) {
+    const a = s.grayscale / 100;
+    perPixel((r, g, b, i, set) => {
+      const gray = luma601(r, g, b) * a;
+      set(r * (1 - a) + gray, g * (1 - a) + gray, b * (1 - a) + gray);
+    });
+  }
+  if (s.sepia > 0) {
+    const a = s.sepia / 100;
+    perPixel((r, g, b, i, set) => {
+      set(
+        r * (1 - a) + clamp01(r * 0.393 + g * 0.769 + b * 0.189) * a,
+        g * (1 - a) + clamp01(r * 0.349 + g * 0.686 + b * 0.168) * a,
+        b * (1 - a) + clamp01(r * 0.272 + g * 0.534 + b * 0.131) * a,
+      );
+    });
+  }
+  if (Math.abs(s.hue_rotate) > 0.01) {
+    const cos = Math.cos((s.hue_rotate * Math.PI) / 180), sin = Math.sin((s.hue_rotate * Math.PI) / 180);
+    const rows = [
+      [0.213 + 0.787 * cos - 0.213 * sin, 0.715 - 0.715 * cos - 0.715 * sin, 0.072 - 0.072 * cos + 0.928 * sin],
+      [0.213 - 0.213 * cos + 0.143 * sin, 0.715 + 0.285 * cos + 0.140 * sin, 0.072 - 0.072 * cos - 0.283 * sin],
+      [0.213 - 0.213 * cos - 0.787 * sin, 0.715 - 0.715 * cos + 0.715 * sin, 0.072 + 0.928 * cos + 0.072 * sin],
+    ];
+    const row = ([x, y, z], r, g, b) => clamp01(r * x + g * y + b * z);
+    perPixel((r, g, b, i, set) => set(row(rows[0], r, g, b), row(rows[1], r, g, b), row(rows[2], r, g, b)));
+  }
+  if (s.invert > 0) {
+    const a = s.invert / 100;
+    each((v) => v * (1 - a) + (1 - v) * a);
+  }
+  return out;
+}
+
+// _rgb_to_hsv: hue in degrees, saturation, value.
+function rgbToHsv(r, g, b) {
+  const high = Math.max(r, g, b);
+  const delta = high - Math.min(r, g, b);
+  const saturation = high > 1e-8 ? delta / Math.max(high, 1e-8) : 0;
+  let hue = 0;
+  if (delta > 1e-8) {
+    const rc = (high - r) / delta, gc = (high - g) / delta, bc = (high - b) / delta;
+    hue = r === high ? bc - gc : g === high ? 2 + rc - bc : 4 + gc - rc;
+  }
+  const turn = hue / 6;
+  return [(turn - Math.floor(turn)) * 360, saturation, high];
+}
+
+// _hsv_to_rgb
+function hsvToRgb(hue, saturation, value) {
+  const sector = hue / 60;
+  const whole = Math.floor(sector);
+  const f = sector - whole;
+  const p = value * (1 - saturation);
+  const q = value * (1 - saturation * f);
+  const t = value * (1 - saturation * (1 - f));
+  switch (((whole % 6) + 6) % 6) {
+    case 0: return [value, t, p];
+    case 1: return [q, value, p];
+    case 2: return [p, value, t];
+    case 3: return [p, q, value];
+    case 4: return [t, p, value];
+    default: return [value, p, q];
+  }
+}
+
+const wrap360 = (v) => ((v % 360) + 360) % 360;
+
+// _hue_distance
+function hueDistance(hue, center) {
+  const distance = Math.abs(hue - center) % 360;
+  return Math.min(distance, 360 - distance);
+}
+
+const HUE_FAMILIES = { Reds: 0, Yellows: 60, Greens: 120, Cyans: 180, Blues: 240, Magentas: 300 };
+const HUE_FAMILY_SIGMA = 30;
+
+// _hsl
+function hsl(rgb, s) {
+  if (s.colorize) {
+    const hue = wrap360(s.colorize_hue), saturation = s.colorize_saturation / 100, light = s.lightness / 100;
+    const lift = (v) => clamp01(light > 0 ? v + (1 - v) * light : light < 0 ? v + v * light : v);
+    return mapPixels(rgb, (r, g, b, i, set) => {
+      const [x, y, z] = hsvToRgb(hue, saturation, luma601(r, g, b));
+      set(lift(x), lift(y), lift(z));
+    });
+  }
+  const center = HUE_FAMILIES[s.target];
+  const saturationFactor = s.saturation / 100, lightnessFactor = s.lightness / 100;
+  return mapPixels(rgb, (r, g, b, i, set) => {
+    const [h, sat, value] = rgbToHsv(r, g, b);
+    let mask = 1;
+    if (center !== undefined) {
+      const distance = hueDistance(h, center);
+      mask = Math.exp(-(distance * distance) / (2 * HUE_FAMILY_SIGMA ** 2)) * sat;
+    }
+    let [x, y, z] = hsvToRgb(wrap360(h + s.hue * mask), sat, value);
+    if (Math.abs(saturationFactor) > 1e-6) {
+      // One formula serves both signs of the render's two branches.
+      const gray = luma601(x, y, z), amount = mask * saturationFactor;
+      x = clamp01(x + (x - gray) * amount);
+      y = clamp01(y + (y - gray) * amount);
+      z = clamp01(z + (z - gray) * amount);
+    }
+    if (Math.abs(lightnessFactor) > 1e-6) {
+      const amount = mask * lightnessFactor;
+      const lift = (v) => clamp01(lightnessFactor > 0 ? v + (1 - v) * amount : v + v * amount);
+      x = lift(x);
+      y = lift(y);
+      z = lift(z);
+    }
+    set(x, y, z);
+  });
+}
+
+// _color_balance
+function colorBalance(rgb, s) {
+  const cr = s.cyan_red / 100, mg = s.magenta_green / 100, yb = s.yellow_blue / 100;
+  return mapPixels(rgb, (r, g, b, i, set) => {
+    const luma = luma601(r, g, b);
+    let mask;
+    if (s.adjust_type === "shadows") mask = clamp01(1 - luma / 0.33);
+    else if (s.adjust_type === "highlights") mask = clamp01((luma - 0.67) / 0.33);
+    else mask = clamp01(1 - Math.abs(luma - 0.5) / 0.17);
+    const x = r + cr * mask - mg * 0.5 * mask - yb * 0.5 * mask;
+    const y = g - cr * 0.5 * mask + mg * mask - yb * 0.5 * mask;
+    const z = b - cr * 0.5 * mask - mg * 0.5 * mask + yb * mask;
+    const keep = s.preserve_luminosity ? lumaRatio(luma601, luma, x, y, z, 1e-3) : 1;
+    set(x * keep, y * keep, z * keep);
+  });
+}
+
+// _color_hex and _hex_to_rgb: anything but #RRGGBB is the default color.
+function tintOf(value) {
+  let hex = String(value || "#EC8A3C").trim().toUpperCase();
+  if (!hex.startsWith("#")) hex = `#${hex}`;
+  if (!/^#[0-9A-F]{6}$/.test(hex)) hex = "#EC8A3C";
+  return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
+}
+
+// _photo_filter
+function photoFilter(rgb, s) {
+  const d = s.density / 100;
+  const [tr, tg, tb] = tintOf(s.color_hex);
+  return mapPixels(rgb, (r, g, b, i, set) => {
+    const x = r * (1 - d) + r * (tr * 2) * d;
+    const y = g * (1 - d) + g * (tg * 2) * d;
+    const z = b * (1 - d) + b * (tb * 2) * d;
+    const keep = s.preserve_luminosity ? lumaRatio(luma601, luma601(r, g, b), x, y, z, 1e-3) : 1;
+    set(x * keep, y * keep, z * keep);
+  });
+}
+
+// _vibrance
+function vibrance(rgb, s) {
+  const saturation = (s.saturation / 100) * s.strength, amount = (s.vibrance / 100) * s.strength;
+  return mapPixels(rgb, (r, g, b, i, set) => {
+    const [hue, sat] = rgbToHsv(r, g, b);
+    const factor = Math.max(-1, saturation + amount * (1 - sat));
+    const gray = luma601(r, g, b);
+    let x = r + (r - gray) * factor, y = g + (g - gray) * factor, z = b + (b - gray) * factor;
+    if (s.protect_skin_tones) {
+      const distance = hueDistance(hue, 0);
+      const keep = 0.5 * (distance <= 30 ? 1 - distance / 30 : 0);
+      x = r * keep + x * (1 - keep);
+      y = g * keep + y * (1 - keep);
+      z = b * keep + z * (1 - keep);
+    }
+    set(x, y, z);
+  });
+}
+
+// _curves_json: the points the render reads. Not normalizeCurvePoints, which adds end points for the
+// editor and so changes the tangents of a Smooth curve.
+export function renderCurves(value) {
+  const line = [[0, 0], [1, 1]];
+  let data = value;
+  if (!data || typeof data !== "object") {
+    try { data = JSON.parse(String(value ?? "")); } catch (_) { data = null; }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
+  const number = (v) => (v === null || v === "" ? NaN : Number(v));
+  return Object.fromEntries(["rgb", "r", "g", "b"].map((key) => {
+    const points = [];
+    for (const p of Array.isArray(data[key]) ? data[key] : []) {
+      const [x, y] = Array.isArray(p) ? [number(p[0]), number(p[1])]
+        : p && typeof p === "object" ? [number(p.x ?? 0), number(p.y ?? 0)] : [NaN, NaN];
+      if (Number.isFinite(x) && Number.isFinite(y)) points.push([clamp01(x), clamp01(y)]);
+    }
+    return [key, points.length < 2 ? line : points.sort((a, b) => a[0] - b[0])];
+  }));
+}
+
+// _catmull_rom_table
+function catmullRomTable(pts) {
+  const table = new Float32Array(LUT_SIZE);
+  let segment = 0;
+  for (let i = 0; i < LUT_SIZE; i++) {
+    const x = i / (LUT_SIZE - 1);
+    if (x <= pts[0][0]) table[i] = pts[0][1];
+    else if (x > pts[pts.length - 1][0]) table[i] = pts[pts.length - 1][1];
+    else {
+      // The first segment that holds x, as the render fills each step once.
+      while (x > pts[segment + 1][0]) segment++;
+      const p0 = pts[Math.max(0, segment - 1)], p1 = pts[segment], p2 = pts[segment + 1];
+      const p3 = pts[Math.min(pts.length - 1, segment + 2)];
+      const span = p2[0] - p1[0];
+      const t = span ? (x - p1[0]) / span : 0;
+      table[i] = 0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t
+        + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t ** 2
+        + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t ** 3);
+    }
+  }
+  return table;
+}
+
+// _apply_curve: the function of one curve.
+export function curveFunction(pts, smooth) {
+  if (pts.length === 2) {
+    const [[x0, y0], [x1, y1]] = pts;
+    if (x0 === 0 && y0 === 0 && x1 === 1 && y1 === 1) return (v) => v;
+    const span = x1 - x0 || 1;
+    return (v) => clamp01(v < x0 ? y0 : v > x1 ? y1 : y0 + ((v - x0) / span) * (y1 - y0));
+  }
+  if (!smooth) {
+    const nodes = [];
+    // Of points at the same x the later one wins.
+    for (const [x, y] of pts) {
+      if (nodes.length && Math.abs(x - nodes[nodes.length - 1][0]) < 1e-6) nodes[nodes.length - 1] = [x, y];
+      else nodes.push([x, y]);
+    }
+    if (nodes.length === 1) return () => nodes[0][1];
+    return (v) => {
+      const at = clamp(v, nodes[0][0], nodes[nodes.length - 1][0]);
+      let i = 0;
+      while (i < nodes.length - 2 && at >= nodes[i + 1][0]) i++;
+      const [x0, y0] = nodes[i], [x1, y1] = nodes[i + 1];
+      return clamp01(y0 + (at - x0) * ((y1 - y0) / (x1 - x0)));
+    };
+  }
+  const table = catmullRomTable(pts);
+  return (v) => {
+    const position = Math.fround(v * (LUT_SIZE - 1));
+    const i = Math.min(Math.max(Math.trunc(position), 0), LUT_SIZE - 2);
+    return clamp01(table[i] + (position - i) * (table[i + 1] - table[i]));
+  };
+}
+
+// _curves: each channel's own curve, then the RGB curve.
+function curves(rgb, s, stored) {
+  const points = renderCurves(stored);
+  const smooth = s.curve_mode === "Smooth";
+  const all = curveFunction(points.rgb, smooth);
+  return ["r", "g", "b"].map((key, channel) => {
+    const own = curveFunction(points[key], smooth);
+    return mapPlane(rgb[channel], (v) => all(own(v)));
+  });
+}
+
+// _matrix_3x3
+function matrix(rgb, s) {
+  return mapPixels(rgb, (r, g, b, i, set) => {
+    let x = r * s.m00 + g * s.m01 + b * s.m02 + s.offset_r;
+    let y = r * s.m10 + g * s.m11 + b * s.m12 + s.offset_g;
+    let z = r * s.m20 + g * s.m21 + b * s.m22 + s.offset_b;
+    if (s.preserve_luminosity) {
+      const keep = lumaRatio(luma709, luma709(r, g, b), x, y, z, 1e-6);
+      x *= keep;
+      y *= keep;
+      z *= keep;
+    }
+    x = r + (x - r) * s.strength;
+    y = g + (y - g) * s.strength;
+    z = b + (z - b) * s.strength;
+    if (s.clamp_output) set(clamp01(x), clamp01(y), clamp01(z));
+    else set(x, y, z);
+  });
+}
+
+// _tone_map
+function toneMap(mode, rolloff) {
+  if (mode === "ACES Approx") return (x) => (x * (2.51 * x + 0.03)) / Math.max(x * (2.43 * x + 0.59) + 0.14, 1e-6);
+  if (mode === "Reinhard") return (x) => x / Math.max(x + Math.max(0.001, 1 + rolloff), 1e-6);
+  if (mode === "Cineon-ish") {
+    const k = 4 + rolloff * 4;
+    return (x) => Math.log1p(x * k) / Math.log1p(k);
+  }
+  if (mode === "Filmic Strong") {
+    const shoulder = Math.max(0.001, 0.85 + rolloff * 1.35);
+    return (x) => Math.pow(Math.max(0, 1 - Math.exp(-x / shoulder)), 0.92);
+  }
+  const shoulder = Math.max(0.001, 1 + rolloff * 1.75);
+  return (x) => 1 - Math.exp(-x / shoulder);
+}
+
+// _dctl_tone_mapper
+function toneMapper(rgb, s) {
+  const gain = 2 ** s.exposure, pivot = Math.max(0.001, s.pivot);
+  const curve = toneMap(s.mode, s.highlight_rolloff);
+  const map = (value) => {
+    let v = Math.max(0, value) * gain;
+    if (Math.abs(s.contrast - 1) > 1e-6) v = pivot * Math.pow(Math.max(0, v / pivot), s.contrast);
+    if (Math.abs(s.shadow_lift) > 1e-6) {
+      const shadows = clamp01(1 - v);
+      v = Math.max(0, v + shadows * shadows * s.shadow_lift * 0.25);
+    }
+    v = curve(v);
+    return s.black_floor > 0 ? v * (1 - s.black_floor) + s.black_floor : v;
+  };
+  return mapPixels(rgb, (r, g, b, i, set) => {
+    let x = map(r), y = map(g), z = map(b);
+    if (Math.abs(s.saturation - 1) > 1e-6) {
+      const gray = luma709(x, y, z);
+      let sx = gray + (x - gray) * s.saturation, sy = gray + (y - gray) * s.saturation,
+        sz = gray + (z - gray) * s.saturation;
+      if (s.preserve_luminosity) {
+        const keep = lumaRatio(luma709, gray, sx, sy, sz, 1e-6);
+        sx *= keep;
+        sy *= keep;
+        sz *= keep;
+      }
+      x = sx;
+      y = sy;
+      z = sz;
+    }
+    x = r + (x - r) * s.strength;
+    y = g + (y - g) * s.strength;
+    z = b + (z - b) * s.strength;
+    if (s.clamp_output) set(clamp01(x), clamp01(y), clamp01(z));
+    else set(x, y, z);
+  });
+}
+
+// TORCH_REGISTRY, without Film Grain
+const COLOR_FX = {
+  color_fx_channel_mixer: (rgb, w, h, s) => channelMixer(rgb, s),
+  color_fx_color_balance: (rgb, w, h, s) => colorBalance(rgb, s),
+  color_fx_css_filters: (rgb, w, h, s) => cssFilters(rgb, w, h, s),
+  color_fx_curves: (rgb, w, h, s, settings) => curves(rgb, s, settings.all_curves_json),
+  color_fx_dctl_tone_mapper: (rgb, w, h, s) => toneMapper(rgb, s),
+  color_fx_hsl: (rgb, w, h, s) => hsl(rgb, s),
+  color_fx_matrix_3x3: (rgb, w, h, s) => matrix(rgb, s),
+  color_fx_photo_filter: (rgb, w, h, s) => photoFilter(rgb, s),
+  color_fx_vibrance: (rgb, w, h, s) => vibrance(rgb, s),
+};
+
+// ---------------------------------------------------------------------- mask (utils.py)
+
+// ensure_mask_b1hw, then invert and mask_blur, then apply_mask_to_effect.
+function blendMask(base, effect, mask, w, h, s) {
+  let m = mapPlane(mask, (v) => (s.invert_mask === "Yes" ? 1 - clamp01(v) : clamp01(v)));
+  if (s.mask_blur > 0) m = mapPlane(gaussianBlur(m, w, h, s.mask_blur), clamp01);
+  const strength = clamp01(s.mask_opacity);
+  m = mapPlane(m, (v) => clamp01(v * strength));
+  return effect.map((p, c) => mapPlane(p, (v, i) => clamp01(base[c][i] * (1 - m[i]) + v * m[i])));
+}
+
+// ------------------------------------------------------------- Film Grain (approximate)
+
+function boxBlurRGB(src, w, h, radius) {
   const r = Math.max(0, Math.round(radius));
   const out = new Float32Array(src.length);
   if (r <= 0) {
@@ -156,204 +756,6 @@ export function boxBlurRGB(src, w, h, radius) {
   return out;
 }
 
-function lumaAt(rgb, q) {
-  return (0.2126 * rgb[q] + 0.7152 * rgb[q + 1] + 0.0722 * rgb[q + 2]) / 255;
-}
-
-function applyDetail(rgb, blur, w, h, amount, lumaOnly, threshold = 0, midtone = false, softness = 0.35) {
-  const out = new Float32Array(rgb.length);
-  out.set(rgb);
-  if (Math.abs(amount) < 1e-8) return out;
-
-  for (let px = 0, q = 0; px < w * h; px++, q += 3) {
-    const l = lumaAt(rgb, q);
-    let mid = 1;
-    if (midtone) {
-      const s = Math.max(0.05, Math.min(0.5, softness));
-      const d = Math.abs(l - 0.5);
-      mid = d > s ? 0 : (Math.cos((l - 0.5) * Math.PI / (2 * s)) + 1) / 2;
-    }
-
-    if (lumaOnly) {
-      const bl = lumaAt(blur, q);
-      let d = l - bl;
-      if (Math.abs(d) < threshold) d = 0;
-      const newL = clamp(l + amount * d * mid, 0, 1);
-      const scale = (newL + 1e-6) / (l + 1e-6);
-      out[q] = clamp(rgb[q] * scale, 0, 255);
-      out[q + 1] = clamp(rgb[q + 1] * scale, 0, 255);
-      out[q + 2] = clamp(rgb[q + 2] * scale, 0, 255);
-    } else {
-      let dr = rgb[q] - blur[q];
-      let dg = rgb[q + 1] - blur[q + 1];
-      let db = rgb[q + 2] - blur[q + 2];
-      if (Math.abs(dr) / 255 < threshold) dr = 0;
-      if (Math.abs(dg) / 255 < threshold) dg = 0;
-      if (Math.abs(db) / 255 < threshold) db = 0;
-      out[q] = clamp(rgb[q] + amount * dr * mid, 0, 255);
-      out[q + 1] = clamp(rgb[q + 1] + amount * dg * mid, 0, 255);
-      out[q + 2] = clamp(rgb[q + 2] + amount * db * mid, 0, 255);
-    }
-  }
-  return out;
-}
-
-function applySmart(rgb, blur, w, h, settings) {
-  const out = new Float32Array(rgb.length);
-  out.set(rgb);
-  const amount = settings.smart_amount;
-  if (amount <= 0) return out;
-
-  for (let px = 0, q = 0; px < w * h; px++, q += 3) {
-    const l = lumaAt(rgb, q);
-    const bl = lumaAt(blur, q);
-    let d = l - bl;
-    if (settings.reduce_noise > 0) {
-      const shrink = Math.pow(Math.abs(d) / (Math.abs(d) + 0.03), Math.max(0.01, 1 - settings.reduce_noise));
-      d *= shrink;
-    }
-    const shadows = 1 - l;
-    const highlights = l;
-    d *= (1 - settings.fade_shadows * shadows) * (1 - settings.fade_highlights * highlights);
-    const newL = clamp(l + amount * d, 0, 1);
-    const scale = (newL + 1e-6) / (l + 1e-6);
-    out[q] = clamp(rgb[q] * scale, 0, 255);
-    out[q + 1] = clamp(rgb[q + 1] * scale, 0, 255);
-    out[q + 2] = clamp(rgb[q + 2] * scale, 0, 255);
-  }
-  return out;
-}
-
-function overlay(base, blend) {
-  const b = base / 255;
-  const s = blend / 255;
-  const r = b <= 0.5 ? 2 * b * s : 1 - 2 * (1 - b) * (1 - s);
-  return clamp(r * 255, 0, 255);
-}
-
-function softLight(base, blend) {
-  const b = base / 255;
-  const s = blend / 255;
-  const r = (1 - 2 * s) * b * b + 2 * s * b;
-  return clamp(r * 255, 0, 255);
-}
-
-function applyHighPass(rgb, blur, w, h, settings) {
-  const amount = settings.highpass_amount;
-  const opacity = settings.highpass_opacity;
-  if (amount <= 0 || opacity <= 0) {
-    const unchanged = new Float32Array(rgb.length);
-    unchanged.set(rgb);
-    return unchanged;
-  }
-  const out = new Float32Array(rgb.length);
-  const lumaOnly = settings.mode_color === "Luma";
-
-  for (let px = 0, q = 0; px < w * h; px++, q += 3) {
-    let br, bg, bb;
-    if (lumaOnly) {
-      const d = (lumaAt(rgb, q) - lumaAt(blur, q)) * 255;
-      br = bg = bb = clamp(128 + amount * d, 0, 255);
-    } else {
-      br = clamp(128 + amount * (rgb[q] - blur[q]), 0, 255);
-      bg = clamp(128 + amount * (rgb[q + 1] - blur[q + 1]), 0, 255);
-      bb = clamp(128 + amount * (rgb[q + 2] - blur[q + 2]), 0, 255);
-    }
-    const blendFn = settings.highpass_blend === "Overlay" ? overlay : softLight;
-    const er = blendFn(rgb[q], br);
-    const eg = blendFn(rgb[q + 1], bg);
-    const eb = blendFn(rgb[q + 2], bb);
-    out[q] = clamp(rgb[q] * (1 - opacity) + er * opacity, 0, 255);
-    out[q + 1] = clamp(rgb[q + 1] * (1 - opacity) + eg * opacity, 0, 255);
-    out[q + 2] = clamp(rgb[q + 2] * (1 - opacity) + eb * opacity, 0, 255);
-  }
-  return out;
-}
-
-export function applyMask(base, effect, maskFloat, settings, w, h) {
-  if (!maskFloat) return effect;
-  const out = new Float32Array(effect.length);
-  for (let px = 0, q = 0; px < w * h; px++, q += 3) {
-    let m = maskFloat[px];
-    if (settings.invert_mask === "Yes") m = 1 - m;
-    m = clamp(m * settings.mask_opacity, 0, 1);
-    out[q] = base[q] * (1 - m) + effect[q] * m;
-    out[q + 1] = base[q + 1] * (1 - m) + effect[q + 1] * m;
-    out[q + 2] = base[q + 2] * (1 - m) + effect[q + 2] * m;
-  }
-  return out;
-}
-
-function cssHueRotatePixel(r, g, b, degrees) {
-  if (Math.abs(degrees) <= 0.001) return [r, g, b];
-  const angle = degrees * Math.PI / 180;
-  const cosA = Math.cos(angle);
-  const sinA = Math.sin(angle);
-  const nr = r * (0.213 + 0.787 * cosA - 0.213 * sinA) + g * (0.715 - 0.715 * cosA - 0.715 * sinA) + b * (0.072 - 0.072 * cosA + 0.928 * sinA);
-  const ng = r * (0.213 - 0.213 * cosA + 0.143 * sinA) + g * (0.715 + 0.285 * cosA + 0.140 * sinA) + b * (0.072 - 0.072 * cosA - 0.283 * sinA);
-  const nb = r * (0.213 - 0.213 * cosA - 0.787 * sinA) + g * (0.715 - 0.715 * cosA + 0.715 * sinA) + b * (0.072 + 0.928 * cosA + 0.072 * sinA);
-  return [clamp(nr, 0, 255), clamp(ng, 0, 255), clamp(nb, 0, 255)];
-}
-
-function toneMapDctlChannel(x, s) {
-  let v = Math.max(0, x);
-  v *= Math.pow(2, s.exposure);
-  const pivot = Math.max(0.001, s.pivot || 0.18);
-  if (Math.abs(s.contrast - 1) > 1e-6) v = pivot * Math.pow(Math.max(0, v / pivot), s.contrast);
-  if (Math.abs(s.shadow_lift) > 1e-6) {
-    const shadowMask = Math.pow(clamp(1 - v, 0, 1), 2);
-    v = Math.max(0, v + shadowMask * s.shadow_lift * 0.25);
-  }
-  const rolloff = s.highlight_rolloff;
-  if (s.mode === "ACES Approx") {
-    const a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
-    v = (v * (a * v + b)) / Math.max(v * (c * v + d) + e, 1e-6);
-  } else if (s.mode === "Reinhard") {
-    const k = Math.max(0.001, 1 + rolloff);
-    v = v / Math.max(v + k, 1e-6);
-  } else if (s.mode === "Cineon-ish") {
-    const k = 4 + rolloff * 4;
-    v = Math.log1p(v * k) / Math.log1p(k);
-  } else if (s.mode === "Filmic Strong") {
-    const shoulder = 0.85 + rolloff * 1.35;
-    v = Math.pow(Math.max(0, 1 - Math.exp(-v / Math.max(0.001, shoulder))), 0.92);
-  } else {
-    const shoulder = 1 + rolloff * 1.75;
-    v = 1 - Math.exp(-v / Math.max(0.001, shoulder));
-  }
-  if (s.black_floor > 0) v = v * (1 - s.black_floor) + s.black_floor;
-  return v;
-}
-
-function applyDctlPreviewPixel(r, g, b, s) {
-  const or = r / 255, og = g / 255, ob = b / 255;
-  let mr = toneMapDctlChannel(or, s);
-  let mg = toneMapDctlChannel(og, s);
-  let mb = toneMapDctlChannel(ob, s);
-
-  if (Math.abs(s.saturation - 1) > 1e-6) {
-    const l = 0.2126 * mr + 0.7152 * mg + 0.0722 * mb;
-    let sr = l + (mr - l) * s.saturation;
-    let sg = l + (mg - l) * s.saturation;
-    let sb = l + (mb - l) * s.saturation;
-    if (s.preserve_luminosity) {
-      const nl = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
-      const ratio = nl > 1e-6 ? l / nl : 1;
-      sr *= ratio; sg *= ratio; sb *= ratio;
-    }
-    mr = sr; mg = sg; mb = sb;
-  }
-
-  const strength = clamp(s.strength, 0, 2);
-  let rr = or + (mr - or) * strength;
-  let gg = og + (mg - og) * strength;
-  let bb = ob + (mb - ob) * strength;
-  if (s.clamp_output) {
-    rr = clamp(rr, 0, 1); gg = clamp(gg, 0, 1); bb = clamp(bb, 0, 1);
-  }
-  return [rr * 255, gg * 255, bb * 255];
-}
-
 function applyPreviewHalation(imageData, strength) {
   if (strength <= 0) return imageData;
   const w = imageData.width, h = imageData.height;
@@ -370,8 +772,8 @@ function applyPreviewHalation(imageData, strength) {
   const out = pixels(new Uint8ClampedArray(src), w, h);
   const d = out.data;
   for (let i = 0, q = 0, p = 0; i < w * h; i++, q += 3, p += 4) {
-    d[p] = clampByte(d[p] + blurred[q] * strength);
-    d[p + 1] = clampByte(d[p + 1] + blurred[q] * strength * 0.08);
+    d[p] = toByte((d[p] + blurred[q] * strength) / 255);
+    d[p + 1] = toByte((d[p + 1] + blurred[q] * strength * 0.08) / 255);
   }
   return out;
 }
@@ -387,9 +789,9 @@ function applyPreviewVignette(imageData, strength) {
       const xn = w <= 1 ? 0 : (x / (w - 1)) * 2 - 1;
       const m = 1 - strength * clamp(Math.sqrt(xn * xn + yn * yn), 0, 1);
       const p = (y * w + x) * 4;
-      d[p] = clampByte(d[p] * m);
-      d[p + 1] = clampByte(d[p + 1] * m);
-      d[p + 2] = clampByte(d[p + 2] * m);
+      d[p] = toByte((d[p] * m) / 255);
+      d[p + 1] = toByte((d[p + 1] * m) / 255);
+      d[p + 2] = toByte((d[p + 2] * m) / 255);
     }
   }
   return out;
@@ -445,17 +847,17 @@ function applyPreviewLensDistortion(imageData, strength) {
       const sx = (xn * factor + 1) * 0.5 * (w - 1);
       const sy = (yn * factor + 1) * 0.5 * (h - 1);
       const p = (y * w + x) * 4;
-      d[p] = clampByte(bilinearSampleImageData(src, w, h, sx, sy, 0));
-      d[p + 1] = clampByte(bilinearSampleImageData(src, w, h, sx, sy, 1));
-      d[p + 2] = clampByte(bilinearSampleImageData(src, w, h, sx, sy, 2));
+      d[p] = toByte(bilinearSampleImageData(src, w, h, sx, sy, 0) / 255);
+      d[p + 1] = toByte(bilinearSampleImageData(src, w, h, sx, sy, 1) / 255);
+      d[p + 2] = toByte(bilinearSampleImageData(src, w, h, sx, sy, 2) / 255);
     }
   }
   return out;
 }
 
-function applyFilmGrainPreview(baseImageData, settings) {
-  const s = normalizeSettings(settings, "color_fx_film_grain");
-  let out = pixels(new Uint8ClampedArray(baseImageData.data), baseImageData.width, baseImageData.height);
+// `s` is normalized and scaled already: normalizing again would clamp the scaled values.
+function filmGrain(image, s) {
+  let out = pixels(new Uint8ClampedArray(image.data), image.width, image.height);
   const d = out.data;
   const cell = Math.max(1, Math.round(s.grain_size));
   const seed = Math.round(s.grain_seed || 0);
@@ -477,130 +879,61 @@ function applyFilmGrainPreview(baseImageData, settings) {
       const nr = nL * (1 - saturationMix) + filmPreviewNoise(gx, gy, 1, seed, s.grain_type, l) * saturationMix;
       const ng = nL * (1 - saturationMix) + filmPreviewNoise(gx, gy, 2, seed, s.grain_type, l) * saturationMix;
       const nb = nL * (1 - saturationMix) + filmPreviewNoise(gx, gy, 3, seed, s.grain_type, l) * saturationMix;
-      d[i] = clampByte(r0 + nr * amount * response);
-      d[i + 1] = clampByte(g0 + ng * amount * response);
-      d[i + 2] = clampByte(b0 + nb * amount * response);
+      d[i] = toByte((r0 + nr * amount * response) / 255);
+      d[i + 1] = toByte((g0 + ng * amount * response) / 255);
+      d[i + 2] = toByte((b0 + nb * amount * response) / 255);
     }
   }
 
   out = applyPreviewHalation(out, s.halation_strength);
   out = applyPreviewLensDistortion(out, s.lens_distortion);
   out = applyPreviewVignette(out, s.vignette_strength);
-  out = applyPreviewChromaticAberration(out, s.chromatic_aberration);
-  return out;
+  return applyPreviewChromaticAberration(out, s.chromatic_aberration);
 }
 
-function applySimpleColorPreview(imageData, settings, nodeType) {
+// -------------------------------------------------------------------------------------- entry
+
+/**
+ * The preview of one frame. `mask` holds the MASK input as the node receives it (before invert and
+ * blur), one value per pixel, or null. `scale` is preview pixels per render pixel.
+ */
+export function applyPreviewEffect(image, mask, settings, nodeType = "sharpnessmax", { scale = 1 } = {}) {
   const s = normalizeSettings(settings, nodeType);
-  if (nodeType === "color_fx_film_grain") return applyFilmGrainPreview(imageData, s);
-  let workingData = imageData;
+  // After normalizing: the minimum of a range must not clamp a scaled value.
+  for (const key of PIXEL_SETTINGS) if (key in s) s[key] *= scale;
+  const { width, height } = image;
+  const base = toPlanes(image);
+  let effect;
+  if (nodeType === "color_fx_film_grain") effect = toPlanes(filmGrain(image, s));
+  else if (COLOR_FX[nodeType]) effect = clampPlanes(COLOR_FX[nodeType](base, width, height, s, settings || {}));
+  else effect = clampPlanes(sharpness(base, width, height, s, nodeType));
+  if (mask) effect = blendMask(base, effect, mask, width, height, s);
+  return toImage(effect, width, height, image.data);
+}
 
-  if (nodeType === "color_fx_css_filters" && s.blur > 0) {
-    const blurred = boxBlurRGB(imageToFloatRGB(imageData), imageData.width, imageData.height, Math.max(1, Math.round(s.blur)));
-    workingData = floatRGBToImageData(blurred, imageData.width, imageData.height, imageData.data);
-  }
-
-  const out = pixels(new Uint8ClampedArray(workingData.data), workingData.width, workingData.height);
-  const d = out.data;
-  const satAdjust = (r,g,b,amt) => { const l = 0.299*r + 0.587*g + 0.114*b; return [clampByte(l+(r-l)*amt), clampByte(l+(g-l)*amt), clampByte(l+(b-l)*amt)]; };
-  const curvesApply = nodeType === "color_fx_curves" ? buildCurvesApplier(s.all_curves_json, s.curve_mode) : null;
-
-  for (let i=0;i<d.length;i+=4) {
-    let r=d[i], g=d[i+1], b=d[i+2];
-    if (nodeType === "color_fx_channel_mixer") {
-      let mixed = clampByte(r*s.red_source/100 + g*s.green_source/100 + b*s.blue_source/100 + s.constant*2.55);
-      if (s.monochrome) r=g=b=mixed; else if (s.output_channel === "Red") r=mixed; else if (s.output_channel === "Green") g=mixed; else b=mixed;
-    } else if (nodeType === "color_fx_color_balance") {
-      r += s.cyan_red*1.2 - s.magenta_green*0.6 - s.yellow_blue*0.6; g += s.magenta_green*1.2 - s.cyan_red*0.6 - s.yellow_blue*0.6; b += s.yellow_blue*1.2 - s.cyan_red*0.6 - s.magenta_green*0.6;
-    } else if (nodeType === "color_fx_css_filters") {
-      r *= s.brightness/100; g *= s.brightness/100; b *= s.brightness/100;
-      r = (r-128)*s.contrast/100+128; g=(g-128)*s.contrast/100+128; b=(b-128)*s.contrast/100+128;
-      [r,g,b] = satAdjust(r,g,b,s.saturate/100);
-      if (s.grayscale>0) { const l=0.299*r+0.587*g+0.114*b, a=s.grayscale/100; r=r*(1-a)+l*a; g=g*(1-a)+l*a; b=b*(1-a)+l*a; }
-      if (s.sepia>0) { const a=s.sepia/100, sr=r*.393+g*.769+b*.189, sg=r*.349+g*.686+b*.168, sb=r*.272+g*.534+b*.131; r=r*(1-a)+sr*a; g=g*(1-a)+sg*a; b=b*(1-a)+sb*a; }
-      [r, g, b] = cssHueRotatePixel(r, g, b, s.hue_rotate);
-      if (s.invert>0) { const a=s.invert/100; r=r*(1-a)+(255-r)*a; g=g*(1-a)+(255-g)*a; b=b*(1-a)+(255-b)*a; }
-    } else if (nodeType === "color_fx_hsl") {
-      if (s.colorize === true) {
-        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-        [r, g, b] = hsvToRgb255(s.colorize_hue || 0, clamp(s.colorize_saturation / 100, 0, 1), lum);
-      } else {
-        let [hh, ss, vv] = rgbToHsv255(r, g, b);
-        const mask = hslTargetMask(hh, ss, s.target);
-        hh = (hh + s.hue * mask + 360) % 360;
-        [r, g, b] = hsvToRgb255(hh, ss, vv);
-        [r, g, b] = satAdjust(r, g, b, Math.max(0, 1 + (s.saturation / 100) * mask));
-        if (s.lightness > 0) {
-          const a = (s.lightness / 100) * mask;
-          r = r + (255 - r) * a; g = g + (255 - g) * a; b = b + (255 - b) * a;
-        } else if (s.lightness < 0) {
-          const a = 1 + (s.lightness / 100) * mask;
-          r *= a; g *= a; b *= a;
+/** An image and its mask at half size, each pixel the mean of the block it covers. */
+export function halvePreview(image, mask) {
+  const { data, width, height } = image;
+  const w = Math.max(1, Math.round(width / 2)), h = Math.max(1, Math.round(height / 2));
+  const out = new Uint8ClampedArray(w * h * 4);
+  const small = mask ? new Float32Array(w * h) : null;
+  for (let y = 0; y < h; y++) {
+    const top = Math.floor((y * height) / h), bottom = Math.floor(((y + 1) * height) / h);
+    for (let x = 0; x < w; x++) {
+      const left = Math.floor((x * width) / w), right = Math.floor(((x + 1) * width) / w);
+      const sum = [0, 0, 0, 0, 0];
+      for (let sy = top; sy < bottom; sy++) {
+        for (let sx = left; sx < right; sx++) {
+          const at = sy * width + sx;
+          for (let c = 0; c < 4; c++) sum[c] += data[at * 4 + c];
+          if (mask) sum[4] += mask[at];
         }
       }
-    } else if (nodeType === "color_fx_matrix_3x3") {
-      const nr=r*s.m00+g*s.m01+b*s.m02+s.offset_r*255, ng=r*s.m10+g*s.m11+b*s.m12+s.offset_g*255, nb=r*s.m20+g*s.m21+b*s.m22+s.offset_b*255;
-      r = r*(1-s.strength)+nr*s.strength; g = g*(1-s.strength)+ng*s.strength; b = b*(1-s.strength)+nb*s.strength;
-    } else if (nodeType === "color_fx_photo_filter") {
-      const hex=(s.color_hex||"#FFFFFF").replace("#",""); const tr=parseInt(hex.slice(0,2),16)||255, tg=parseInt(hex.slice(2,4),16)||255, tb=parseInt(hex.slice(4,6),16)||255, a=s.density/100;
-      r=r*(1-a)+(r*tr/128)*a; g=g*(1-a)+(g*tg/128)*a; b=b*(1-a)+(b*tb/128)*a;
-    } else if (nodeType === "color_fx_vibrance") {
-      const max=Math.max(r,g,b), min=Math.min(r,g,b), sat=(max-min)/255; const vib=1+(s.vibrance/100)*(1-sat)*s.strength; const glob=1+s.saturation/100; [r,g,b]=satAdjust(r,g,b,vib*glob);
-    } else if (nodeType === "color_fx_curves") {
-      [r, g, b] = curvesApply(r, g, b);
-    } else if (nodeType === "color_fx_dctl_tone_mapper") {
-      [r, g, b] = applyDctlPreviewPixel(r, g, b, s);
-    }
-    d[i]=clampByte(r); d[i+1]=clampByte(g); d[i+2]=clampByte(b);
-  }
-  return out;
-}
-
-export function applyPreviewEffect(originalImageData, maskFloat, settings, nodeType = "sharpnessmax") {
-  const s = normalizeSettings(settings, nodeType);
-  const w = originalImageData.width;
-  const h = originalImageData.height;
-  const base = imageToFloatRGB(originalImageData);
-  let cur = new Float32Array(base);
-
-  // Color nodes must use the Color FX preview engine. In v1 they fell through
-  // to the generic SharpnessMax branch, so Compare always showed a sharpness
-  // filter instead of the selected color effect.
-  if (String(nodeType || "").startsWith("color_fx_")) {
-    const colorPreview = applySimpleColorPreview(originalImageData, s, nodeType);
-    cur = imageToFloatRGB(colorPreview);
-    cur = applyMask(base, cur, maskFloat, s, w, h);
-    return floatRGBToImageData(cur, w, h, originalImageData.data);
-  }
-
-  const lumaOnly = s.mode_color === "Luma";
-
-  if (nodeType === "texture") {
-    cur = applyDetail(cur, boxBlurRGB(cur, w, h, Math.max(1, s.texture_radius)), w, h, s.texture_strength, lumaOnly);
-  } else if (nodeType === "clarity") {
-    cur = applyDetail(cur, boxBlurRGB(cur, w, h, Math.max(1, s.clarity_radius / 6)), w, h, s.clarity_strength, lumaOnly, 0, true, s.midtone_softness);
-  } else if (nodeType === "smart_sharpen") {
-    cur = applySmart(cur, boxBlurRGB(cur, w, h, Math.max(1, s.smart_radius * 2)), w, h, s);
-  } else if (nodeType === "unsharp_mask") {
-    cur = applyDetail(cur, boxBlurRGB(cur, w, h, Math.max(1, s.sharpen_radius)), w, h, s.sharpen_amount, lumaOnly, s.threshold);
-  } else if (nodeType === "high_pass") {
-    cur = applyHighPass(cur, boxBlurRGB(cur, w, h, Math.max(1, s.highpass_radius)), w, h, s);
-  } else {
-    if (["Balanced", "Texture + Clarity", "Maximum Stack"].includes(s.pipeline)) {
-      cur = applyDetail(cur, boxBlurRGB(cur, w, h, Math.max(1, s.texture_radius)), w, h, s.texture_strength, lumaOnly);
-      cur = applyDetail(cur, boxBlurRGB(cur, w, h, Math.max(1, s.clarity_radius / 6)), w, h, s.clarity_strength, lumaOnly, 0, true, s.midtone_softness);
-    }
-    if (["Balanced", "USM Only", "Maximum Stack"].includes(s.pipeline)) {
-      cur = applyDetail(cur, boxBlurRGB(cur, w, h, Math.max(1, s.sharpen_radius)), w, h, s.sharpen_amount, lumaOnly, s.threshold);
-    }
-    if (["Balanced", "Smart Only", "Maximum Stack"].includes(s.pipeline)) {
-      cur = applySmart(cur, boxBlurRGB(cur, w, h, Math.max(1, s.smart_radius * 2)), w, h, s);
-    }
-    if (["HighPass Only", "Maximum Stack"].includes(s.pipeline) || (s.pipeline === "Balanced" && s.highpass_amount > 0)) {
-      cur = applyHighPass(cur, boxBlurRGB(cur, w, h, Math.max(1, s.highpass_radius)), w, h, s);
+      const count = (bottom - top) * (right - left);
+      const at = y * w + x;
+      for (let c = 0; c < 4; c++) out[at * 4 + c] = Math.round(sum[c] / count);
+      if (mask) small[at] = sum[4] / count;
     }
   }
-
-  cur = applyMask(base, cur, maskFloat, s, w, h);
-  return floatRGBToImageData(cur, w, h, originalImageData.data);
+  return { image: pixels(out, w, h), mask: small };
 }

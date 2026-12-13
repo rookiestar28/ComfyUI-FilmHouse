@@ -28,6 +28,10 @@ from harness import load_package
 MANIFEST = "manifest.json"
 # Their noise generators differ from the preview's, so only statistics of them can be compared.
 STOCHASTIC = frozenset({"color_fx_film_grain"})
+# The settings measured in pixels: a preview of another size multiplies them by its scale.
+PIXEL_SETTINGS = frozenset(
+    {"texture_radius", "clarity_radius", "sharpen_radius", "smart_radius", "highpass_radius", "mask_blur", "blur"}
+)
 
 
 def eight_bit(values: np.ndarray) -> np.ndarray:
@@ -53,38 +57,119 @@ class Writer:
         return self.written[name]
 
 
+def curves(mode: str) -> dict:
+    """Channel curves and an RGB curve that stop short of both ends: order and tangents show."""
+    points = {
+        "rgb": [[0.1, 0.2], [0.5, 0.7], [0.9, 0.8]],
+        "r": [[0.0, 0.0], [0.5, 0.3], [1.0, 1.0]],
+        "g": [[0.0, 0.2], [1.0, 0.8]],
+        "b": [[0.2, 0.0], [0.4, 0.6], [0.6, 0.5], [1.0, 1.0]],
+    }
+    return {"all_curves_json": json.dumps(points), "curve_mode": mode}
+
+
+# What the golden cases do not reach, for the preview only: (node type, name, settings, masked, scale).
+EXTRA_CASES = [
+    (
+        "color_fx_photo_filter",
+        "zero channel",
+        {"color_hex": "#FF8000", "density": 80.0, "preserve_luminosity": False},
+        False,
+        1.0,
+    ),
+    ("color_fx_photo_filter", "zero channel kept luma", {"color_hex": "#00A0FF", "density": 70.0}, False, 1.0),
+    ("color_fx_curves", "all channels smooth", curves("Smooth"), False, 1.0),
+    ("color_fx_curves", "all channels linear", curves("Linear"), False, 1.0),
+    (
+        "smart_sharpen",
+        "mask blurred and inverted",
+        {"smart_amount": 3.0, "mask_blur": 3.0, "invert_mask": "Yes"},
+        True,
+        1.0,
+    ),
+    (
+        "color_fx_color_balance",
+        "mask blurred and inverted",
+        {"cyan_red": 80.0, "mask_blur": 3.0, "invert_mask": "Yes"},
+        True,
+        1.0,
+    ),
+    (
+        "sharpnessmax",
+        "maximum stack at half",
+        {
+            "pipeline": "Maximum Stack",
+            "texture_radius": 4.0,
+            "clarity_radius": 40.0,
+            "sharpen_radius": 6.0,
+            "smart_radius": 6.0,
+            "highpass_radius": 12.0,
+            "highpass_amount": 0.8,
+        },
+        False,
+        0.5,
+    ),
+    ("texture", "at half", {"texture_radius": 6.0, "texture_strength": 0.8}, False, 0.5),
+    ("clarity", "at half", {"clarity_radius": 40.0, "clarity_strength": 0.8}, False, 0.5),
+    ("unsharp_mask", "at half", {"sharpen_radius": 8.0, "sharpen_amount": 2.0}, False, 0.5),
+    ("smart_sharpen", "at half", {"smart_radius": 8.0, "smart_amount": 2.0}, False, 0.5),
+    ("high_pass", "at half", {"highpass_radius": 10.0, "highpass_amount": 1.5}, False, 0.5),
+    ("color_fx_css_filters", "blur at half", {"blur": 6.0}, False, 0.5),
+    ("texture", "mask blur at half", {"texture_strength": 1.0, "mask_blur": 8.0}, True, 0.5),
+]
+
+
 def export(loaded, directory: Path) -> int:
     writer, cases = Writer(directory), []
+
+    def record(node_type, name, variant, settings, preset, fixture, mask_name, scale=1.0):
+        """One case: the APP gets `settings`; Python renders them with the pixel settings scaled."""
+        given = golden_cases.node_inputs(loaded, node_type, settings, preset)
+        resolved = loaded.core.resolve_node_settings(*given, node_type)
+        rendered = given
+        if scale != 1.0:
+            # Every pixel setting, the defaults too: the APP scales the resolved settings.
+            scaled = {k: v * scale if k in PIXEL_SETTINGS else v for k, v in resolved.items()}
+            rendered = golden_cases.node_inputs(loaded, node_type, scaled, preset)
+            if loaded.core.resolve_node_settings(*rendered, node_type) != scaled:
+                raise ValueError(f"{node_type} {name}: a range clamps a setting scaled by {scale}")
+        source = eight_bit(fixtures.array(fixture)[:1])
+        mask = eight_bit(fixtures.array(mask_name)[:1]) if variant == "mask" else None
+        response = loaded.node_class(node_type)().apply(
+            torch.from_numpy(source.copy()),
+            *rendered,
+            mask=None if mask is None else torch.from_numpy(mask.copy()),
+            unique_id="parity",
+        )
+        image = response["result"][0]
+        # The APP gets the mask the preview cache holds, so a wrong one shows in the figures.
+        if mask is not None:
+            token = response["ui"]["orion4d_fxmax_preview"][0]["token"]
+            mask = loaded.core._PREVIEW_CACHE[token]["mask"][0].numpy().astype(np.float32) / 255.0
+        height, width = source.shape[1:3]
+        cases.append(
+            {
+                "node_type": node_type,
+                "name": name,
+                "variant": variant,
+                "settings": resolved,
+                "scale": scale,
+                "width": width,
+                "height": height,
+                "stochastic": node_type in STOCHASTIC,
+                "input": writer.add(f"input {fixture}", as_rgb(source[0])),
+                "mask": None if mask is None else writer.add(f"mask {node_type} {name}", mask[0]),
+                "output": writer.add(f"output {node_type} {name} {variant}", as_rgb(image[0].cpu().numpy())),
+            }
+        )
+
     for node_type in golden_cases.PRESET_FOLDERS:
-        node = loaded.node_class(node_type)()
         for case in golden_cases.cases_for(loaded, node_type):
-            preset, payload = golden_cases.node_inputs(loaded, node_type, case.settings, case.preset)
-            source = eight_bit(fixtures.array(case.fixture)[:1])
             for variant in case.variants:
-                mask = eight_bit(fixtures.array(case.mask)[:1]) if variant == "mask" else None
-                image = node.apply(
-                    torch.from_numpy(source.copy()),
-                    preset,
-                    payload,
-                    mask=None if mask is None else torch.from_numpy(mask.copy()),
-                )["result"][0]
-                height, width = source.shape[1:3]
-                cases.append(
-                    {
-                        "node_type": node_type,
-                        "name": case.name,
-                        "variant": variant,
-                        "settings": loaded.core.resolve_node_settings(preset, payload, node_type),
-                        "width": width,
-                        "height": height,
-                        "stochastic": node_type in STOCHASTIC,
-                        "input": writer.add(f"input {case.fixture}", as_rgb(source[0])),
-                        "mask": None if mask is None else writer.add(f"mask {case.mask}", mask[0]),
-                        "output": writer.add(
-                            f"output {node_type} {case.name} {variant}", as_rgb(image[0].cpu().numpy())
-                        ),
-                    }
-                )
+                record(node_type, case.name, variant, case.settings, case.preset, case.fixture, case.mask)
+    for node_type, name, settings, masked, scale in EXTRA_CASES:
+        variant = "mask" if masked else "nomask"
+        record(node_type, name, variant, settings, "golden", "rgb_large", "mask_large", scale)
     (directory / MANIFEST).write_text(json.dumps({"cases": cases}, indent=1), encoding="utf-8")
     return len(cases)
 

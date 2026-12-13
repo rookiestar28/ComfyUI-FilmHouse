@@ -104,7 +104,7 @@ def stage_js(work: Path, env: dict) -> str:
     env = {**env, "FXMAX_PARITY_DIR": str(export)}
     run([node, "--test", *(suite for suite in suites if suite != parity)], env)
     run_without_skips([node, "--test", "--test-reporter=tap", parity], env)
-    return f"{len(suites)} node:test file(s); preview parity in report mode"
+    return f"{len(suites)} node:test file(s); preview parity enforced"
 
 
 def run_without_skips(command: list, env: dict) -> None:

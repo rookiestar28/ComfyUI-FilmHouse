@@ -831,6 +831,9 @@ def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, proces
     # one), or the whole batch stays alive without being counted by the cap.
     payload: Dict[str, Any] = {
         "node_id": str(unique_id),
+        # The size before downscaling: the APP scales the settings measured in pixels by it.
+        "width": int(original_bhwc.shape[2]),
+        "height": int(original_bhwc.shape[1]),
         "original": _to_uint8(_downscale_bhwc_for_preview(_first_frame(original_bhwc))),
         "processed": _to_uint8(_downscale_bhwc_for_preview(_first_frame(processed_bhwc))),
     }
@@ -860,6 +863,10 @@ def _latest_entry(node_id: str) -> Optional[Dict[str, Any]]:
 
 def _preview_kinds(entry: Optional[Dict[str, Any]]) -> list[str]:
     return sorted(kind for kind in PREVIEW_KINDS if entry and kind in entry)
+
+
+def _preview_size(entry: Optional[Dict[str, Any]]) -> Dict[str, int]:
+    return {} if entry is None else {"width": entry["width"], "height": entry["height"]}
 
 
 def _preview_response(entry: Optional[Dict[str, Any]], kind: str, missing: str):
@@ -942,7 +949,7 @@ def register_preview_routes() -> None:
         entry = _preview_entry(request.match_info.get("token", ""))
         if entry is None:
             return web.Response(status=404, text="No preview is stored for this token.")
-        return web.json_response({"available": _preview_kinds(entry)})
+        return web.json_response({"available": _preview_kinds(entry), **_preview_size(entry)})
 
     # Deprecated, kept for one release: these two serve the latest run of a node id, which may belong
     # to another workflow. The APP asks by token.
@@ -955,7 +962,8 @@ def register_preview_routes() -> None:
     @PromptServer.instance.routes.get("/orion4d_fxmax/status/{node_id}")
     async def get_orion4d_fxmax_status(request):
         node_id = request.match_info.get("node_id", "")
-        return web.json_response({"node_id": node_id, "available": _preview_kinds(_latest_entry(node_id))})
+        entry = _latest_entry(node_id)
+        return web.json_response({"node_id": node_id, "available": _preview_kinds(entry), **_preview_size(entry)})
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/presets/{node_type}")
     async def list_orion4d_presets_for_type(request):
@@ -1212,7 +1220,7 @@ class _PresetAppNodeBase:
         def chunk_for(frames: int) -> int:
             return frames_per_chunk(device, h, w, frames)
 
-        mask_b1hw = None
+        mask_b1hw = input_mask = None
         if mask is not None:
             raw_mask = ensure_mask_b1hw(mask, h, w, device=rgb_bhwc.device, dtype=torch.float32)
             masks = raw_mask.shape[0]
@@ -1230,6 +1238,7 @@ class _PresetAppNodeBase:
                 return part
 
             mask_b1hw = map_frames(prepare, masks, chunk_for(masks), device, out_device)
+            input_mask = raw_mask
 
         def render(start: int, stop: int, target: torch.device) -> torch.Tensor:
             base = ensure_tensor_bchw(rgb_bhwc[start:stop].to(target, torch.float32))
@@ -1248,7 +1257,9 @@ class _PresetAppNodeBase:
             out_mask = mask_b1hw[:, 0, :, :]
 
         # The preview has no alpha display: both sides are stored as RGB.
-        token = _store_preview(unique_id, rgb_bhwc, out_bhwc, mask_b1hw)
+        # Guard: the APP inverts and blurs the mask itself, so it gets the input mask. Storing the
+        # prepared one made its preview invert the mask a second time.
+        token = _store_preview(unique_id, rgb_bhwc, out_bhwc, input_mask)
         # Interim name, like the routes; M6-02 renames them together.
         ui = {} if token is None else {"orion4d_fxmax_preview": [{"token": token}]}
         return {"ui": ui, "result": (merge_channels(out_bhwc, alpha), out_mask)}

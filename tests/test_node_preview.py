@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import re
 
 import fixtures
@@ -90,8 +91,8 @@ def test_two_runs_of_one_node_id_keep_their_own_previews(loaded, presets_dir, pr
     assert np.array_equal(pixels(answers[0][1]), eight_bit(one))
     assert np.array_equal(pixels(answers[1][1]), eight_bit(two))
     assert answers[2][1] == answers[1][1], "the deprecated node-id route shows the latest run"
-    assert answers[3][1] == b'{"available": ["original", "processed"]}'
-    assert answers[4][1] == b'{"available": ["mask", "original", "processed"]}'
+    assert answers[3][1] == b'{"available": ["original", "processed"], "width": 96, "height": 64}'
+    assert answers[4][1] == b'{"available": ["mask", "original", "processed"], "width": 96, "height": 64}'
     assert answers[7][1] == answers[0][1], "an unknown kind reads the original"
 
 
@@ -118,3 +119,26 @@ def test_the_cache_stores_rounded_downscaled_bytes(loaded, preview_cache):
     (entry,) = preview_cache.values()
     assert entry["original"].shape == (1, 512, 1024, 3) and entry["mask"].shape == (1, 1, 512, 1024)
     assert entry["original"].unique().tolist() == [128] and entry["mask"].unique().tolist() == [255]
+
+
+def test_the_cached_mask_is_the_input_mask(loaded, presets_dir, preview_cache):
+    """The APP inverts and blurs itself: a prepared mask in the cache was inverted twice by it."""
+    mask = fixtures.tensor("mask_soft")
+    preset, payload = golden_cases.node_inputs(
+        loaded, "clarity", {"invert_mask": "Yes", "mask_blur": 4.0, "mask_opacity": 0.5}
+    )
+    node = loaded.node_class("clarity")()
+    used = node.apply(fixtures.tensor("rgb_basic"), preset, payload, mask=mask, unique_id="5")["result"][1]
+    (entry,) = preview_cache.values()
+    assert torch.equal(entry["mask"][0, 0], (mask[0] * 255.0 + 0.5).to(torch.uint8))
+    assert not torch.allclose(used[0], mask[0]), "the MASK output is still the prepared mask"
+
+
+def test_both_status_routes_give_the_size_before_downscaling(loaded, presets_dir, preview_cache):
+    image = torch.full((1, 700, 1400, 3), 0.5)
+    token = token_of(run(loaded, image))
+    for _, body in fetch(loaded, f"preview/{token}/status", "status/5"):
+        status = json.loads(body)
+        assert (status["width"], status["height"]) == (1400, 700)
+    (entry,) = preview_cache.values()
+    assert entry["original"].shape == (1, 512, 1024, 3)

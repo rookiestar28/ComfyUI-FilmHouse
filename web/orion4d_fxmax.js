@@ -4,10 +4,10 @@ import {
   APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
   accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
   extractFirstVideoFrame, formatNumeric, loadPreviewFrame, maskFromPixels, normalizeCurvePoints, normalizeSettings, numericSpec,
-  parseCurvesPayload, previewCacheRoot, previewToken, rangeLabel, rejectNotice, resolutionLabel, resolveEdit,
-  presetLabel, resolvePreviewSource, serverUrl, stepValue,
+  parseCurvesPayload, previewCacheRoot, previewScale, previewStatusUrl, previewToken, rangeLabel, rejectNotice,
+  resolutionLabel, resolveEdit, presetLabel, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
-import { applyPreviewEffect } from "./fxmax_preview_core.js";
+import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
 const BACKEND_BASE = "/orion4d_fxmax";
@@ -351,7 +351,7 @@ function putImageDataOnCanvas(imageData) {
   return c;
 }
 
-function createNumberField(label, key, spec, value, { onCommit, onNotice, name = label, ariaLabel = name }) {
+function createNumberField(label, key, spec, value, { onCommit, onNotice, onAdjust = () => {}, name = label, ariaLabel = name }) {
   const wrap = makeEl("label", "ppx-row ppx-numrow");
   const text = makeEl("span", "ppx-row-label", label);
   const hint = makeEl("span", "ppx-range", rangeLabel(spec));
@@ -393,7 +393,8 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice, name =
   }
 
   input.addEventListener("input", () => { editing = true; input.removeAttribute("aria-invalid"); });
-  input.addEventListener("blur", () => { if (editing) confirmEdit(true); });
+  input.addEventListener("blur", () => { onAdjust(false); if (editing) confirmEdit(true); });
+  input.addEventListener("keyup", (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") onAdjust(false); });
   input.addEventListener("keydown", (e) => {
     if (!["Enter", "Escape", "ArrowUp", "ArrowDown"].includes(e.key) || e.isComposing) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -402,6 +403,7 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice, name =
     if (e.key === "Enter") confirmEdit(false);
     else if (e.key === "Escape") show(current);
     else {
+      if (e.repeat) onAdjust(true);
       const typed = resolveEdit(input.value, spec, current);
       commit(stepValue(typed.value, spec, e.key === "ArrowUp" ? 1 : -1, e.shiftKey ? 10 : 1), typed.clamped);
     }
@@ -452,7 +454,7 @@ function createSwitch(label, value, onChange, ariaLabel = label) {
 }
 
 // A hex color as text, with the native color input as its swatch.
-function createColorField(label, value, onInput, ariaLabel = label) {
+function createColorField(label, value, onInput, onAdjust, ariaLabel = label) {
   const wrap = makeEl("div", "ppx-row");
   const colorInput = document.createElement("input");
   colorInput.type = "color";
@@ -467,9 +469,12 @@ function createColorField(label, value, onInput, ariaLabel = label) {
   input.autocomplete = "off";
   input.setAttribute("aria-label", ariaLabel);
   colorInput.addEventListener("input", () => {
+    onAdjust(true);
     input.value = colorInput.value.toUpperCase();
     onInput(input.value);
   });
+  colorInput.addEventListener("change", () => onAdjust(false));
+  colorInput.addEventListener("blur", () => onAdjust(false));
   input.addEventListener("input", () => {
     let v = input.value.trim();
     if (v && !v.startsWith("#")) v = "#" + v;
@@ -482,7 +487,7 @@ function createColorField(label, value, onInput, ariaLabel = label) {
 }
 
 
-function createCurvesEditor(value, getMode, onChange) {
+function createCurvesEditor(value, getMode, onChange, onAdjust) {
   let active = "rgb";
   let curves = parseCurvesPayload(value);
   let dragging = -1;
@@ -624,6 +629,7 @@ function createCurvesEditor(value, getMode, onChange) {
     const pos = local(e);
     const hit = hitTest(pos);
     const pts = curves[active];
+    onAdjust(true);
     if (hit >= 0) {
       dragging = hit;
       return;
@@ -648,6 +654,7 @@ function createCurvesEditor(value, getMode, onChange) {
     emit(false);
   });
   window.addEventListener("mouseup", () => {
+    onAdjust(false);
     if (dragging >= 0) emit(true);
     dragging = -1;
   });
@@ -773,6 +780,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   let sources = null;
   let sourceData = null;
   let maskData = null;
+  let sourceScale = 1; // preview pixels per render pixel
+  let halfSize = null; // the source and mask at half size, made at the first drag
+  let adjusting = false; // a control is being dragged
   let originalCanvas = null;
   let processedCanvas = null;
   let mode = "split";
@@ -970,6 +980,27 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     zoomReadout.textContent = `${Math.round(scale * 100)}%`;
   }
 
+  // While a control is dragged the preview is computed at half size; letting go computes it in full.
+  function setAdjusting(next) {
+    if (adjusting === next) return;
+    adjusting = next;
+    if (!next) schedulePreview();
+  }
+
+  function renderPreview() {
+    if (adjusting) halfSize ??= halvePreview(sourceData, maskData);
+    const input = adjusting ? halfSize : { image: sourceData, mask: maskData };
+    const scale = sourceScale * (input.image.width / sourceData.width);
+    const canvasOf = putImageDataOnCanvas(applyPreviewEffect(input.image, input.mask, state, nodeType, { scale }));
+    if (input.image === sourceData) return canvasOf;
+    // Every view draws the two canvases alike, so the half result is stretched to the source size.
+    const full = document.createElement("canvas");
+    full.width = sourceData.width;
+    full.height = sourceData.height;
+    full.getContext("2d").drawImage(canvasOf, 0, 0, full.width, full.height);
+    return full;
+  }
+
   function schedulePreview() {
     clearTimeout(recomputeTimer);
     const wait = nodeType === "color_fx_curves" ? 260 : 70;
@@ -978,8 +1009,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       setStatus("Computing canvas preview…");
       setTimeout(() => {
         try {
-          const processed = applyPreviewEffect(sourceData, maskData, state, nodeType);
-          processedCanvas = putImageDataOnCanvas(processed);
+          processedCanvas = renderPreview();
           originalCanvas = putImageDataOnCanvas(sourceData);
           setStatus("Local preview updated");
           parity.hidden = false;
@@ -1026,15 +1056,17 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
           if (note) notices.show(sectionId, note, "info");
         },
         onNotice: (note, tone) => notices.show(sectionId, note, tone),
+        onAdjust: setAdjusting,
       });
     } else if (kind === "select") {
       built = createSelect(label, item.options, state[key], set, ariaLabel);
     } else if (kind === "switch") {
       built = createSwitch(label, state[key], set, ariaLabel);
     } else if (kind === "color") {
-      built = createColorField(label, state[key], set, ariaLabel);
+      built = createColorField(label, state[key], set, setAdjusting, ariaLabel);
     } else {
-      const editor = createCurvesEditor(state[key] || DEFAULT_CURVES_JSON, () => state.curve_mode || "Smooth", set);
+      const mode = () => state.curve_mode || "Smooth";
+      const editor = createCurvesEditor(state[key] || DEFAULT_CURVES_JSON, mode, set, setAdjusting);
       const wrap = makeEl("div", "ppx-curves-block");
       wrap.append(makeEl("span", "ppx-row-label", label), editor.wrap);
       built = { wrap, editor };
@@ -1384,7 +1416,12 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
         (video) => ({ data: imageDataFromImage(video), width: video.videoWidth, height: video.videoHeight }),
         { document, startTime },
       ),
-      loadCache: async () => still(await cacheUrl("original")),
+      loadCache: async () => {
+        const cached = await still(await cacheUrl("original"));
+        // The stored frame is downscaled already: the server says what size it was.
+        const size = await fetchJSON(`${previewStatusUrl(await root)}?t=${stamp}`).catch(() => null);
+        return size?.width > 0 ? { ...cached, width: size.width, height: size.height } : cached;
+      },
     });
     setSource(row);
     resolution.textContent = resolutionLabel(row.tone, frame, frame?.data);
@@ -1407,6 +1444,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
 
     sourceData = frame.data;
     maskData = maskDataFromImage(mask, sourceData.width, sourceData.height, rule);
+    sourceScale = previewScale(sourceData.width, frame);
+    halfSize = null;
     schedulePreview();
   }
 

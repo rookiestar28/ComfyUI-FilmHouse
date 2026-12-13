@@ -15,14 +15,20 @@ from harness import REPO_ROOT
 
 NODE = shutil.which("node")
 
-# Loads the module from a data: URL, then answers one JSON request from stdin.
+# Loads the module from a data: URL, then answers one JSON request from stdin. Curves are read by the
+# preview core, whose import of this module is pointed at the same URL.
 PROBE = """
 const fs = require("fs");
 const request = JSON.parse(fs.readFileSync(0, "utf8"));
 const source = fs.readFileSync(request.module, "utf8");
-import("data:text/javascript;charset=utf-8," + encodeURIComponent(source)).then((core) => {
+const url = (text) => "data:text/javascript;charset=utf-8," + encodeURIComponent(text);
+const preview = fs.readFileSync(request.preview, "utf8").replace('"./fxmax_ui_core.js"', JSON.stringify(url(source)));
+Promise.all([import(url(source)), import(url(preview))]).then(([core, math]) => {
   const results = request.cases.map(([nodeType, raw]) => core.normalizeSettings(raw, nodeType));
-  const luts = (request.curves || []).map(([points, mode]) => Array.from(core.curveLut(points, mode)));
+  const luts = (request.curves || []).map(([points, mode]) => {
+    const curve = math.curveFunction(math.renderCurves({ rgb: points }).rgb, mode === "Smooth");
+    return Array.from({ length: 256 }, (_, i) => curve(Math.fround(i / 255)));
+  });
   process.stdout.write(JSON.stringify({ specs: core.NUMERIC_SPECS, layouts: core.APP_LAYOUTS, results, luts }));
 });
 """
@@ -31,7 +37,13 @@ import("data:text/javascript;charset=utf-8," + encodeURIComponent(source)).then(
 def js(cases: list, curves: list | None = None) -> dict:
     if NODE is None:
         pytest.skip("Node.js not found")
-    request = {"module": str(REPO_ROOT / "web" / "fxmax_ui_core.js"), "cases": cases, "curves": curves or []}
+    web = REPO_ROOT / "web"
+    request = {
+        "module": str(web / "fxmax_ui_core.js"),
+        "preview": str(web / "fxmax_preview_core.js"),
+        "cases": cases,
+        "curves": curves or [],
+    }
     done = subprocess.run(
         [NODE, "-e", PROBE], input=json.dumps(request), capture_output=True, encoding="utf-8", check=True
     )

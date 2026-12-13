@@ -1,5 +1,5 @@
-// M3-01: the preview core against the Python render, in report mode. No tolerance is enforced yet
-// (M3-02): a run fails only when the export or the harness is wrong.
+// M3-02: the preview core against the Python render. The 15 deterministic types must stay within the
+// tolerance; Film Grain has its own noise, so only its statistics are reported (M3-03).
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,12 +12,18 @@ import { compare, report } from "./parity.mjs";
 const { core, preview } = await loadModules();
 const directory = process.env.FXMAX_PARITY_DIR;
 const skip = !directory && "FXMAX_PARITY_DIR is not set (scripts/export_parity_fixtures.py writes it)";
+const TOLERANCE = { max: 2, mean: 0.25 }; // 1/255 units
 
-test("parity report of every exported case", { skip }, async () => {
+test("every deterministic case is within the tolerance of the render", { skip }, async () => {
   const results = await compare(directory, preview.applyPreviewEffect);
   assert.deepEqual(new Set(results.map((r) => r.node_type)), new Set(Object.keys(core.DEFAULT_SETTINGS_BY_TYPE)));
   console.log(report(results));
   await writeFile(join(directory, "report.json"), JSON.stringify(results, null, 1));
+  const enforced = results.filter((r) => !r.stochastic);
+  assert.equal(new Set(enforced.map((r) => r.node_type)).size, 15);
+  const over = enforced.filter((r) => !(r.max <= TOLERANCE.max && r.mean <= TOLERANCE.mean))
+    .map((r) => `${r.node_type} ${r.name} [${r.variant}]: max ${r.max}, mean ${r.mean.toFixed(3)}`);
+  assert.deepEqual(over, []);
 });
 
 // The ruler itself, on an export made by hand.

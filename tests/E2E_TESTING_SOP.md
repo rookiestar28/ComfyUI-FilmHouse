@@ -145,5 +145,11 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
     of that name again. The files appear under `<user directory>/default/filmhouse/presets`, and none
     in the package folder.
 
+12. Preview math (every node type): the AFTER side reacts to each control and, after queueing, looks
+    like the node's output. Dragging a curve point or the color picker keeps the APP responsive and
+    the picture sharpens when the control is let go. With a mask from a node the APP cannot read (for
+    example through `InvertMask`), `invert_mask` and `mask_blur` act as in the output. With an input
+    over 1024 px, a large radius covers the same share of the picture as in the output.
+
 The frontend these rules were read from and the checklist is run with: `comfyui-frontend-package`
 1.60.3, which the approved host pins in `requirements.txt`. Record the version the browser reports.

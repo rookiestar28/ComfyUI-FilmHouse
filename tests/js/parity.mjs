@@ -43,7 +43,7 @@ export async function compare(directory, applyPreviewEffect) {
     const data = new Uint8ClampedArray(pixels * 4).fill(255);
     for (let i = 0; i < pixels; i++) data.set([byte(rgb[i * 3]), byte(rgb[i * 3 + 1]), byte(rgb[i * 3 + 2])], i * 4);
     const input = Uint8ClampedArray.from(data);
-    const out = applyPreviewEffect({ data, width, height }, mask, entry.settings, type);
+    const out = applyPreviewEffect({ data, width, height }, mask, entry.settings, type, { scale: entry.scale ?? 1 });
     if (out.width !== width || out.height !== height || out.data.length !== pixels * 4) {
       throw new Error(`${type} ${name}: the preview has another size`);
     }

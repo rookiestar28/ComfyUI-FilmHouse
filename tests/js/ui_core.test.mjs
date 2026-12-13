@@ -105,10 +105,12 @@ test("grain motion defaults to Per frame and keeps only the known choices", () =
   assert.equal(motion({ grain_motion: "sometimes" }), "Per frame");
 });
 
-test("a linear curve follows every point and holds its ends", () => {
-  const lut = core.curveLut([[0.2, 0.1], [0.4, 0.8], [0.8, 0.3]], "Linear");
-  const at = (x) => Math.round(lut[Math.round(x * 255)] * 100) / 100;
-  assert.deepEqual([at(0), at(0.2), at(0.4), at(0.6), at(0.8), at(1)], [0.1, 0.1, 0.8, 0.55, 0.3, 0.3]);
+test("the preview's grain has a mean of zero for every type", () => {
+  for (const type of core.GRAIN_TYPES) {
+    let sum = 0;
+    for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) sum += core.filmPreviewNoise(x, y, 0, 7, type);
+    assert.ok(Math.abs(sum / 40000) < 0.03, `${type} mean ${sum / 40000}`);
+  }
 });
 
 test("the preview's uniform and laplacian grain are centred, as strong as its gaussian and shaped like their names", () => {

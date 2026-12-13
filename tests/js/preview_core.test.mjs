@@ -36,29 +36,55 @@ test("a preview is new pixels of the same size; the input stays and alpha passes
   }
 });
 
+// One row of gray pixels through a node type, as its red channel.
+const through = (values, settings, nodeType, mask = null) => {
+  const data = Uint8ClampedArray.from(values.flatMap((v) => [v, v, v, 255]));
+  const got = preview.applyPreviewEffect({ data, width: values.length, height: 1 }, mask, settings, nodeType).data;
+  return values.map((_, i) => got[i * 4]);
+};
+const curve = (points, mode) => ({ all_curves_json: JSON.stringify({ rgb: points }), curve_mode: mode });
+
 test("curves: the identity keeps a value, a falling curve inverts it", () => {
-  const identity = preview.buildCurvesApplier("");
-  assert.deepEqual(identity(0, 128, 255).map(Math.round), [0, 128, 255]);
-  const inverted = preview.buildCurvesApplier(JSON.stringify({ rgb: [[0, 1], [1, 0]] }), "Linear");
-  assert.deepEqual(inverted(0, 128, 255).map(Math.round), [255, 127, 0]);
+  assert.deepEqual(through([0, 128, 255], {}, "color_fx_curves"), [0, 128, 255]);
+  assert.deepEqual(through([0, 128, 255], curve([[0, 1], [1, 0]], "Linear"), "color_fx_curves"), [255, 127, 0]);
+});
+
+test("a linear curve follows every point and holds its ends", () => {
+  const points = [[0.2, 0.1], [0.4, 0.8], [0.8, 0.3]];
+  const at = (x) => Math.round((through([Math.round(x * 255)], curve(points, "Linear"), "color_fx_curves")[0] / 255) * 100) / 100;
+  assert.deepEqual([at(0), at(0.2), at(0.4), at(0.6), at(0.8), at(1)], [0.1, 0.1, 0.8, 0.55, 0.3, 0.3]);
 });
 
 test("a mask mixes effect and base; invert and opacity apply", () => {
-  const base = Float32Array.of(0, 0, 0, 0, 0, 0);
-  const effect = Float32Array.of(100, 100, 100, 100, 100, 100);
-  const mask = Float32Array.of(0, 1);
-  const mix = (settings) => Array.from(preview.applyMask(base, effect, mask, settings, 2, 1));
-  assert.deepEqual(mix({ invert_mask: "No", mask_opacity: 1 }), [0, 0, 0, 100, 100, 100]);
-  assert.deepEqual(mix({ invert_mask: "Yes", mask_opacity: 1 }), [100, 100, 100, 0, 0, 0]);
-  assert.deepEqual(mix({ invert_mask: "No", mask_opacity: 0.5 }), [0, 0, 0, 50, 50, 50]);
-  assert.equal(preview.applyMask(base, effect, null, {}, 2, 1), effect);
+  // Inversion turns 0 into 255, so the mask's share of the effect is visible.
+  const mix = (settings) => through([0, 0], { all_curves_json: JSON.stringify({ rgb: [[0, 1], [1, 0]] }), curve_mode: "Linear", ...settings }, "color_fx_curves", Float32Array.of(0, 1));
+  assert.deepEqual(mix({ invert_mask: "No", mask_opacity: 1 }), [0, 255]);
+  assert.deepEqual(mix({ invert_mask: "Yes", mask_opacity: 1 }), [255, 0]);
+  assert.deepEqual(mix({ invert_mask: "No", mask_opacity: 0.5 }), [0, 128]);
 });
 
-test("a box blur keeps a flat image, and radius 0 copies", () => {
-  const flat = new Float32Array(27).fill(9);
-  assert.deepEqual(preview.boxBlurRGB(flat, 3, 3, 2), flat);
-  const ramp = Float32Array.from({ length: 27 }, (_, i) => i);
-  const copy = preview.boxBlurRGB(ramp, 3, 3, 0);
-  assert.deepEqual(copy, ramp);
-  assert.notEqual(copy, ramp);
+test("reflect padding mirrors without repeating the edge, for any pad size", () => {
+  const at = (n) => [-5, -2, -1, 0, n - 1, n, n + 1].map((i) => preview.reflectIndex(i, n));
+  assert.deepEqual(at(4), [1, 2, 1, 0, 3, 2, 1]);
+  assert.deepEqual(at(2), [1, 0, 1, 0, 1, 0, 1]);
+  assert.deepEqual(at(1), [0, 0, 0, 0, 0, 0, 0]);
+});
+
+test("a box mean of an odd size, and a Gaussian blur, on hand-computed rows", () => {
+  const row = Float32Array.of(3, 0, 0, 6);
+  // Reflected: 0 | 3 0 0 6 | 0
+  assert.deepEqual(Array.from(preview.boxMean(row, 4, 1, 3)), [1, 1, 2, 2]);
+  const flat = new Float32Array(20).fill(9);
+  for (const radius of [0, 1, 40]) {
+    assert.ok(preview.gaussianBlur(flat, 5, 4, radius).every((v) => Math.abs(v - 9) < 1e-5), `radius ${radius}`);
+  }
+  assert.equal(preview.gaussianBlur(flat, 5, 4, 0), flat);
+});
+
+test("half size averages each block, and the mask with it", () => {
+  const data = Uint8ClampedArray.from([0, 10, 20, 30].flatMap((v) => [v, v, v, 255]));
+  const { image, mask } = preview.halvePreview({ data, width: 2, height: 2 }, Float32Array.of(0, 1, 1, 0));
+  assert.deepEqual([image.width, image.height, Array.from(image.data), Array.from(mask)], [1, 1, [15, 15, 15, 255], [0.5]]);
+  const odd = preview.halvePreview({ data: data.subarray(0, 12), width: 3, height: 1 }, null);
+  assert.deepEqual([odd.image.width, odd.image.height, odd.image.data[0], odd.image.data[4], odd.mask], [2, 1, 0, 15, null]);
 });
