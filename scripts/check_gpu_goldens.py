@@ -1,4 +1,6 @@
-"""Every sharpness golden, computed on a GPU, within 1e-4 of the CPU result (roadmap M1-05).
+"""Every golden, computed on a GPU, within 1e-4 of the stored CPU result (roadmap M1-05 and M1-06).
+
+The Color FX goldens are NumPy results, so for them this is also the GPU parity with that reference.
 
 Run with an interpreter whose torch has CUDA, for example ComfyUI's; no ComfyUI host is started.
 `--device cpu` checks the script itself against the CPU threshold.
@@ -17,8 +19,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 GPU_THRESHOLD = 1e-4
 
 
+def split_types(device: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(node types compared on `device`, node types left out because they only run on the CPU)."""
+    import golden_cases
+
+    skipped = () if device == "cpu" else golden_cases.CPU_ONLY_TYPES
+    return tuple(t for t in golden_cases.NODE_TYPES if t not in skipped), skipped
+
+
 def check(device: str) -> tuple[list[str], float, int]:
-    """(problems, largest error, arrays compared) for the six sharpness node types."""
+    """(problems, largest error, arrays compared) for every node type that runs on `device`."""
     import golden_cases
     import numpy as np
     from harness import load_package, stand_in_model_management
@@ -39,7 +49,7 @@ def check(device: str) -> tuple[list[str], float, int]:
                 return apply_settings(base, *args)
 
             loaded.core.apply_settings_for_type = recorded
-            for node_type in golden_cases.SHARPNESS_TYPES:
+            for node_type in split_types(device)[0]:
                 limit = threshold or golden_cases.THRESHOLDS[node_type]
                 stored = golden_cases.read_golden(golden_cases.golden_path(node_type))[1]
                 for key, value in golden_cases.compute_outputs(loaded, node_type).items():
@@ -63,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cuda")
     device = parser.parse_args(argv).device
     problems, worst, compared = check(device)
+    for node_type in split_types(device)[1]:
+        print(f"{node_type}: CPU-only until M1-06 C2, not compared on {device}")
     for problem in problems:
         print(problem)
     print(f"{device}: {compared} arrays compared, largest error {worst:.3e}, {len(problems)} problem(s)")

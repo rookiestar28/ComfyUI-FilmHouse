@@ -27,12 +27,13 @@
 | APP opens for all 16 node types and its controls, presets and close run | gate stage `js` (`app_open.test.mjs`) | covered with a stand-in DOM; not a browser |
 | Benchmark script: case matrix, worker protocol, time cap, budget, estimate, two-run comparison | `test_benchmark.py`; gate stage `bench` (smoke mode) | covered; no timing is asserted |
 | Sharpness engine devices: reflect padding, separable filters, chunking, out-of-memory fallback, batch and mask frames | `test_node_device.py` | covered on the CPU with a stand-in host |
-| Sharpness goldens on a GPU, within 1e-4 | `scripts/check_gpu_goldens.py` in a booked window | manual; its CPU self-check is in `test_node_device.py` |
 | Performance baseline figures | `scripts/benchmark.py` in a booked Strict window | manual; not part of any gate |
 | Alpha and channel counts: 1, 2, 3 and 4 channels through every node type, preview cache | `test_node_channels.py` | covered |
 | Per-frame film grain: repeatable, frame 0 and `Static` as before, same distribution | `test_node_grain.py` | covered |
 | Grain types: statistics of the uniform and Laplacian maps, one choice list in Python and JS, preview noise of the new types | `test_node_grain.py`, `test_ui_core.py`, `js/ui_core.test.mjs` | covered |
 | Float precision of CSS Filters, Curves, grain noise maps and halation: float64 reference, legacy equivalence with the pre-M1-03 goldens (needs that commit in the clone), grain statistics | `test_node_color_precision.py`, `color_reference.py`, `legacy_film_grain.py` | covered |
+| The PyTorch Color FX against the NumPy implementation they replaced (every golden case, large batches), within 1e-5; Film Grain's frame index across chunks | `test_node_color_parity.py`, `color_fx_numpy.py` | covered |
+| Every golden on a GPU, within 1e-4 | `scripts/check_gpu_goldens.py` in a booked window | manual; its CPU self-check is in `test_node_device.py` |
 | APP behavior in a browser | `tests/E2E_TESTING_SOP.md` section 8, on a `--serve` host | manual |
 | Browser preview against the Python render | none | not covered |
 | Real ComfyUI host: registration, one workflow per node type, preset and preview routes | `scripts/run_comfyui_e2e.py`, gate option `--with-host` | covered on CPU, one approved host revision; not part of the default gate |

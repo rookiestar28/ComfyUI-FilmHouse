@@ -193,6 +193,21 @@ def test_the_worker_times_a_node_and_its_stages():
     assert result["computed_on"] == "cpu"
 
 
+def test_film_grain_is_never_counted_as_gpu_work(monkeypatch, capsys):
+    """Until M1-06 C2 it runs in NumPy on the CPU: no GPU figure or GPU parity may name it."""
+    import check_gpu_goldens
+
+    grain = "color_fx_film_grain"
+    (result,) = benchmark.run_worker([benchmark.Case(grain, "default", {}, 64, 1, "cuda")], 0, 1, 60.0)
+    assert result["status"] == "error" and "computed on the CPU" in result["error"], result
+    assert check_gpu_goldens.split_types("cpu") == (golden_cases.NODE_TYPES, ())
+    compared, skipped = check_gpu_goldens.split_types("cuda")
+    assert skipped == (grain,) and set(compared) == set(golden_cases.NODE_TYPES) - {grain}
+    monkeypatch.setattr(check_gpu_goldens, "check", lambda device: ([], 0.0, 0))  # no GPU here
+    assert check_gpu_goldens.main(["--device", "cuda"]) == 0
+    assert f"{grain}: CPU-only until M1-06 C2, not compared on cuda" in capsys.readouterr().out
+
+
 def test_quick_mode_runs_every_case_and_reports(types, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(benchmark, "node_types", lambda: types)  # the real one reloads the package in-process
     assert benchmark.main(["--quick", "--output", str(tmp_path), "--devices", "cpu"]) == 0

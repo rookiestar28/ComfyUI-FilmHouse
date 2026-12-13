@@ -229,15 +229,13 @@ def test_the_hosts_own_memory_test_is_used(loaded, management):
     assert host.is_out_of_memory(MemoryError()) and not host.is_out_of_memory(torch.cuda.OutOfMemoryError("x"))
 
 
-def test_sharpness_asks_comfyui_for_devices_and_color_fx_does_not(loaded, management):
+@pytest.mark.parametrize("node_type", ["clarity", "color_fx_hsl", "color_fx_film_grain"])
+def test_both_engines_ask_comfyui_for_devices(loaded, management, node_type):
     asked = []
     management.get_torch_device = lambda: asked.append("compute") or torch.device("cpu")
     management.intermediate_device = lambda: asked.append("intermediate") or torch.device("cpu")
-    run(loaded, "clarity", batch(1))
+    run(loaded, node_type, batch(1))
     assert asked == ["compute", "intermediate"]
-    asked.clear()
-    run(loaded, "color_fx_hsl", batch(1))
-    assert asked == []
 
 
 def test_without_comfyui_everything_is_on_the_cpu_in_one_chunk(loaded, monkeypatch):
@@ -261,7 +259,7 @@ def test_the_gpu_golden_check_runs_on_the_cpu():
     script = harness.REPO_ROOT / "scripts" / "check_gpu_goldens.py"
     command = [sys.executable, "-B", str(script), "--device", "cpu"]  # its own process: it loads a package
     result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=90)
-    assert result.returncode == 0 and "142 arrays compared" in result.stdout, result.stdout + result.stderr
+    assert result.returncode == 0 and "460 arrays compared" in result.stdout, result.stdout + result.stderr
 
 
 def test_every_root_module_is_packaged_and_deployed():

@@ -33,8 +33,12 @@ COLOR_TYPES = (
     "color_fx_film_grain",
 )
 NODE_TYPES = SHARPNESS_TYPES + COLOR_TYPES
-# Maximum absolute error per engine.
-THRESHOLDS = {**dict.fromkeys(SHARPNESS_TYPES, 1e-5), **dict.fromkeys(COLOR_TYPES, 1e-6)}
+# Computed by NumPy on the CPU whatever device the node computes on, so no run may count them as GPU
+# work. M1-06 C2 moves Film Grain to the device and removes this.
+CPU_ONLY_TYPES = ("color_fx_film_grain",)
+# Maximum absolute error. The Color FX goldens were written by the NumPy implementation; the PyTorch
+# one is held to them at this tolerance.
+THRESHOLDS = dict.fromkeys(NODE_TYPES, 1e-5)
 
 # Preset cases are listed explicitly, so that untracked preset files in a working tree cannot change
 # the case list. test_goldens.py checks this list against the tracked preset files.

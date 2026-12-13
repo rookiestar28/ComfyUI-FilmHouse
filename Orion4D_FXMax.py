@@ -47,6 +47,7 @@ from .utils import (
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
 from .color_fx_common import FRAME_AWARE_FX, FX_REGISTRY, GRAIN_TYPES
+from .color_fx_torch import TORCH_REGISTRY
 
 ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
@@ -981,10 +982,11 @@ def _high_pass(base_bchw: torch.Tensor, radius: float, amount: float, blend_mode
     return apply_opacity(base_bchw, blended, opacity)
 
 
-def apply_settings_for_type(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str = "sharpnessmax") -> torch.Tensor:
+def apply_settings_for_type(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str = "sharpnessmax",
+                            frame_offset: int = 0) -> torch.Tensor:
     key = _safe_node_type(node_type)
     if key.startswith("color_fx_"):
-        return apply_color_settings(base_bchw, settings, key)
+        return apply_color_settings(base_bchw, settings, key, frame_offset)
     s = normalize_settings(settings, key)
     luma_only = s["mode_color"] == "Luma"
 
@@ -1028,7 +1030,9 @@ def _color_fx_type_from_node_type(node_type: str) -> str:
     key = _safe_node_type(node_type)
     return key.replace("color_fx_", "", 1)
 
-def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str) -> torch.Tensor:
+def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str,
+                         frame_offset: int = 0) -> torch.Tensor:
+    """One chunk of frames through a Color FX; `frame_offset` is the index of its first frame."""
     key = _safe_node_type(node_type)
     params = normalize_settings(settings, key).copy()
     params.pop("mask_blur", None)
@@ -1036,23 +1040,25 @@ def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node
     params.pop("invert_mask", None)
     fx_type = _color_fx_type_from_node_type(key)
 
-    # Call the registered effect directly per batch item and let its exceptions propagate.
-    # Swallowing them made some Color FX look unchanged in the output.
-    fn = FX_REGISTRY.get(fx_type)
-    if fn is None:
-        raise ValueError(f"Unknown Color FX type: {fx_type}")
-
-    src_bhwc = to_bhwc(base_bchw).detach().cpu().to(torch.float32)
-    outs = []
-    for b in range(src_bhwc.shape[0]):
-        img_np = src_bhwc[b].numpy().astype(np.float32)
-        # b is the frame's index in the whole batch. Code that splits the batch before this loop must
-        # pass the global index, or every part restarts the grain at frame 0.
-        out_np = fn(img_np, params, frame_index=b) if fx_type in FRAME_AWARE_FX else fn(img_np, params)
-        out_np = np.clip(out_np, 0.0, 1.0).astype(np.float32)
-        outs.append(torch.from_numpy(out_np))
-    out_bhwc = torch.stack(outs, dim=0)
-    return ensure_tensor_bchw(out_bhwc).to(base_bchw.device, dtype=base_bchw.dtype)
+    # Effects let their exceptions propagate: swallowing them made some Color FX look unchanged.
+    batched = TORCH_REGISTRY.get(fx_type)
+    if batched is not None:
+        out = batched(to_bhwc(base_bchw).to(torch.float32), params).clamp(0.0, 1.0)
+    else:
+        fn = FX_REGISTRY.get(fx_type)
+        if fn is None:
+            raise ValueError(f"Unknown Color FX type: {fx_type}")
+        src_bhwc = to_bhwc(base_bchw).detach().cpu().to(torch.float32)
+        outs = []
+        for b in range(src_bhwc.shape[0]):
+            img_np = src_bhwc[b].numpy().astype(np.float32)
+            # The frame's index in the whole batch, not in this chunk, or every chunk would restart
+            # the grain at frame 0.
+            index = frame_offset + b
+            out_np = fn(img_np, params, frame_index=index) if fx_type in FRAME_AWARE_FX else fn(img_np, params)
+            outs.append(torch.from_numpy(np.clip(out_np, 0.0, 1.0).astype(np.float32)))
+        out = torch.stack(outs, dim=0)
+    return ensure_tensor_bchw(out).to(base_bchw.device, dtype=base_bchw.dtype)
 
 class _PresetAppNodeBase:
     NODE_TYPE = "sharpnessmax"
@@ -1108,14 +1114,11 @@ class _PresetAppNodeBase:
         rgb_bhwc, alpha = split_channels(image, self.NODE_TYPE)
         b, h, w, _ = rgb_bhwc.shape
         # IMAGE inputs arrive on the CPU in a default ComfyUI: without the move to the compute device
-        # in render() below, the sharpness engine silently runs on the CPU.
-        if self.NODE_TYPE.startswith("color_fx_"):  # NumPy engine: stays with the image, in one piece
-            device = out_device = rgb_bhwc.device
-        else:
-            device, out_device = compute_device(), intermediate_device()
+        # in render() below, both engines silently run on the CPU.
+        device, out_device = compute_device(), intermediate_device()
 
         def chunk_for(frames: int) -> int:
-            return max(1, frames) if self.NODE_TYPE.startswith("color_fx_") else frames_per_chunk(device, h, w, frames)
+            return frames_per_chunk(device, h, w, frames)
 
         mask_b1hw = None
         if mask is not None:
@@ -1138,7 +1141,7 @@ class _PresetAppNodeBase:
 
         def render(start: int, stop: int, target: torch.device) -> torch.Tensor:
             base = ensure_tensor_bchw(rgb_bhwc[start:stop].to(target, torch.float32))
-            effect = apply_settings_for_type(base, settings, self.NODE_TYPE)
+            effect = apply_settings_for_type(base, settings, self.NODE_TYPE, start)
             if mask_b1hw is None:
                 return to_bhwc(clamp01(effect))
             frame_masks = mask_b1hw[start:stop] if mask_b1hw.shape[0] == b else mask_b1hw

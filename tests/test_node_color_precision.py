@@ -12,6 +12,7 @@ import golden_cases
 import legacy_film_grain
 import numpy as np
 import pytest
+import torch
 from PIL import Image, ImageFilter
 
 # The commit before M1-03, whose goldens the legacy reference must reproduce.
@@ -108,8 +109,9 @@ def test_neutral_settings_keep_every_float_value(loaded, node_type, settings):
 def test_bad_pixels_do_not_spread_through_the_blur(loaded):
     image = fixtures.array("rgb_basic")[0].copy()
     image[10, 10] = np.nan
-    out = loaded.fx.FX_REGISTRY["css_filters"](image, {"blur": 2.0})
-    assert np.isfinite(out).all()
+    params = loaded.core.normalize_settings({"blur": 2.0}, "color_fx_css_filters")
+    out = loaded.fx_torch.TORCH_REGISTRY["css_filters"](torch.from_numpy(image)[None], params)
+    assert torch.isfinite(out).all()
 
 
 @pytest.mark.parametrize("sigma", [0.6, 5.0, 30.0])
@@ -118,6 +120,20 @@ def test_gaussian_blur_matches_direct_convolution(loaded, sigma):
     out = loaded.fx._gauss_blur_f32(image, sigma)
     assert out.dtype == np.float32 and out.shape == image.shape
     np.testing.assert_allclose(out, color_reference.gaussian(image, sigma), atol=1e-6, rtol=0)
+
+
+@pytest.mark.parametrize("radius", [1, 2, 4, 5, 8])
+def test_direct_and_fft_blur_agree(loaded, radius):
+    """Both sides of DIRECT_BLUR_RADIUS give the same blur, on images and on single maps."""
+    offsets = np.arange(-radius, radius + 1, dtype=np.float64)
+    kernel = np.exp(-0.5 * (offsets / (radius / 4)) ** 2)
+    kernel = (kernel / kernel.sum()).astype(np.float32)
+    rng = np.random.default_rng(radius)
+    for shape in ((37, 53, 3), (37, 53)):
+        image = rng.random(shape, dtype=np.float32)
+        direct, fft = loaded.fx._blur_direct(image, kernel), loaded.fx._blur_fft(image, kernel)
+        assert direct.dtype == fft.dtype == np.float32 and direct.shape == fft.shape == shape
+        np.testing.assert_allclose(direct, fft, atol=1e-6, rtol=0)
 
 
 def test_grain_noise_maps_are_not_quantized(loaded):

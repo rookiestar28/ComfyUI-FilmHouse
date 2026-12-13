@@ -96,10 +96,18 @@ def reflect_pad(x: torch.Tensor, pad: int, dim: int) -> torch.Tensor:
     return x.index_select(dim, index)
 
 
-def _filter_axis(x: torch.Tensor, weights: list, dim: int) -> torch.Tensor:
-    """Correlate `x` with the odd number of `weights` along `dim`, reflect padded to keep the size."""
+def edge_pad(x: torch.Tensor, pad: int, dim: int) -> torch.Tensor:
+    """Pad both ends of `dim` by repeating the edge, for any pad size."""
+    if pad <= 0:
+        return x
     size = x.shape[dim]
-    padded = reflect_pad(x, len(weights) // 2, dim)
+    return x.index_select(dim, torch.arange(-pad, size + pad, device=x.device).clamp(0, size - 1))
+
+
+def _filter_axis(x: torch.Tensor, weights: list, dim: int, pad=reflect_pad) -> torch.Tensor:
+    """Correlate `x` with the odd number of `weights` along `dim`, padded by `pad` to keep the size."""
+    size = x.shape[dim]
+    padded = pad(x, len(weights) // 2, dim)
     # Plain float32 additions of shifted slices, not F.conv2d: on CUDA conv2d follows
     # torch.backends.cudnn.allow_tf32, which is on by default and moves results past the CPU bound.
     out = padded.narrow(dim, 0, size) * weights[0]

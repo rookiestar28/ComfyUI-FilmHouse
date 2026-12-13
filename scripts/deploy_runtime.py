@@ -36,6 +36,7 @@ RUNTIME_PATHS = (
     "Orion4D_FXMax.py",
     "_host.py",
     "color_fx_common.py",
+    "color_fx_torch.py",
     "utils.py",
     "web",
     "presets",

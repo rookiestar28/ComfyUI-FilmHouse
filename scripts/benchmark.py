@@ -212,6 +212,9 @@ def worker(request: dict) -> int:
 
         for case in (Case(**item) for item in request["cases"]):
             try:
+                # The device check below sees the tensor entering the node's pipeline, not where NumPy runs.
+                if case.device != "cpu" and case.node_type in golden_cases.CPU_ONLY_TYPES:
+                    raise RuntimeError(f"{case.node_type} is computed on the CPU until M1-06 C2")
                 node = loaded.node_class(case.node_type)()
                 payload = golden_cases.raw_settings(case.node_type, PRESET, case.settings)
                 base_bytes = memory_bytes()[0]
@@ -239,7 +242,7 @@ def worker(request: dict) -> int:
                     seconds = time.perf_counter() - start
                     emit("run", case=case.id, seconds=seconds, warmup=index < request["warmups"], stages=stages)
                 del image
-                if not case.node_type.startswith("color_fx_") and computed_on[0] != case.device:
+                if computed_on[0] != case.device:
                     raise RuntimeError(f"computed on {computed_on[0]}, not on {case.device}")
                 cuda_peak = torch.cuda.max_memory_allocated() if synchronize[0] else None
                 emit(

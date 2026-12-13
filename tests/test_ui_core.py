@@ -10,6 +10,7 @@ import subprocess
 import fixtures
 import numpy as np
 import pytest
+import torch
 from harness import REPO_ROOT
 
 NODE = shutil.which("node")
@@ -133,14 +134,18 @@ LINEAR_CURVES = [
 def test_linear_curves_are_the_same_in_the_preview_and_the_render(loaded):
     luts = js([], [[points, "Linear"] for points in LINEAR_CURVES])["luts"]
     for points, preview in zip(LINEAR_CURVES, luts, strict=True):
-        render = loaded.fx._apply_curve(np.arange(256) / 255.0, points, smooth=False)
+        steps = torch.from_numpy(np.arange(256, dtype=np.float32) / 255.0)
+        render = loaded.fx_torch._apply_curve(steps, points, smooth=False).numpy()
         np.testing.assert_allclose(preview, render, atol=1e-6, rtol=0, err_msg=str(points))
 
 
 def test_integer_fields_are_the_keys_the_render_truncates(loaded):
     specs = js([])["specs"]
     integer = {key for node_type, key in pairs(specs) if specs[node_type][key]["integer"]}
-    sources = "".join((REPO_ROOT / name).read_text(encoding="utf-8") for name in ("color_fx_common.py", "utils.py"))
+    sources = "".join(
+        (REPO_ROOT / name).read_text(encoding="utf-8")
+        for name in ("color_fx_common.py", "color_fx_torch.py", "utils.py")
+    )
     assert integer == set(re.findall(r'int\(float\(params\.get\("(\w+)"', sources)) == {"grain_seed"}
 
     image = fixtures.array("rgb_basic")[0]
