@@ -25,6 +25,8 @@
 | Video fixtures and the VideoHelperSuite copy of `--serve` | `test_video_fixtures.py` | covered with a stand-in encoder and host; real encoding only in a heavy run |
 | APP layout: controls, names and order as built from sliders, accessible names, notices, token contrast, scoped styles, no upstream name or external URL | gate stage `js` (`app_layout.test.mjs`) | covered; needs Node.js |
 | APP opens for all 16 node types and its controls, presets and close run | gate stage `js` (`app_open.test.mjs`) | covered with a stand-in DOM; not a browser |
+| Benchmark script: case matrix, worker protocol, time cap, budget, estimate, two-run comparison | `test_benchmark.py`; gate stage `bench` (smoke mode) | covered; no timing is asserted |
+| Performance baseline figures | `scripts/benchmark.py` in a booked Strict window | manual; not part of any gate |
 | APP behavior in a browser | `tests/E2E_TESTING_SOP.md` section 8, on a `--serve` host | manual |
 | Browser preview against the Python render | none | not covered |
 | Real ComfyUI host: registration, one workflow per node type, preset and preview routes | `scripts/run_comfyui_e2e.py`, gate option `--with-host` | covered on CPU, one approved host revision; not part of the default gate |

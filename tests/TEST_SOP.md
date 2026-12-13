@@ -22,6 +22,8 @@ are recorded as skipped and the tests that compare JS with Python are skipped.
 | One test file | `.venv\Scripts\python.exe -B -m pytest tests/test_settings.py` |
 | JavaScript unit tests | `node --test tests/js/*.test.mjs` |
 | Golden check | `.venv\Scripts\python.exe -B scripts/generate_goldens.py --check` |
+| Benchmark estimate (light) | `.venv\Scripts\python.exe -B scripts/benchmark.py --estimate` |
+| Benchmark, full (Strict, booked) | `.venv\Scripts\python.exe -B scripts/benchmark.py`, twice, then `--compare` on the two `results.json` |
 | Full Gate plus the real host lanes | `powershell -File scripts\full_gate.ps1 --with-host` (see `tests/E2E_TESTING_SOP.md`) |
 
 Two rules keep test runs from writing into the source tree:
@@ -43,6 +45,7 @@ The gate stops at the first failing stage, and fails if a file in the tree chang
 | `tests` | pytest with a coverage report (no threshold) |
 | `goldens` | every node type against `tests/goldens/` |
 | `import` | the package imports without a ComfyUI `server` module |
+| `bench` | `scripts/benchmark.py --quick`: every benchmark case runs once at 256x256; no time is checked |
 | `host` (only with `--with-host`) | the real ComfyUI host lanes of `tests/E2E_TESTING_SOP.md` |
 
 ## 4. Heavy runs

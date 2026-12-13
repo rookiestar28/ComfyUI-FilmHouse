@@ -116,6 +116,11 @@ def stage_import(work: Path, env: dict) -> str:
     return ""
 
 
+def stage_bench(work: Path, env: dict) -> str:
+    run(python("scripts/benchmark.py", "--quick", "--output", work / "bench"), env)
+    return "smoke mode: every case once at 256x256, no timing checked"
+
+
 def stage_host(work: Path, env: dict) -> str:
     run(python("scripts/run_comfyui_e2e.py"), env)
     return "evidence under .planning/evidence/"
@@ -129,6 +134,7 @@ STAGES = {
     "tests": stage_tests,
     "goldens": stage_goldens,
     "import": stage_import,
+    "bench": stage_bench,
     "host": stage_host,
 }
 # Stages that need a real ComfyUI host: run only when asked for (tests/E2E_TESTING_SOP.md).
