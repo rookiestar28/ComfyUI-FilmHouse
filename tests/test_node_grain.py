@@ -172,6 +172,17 @@ def test_the_fast_poisson_table_has_the_distributions_moments(loaded):
     np.testing.assert_allclose((table**2).mean(dim=1)[1:].numpy(), lam[1:].numpy(), rtol=0.02)
 
 
+@pytest.mark.parametrize("size", [1.01, 1.04, 1.05])
+@pytest.mark.parametrize("grain_type", ["gaussian", "uniform", "laplacian"])
+def test_a_grain_size_just_above_1_renders(loaded, grain_type, size):
+    """These sizes draw a grid smaller than the image, which once reached the image unresized."""
+    image = torch.full((2, 64, 96, 3), 0.5)
+    out = run(loaded, image, grain_type=grain_type, grain_size=size)
+    assert out.shape == image.shape and torch.isfinite(out).all() and 0.0 <= out.min() and out.max() <= 1.0
+    assert not torch.equal(out, image)
+    assert torch.equal(out, run(loaded, image, grain_type=grain_type, grain_size=size))
+
+
 def test_bundled_film_grain_presets_load_with_the_default(loaded):
     for name in loaded.core._preset_names("color_fx_film_grain"):
         assert loaded.core.load_preset(name, "color_fx_film_grain")["grain_motion"] == "Per frame", name

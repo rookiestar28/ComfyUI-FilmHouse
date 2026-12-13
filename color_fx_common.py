@@ -146,7 +146,10 @@ def _generate_iid_grain(height: int, width: int, channels: int, size: float, rng
     low_h = max(1, int(round(height / max(1.0, size))))
     low_w = max(1, int(round(width / max(1.0, size))))
     noise = sampler(rng, (low_h, low_w, channels)).astype(np.float32)
-    if size > 1.05:
+    # The grid decides the resize, not only `size`: a size just above 1 already draws a smaller grid,
+    # which did not fit the image. Keep the size test too: above it a grid of the image's own size is
+    # still resized, which zeroes a channel of one value (a 1x1 image).
+    if size > 1.05 or (low_h, low_w) != (height, width):
         noise = _resize_rgb_map(noise, width, height, mode="nearest")
     return _normalize_noise(noise)
 

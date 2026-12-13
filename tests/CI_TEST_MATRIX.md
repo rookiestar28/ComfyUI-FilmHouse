@@ -33,7 +33,7 @@
 | Grain types: statistics of the uniform and Laplacian maps, one choice list in Python and JS, preview noise of the new types | `test_node_grain.py`, `test_ui_core.py`, `js/ui_core.test.mjs` | covered |
 | Float precision of CSS Filters, Curves, grain noise maps and halation: float64 reference, legacy equivalence with the pre-M1-03 goldens (needs that commit in the clone), grain statistics | `test_node_color_precision.py`, `color_reference.py`, `legacy_film_grain.py` | covered |
 | The PyTorch Color FX against the NumPy implementation they replaced (every golden case, large batches), within 1e-5; Film Grain's frame index across chunks | `test_node_color_parity.py`, `color_fx_numpy.py` | covered |
-| Film Grain noise: `Legacy` maps equal to the NumPy generators, from worker threads too, and their errors; `Fast` seeds, frames, chunks, thread count, per-type statistics, Poisson table | `test_node_grain.py` | covered |
+| Film Grain noise: `Legacy` maps equal to the NumPy generators, from worker threads too, and their errors; `Fast` seeds, frames, chunks, thread count, per-type statistics, Poisson table; grain sizes just above 1 | `test_node_grain.py` | covered |
 | `Fast` grain on a GPU equal to the CPU bit for bit | `scripts/check_gpu_goldens.py` in a booked window | manual |
 | Every golden on a GPU, within 1e-4 | `scripts/check_gpu_goldens.py` in a booked window | manual; its CPU self-check is in `test_node_device.py` |
 | APP behavior in a browser | `tests/E2E_TESTING_SOP.md` section 8, on a `--serve` host | manual |
