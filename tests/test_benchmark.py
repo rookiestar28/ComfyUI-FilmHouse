@@ -190,6 +190,7 @@ def test_the_worker_times_a_node_and_its_stages():
     assert set(result["stages"]) == {"texture", "clarity", "unsharp", "smart", "high_pass", "store_preview"}
     assert result["median"] >= sum(result["stages"].values()) > 0
     assert result["peak_bytes"] >= result["base_bytes"] > 0
+    assert result["computed_on"] == "cpu"
 
 
 def test_quick_mode_runs_every_case_and_reports(types, tmp_path, monkeypatch, capsys):

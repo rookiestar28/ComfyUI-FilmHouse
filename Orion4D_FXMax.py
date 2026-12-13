@@ -45,6 +45,7 @@ from .utils import (
     split_channels,
     merge_channels,
 )
+from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
 from .color_fx_common import FX_REGISTRY
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -1101,24 +1102,50 @@ class _PresetAppNodeBase:
         # untouched. Split while the image is still [B,H,W,C]: ensure_tensor_bchw leaves a 2-channel
         # image unpermuted, which would read its height as the channel axis.
         rgb_bhwc, alpha = split_channels(image, self.NODE_TYPE)
-        base = ensure_tensor_bchw(rgb_bhwc).to(torch.float32)
-        b, _, h, w = base.shape
-
-        effect = apply_settings_for_type(base, settings, self.NODE_TYPE)
-
-        mask_b1hw = ensure_mask_b1hw(mask, h, w, device=base.device, dtype=base.dtype) if mask is not None else None
-        if mask_b1hw is not None:
-            if settings["invert_mask"] == "Yes":
-                mask_b1hw = 1.0 - mask_b1hw
-            if settings["mask_blur"] > 0:
-                mask_b1hw = blur_mask(mask_b1hw, settings["mask_blur"])
-            out = apply_mask_to_effect(base, effect, mask_b1hw, settings["mask_opacity"])
-            out_mask = mask_b1hw[:, 0, :, :]
+        b, h, w, _ = rgb_bhwc.shape
+        # IMAGE inputs arrive on the CPU in a default ComfyUI: without the move to the compute device
+        # in render() below, the sharpness engine silently runs on the CPU.
+        if self.NODE_TYPE.startswith("color_fx_"):  # NumPy engine: stays with the image, in one piece
+            device = out_device = rgb_bhwc.device
         else:
-            out = clamp01(effect)
-            out_mask = torch.zeros((b, h, w), dtype=base.dtype, device=base.device)
+            device, out_device = compute_device(), intermediate_device()
 
-        out_bhwc = to_bhwc(out)
+        def chunk_for(frames: int) -> int:
+            return max(1, frames) if self.NODE_TYPE.startswith("color_fx_") else frames_per_chunk(device, h, w, frames)
+
+        mask_b1hw = None
+        if mask is not None:
+            raw_mask = ensure_mask_b1hw(mask, h, w, device=rgb_bhwc.device, dtype=torch.float32)
+            masks = raw_mask.shape[0]
+            # Checked before chunking: a chunk could otherwise match the mask's batch size by chance
+            # and blend the wrong frames instead of failing.
+            if b > 1 and masks not in (1, b):
+                raise ValueError(f"{self.NODE_TYPE}: the mask has {masks} frames and the image has {b}")
+
+            def prepare(start: int, stop: int, target: torch.device) -> torch.Tensor:
+                part = raw_mask[start:stop].to(target)
+                if settings["invert_mask"] == "Yes":
+                    part = 1.0 - part
+                if settings["mask_blur"] > 0:
+                    part = blur_mask(part, settings["mask_blur"])
+                return part
+
+            mask_b1hw = map_frames(prepare, masks, chunk_for(masks), device, out_device)
+
+        def render(start: int, stop: int, target: torch.device) -> torch.Tensor:
+            base = ensure_tensor_bchw(rgb_bhwc[start:stop].to(target, torch.float32))
+            effect = apply_settings_for_type(base, settings, self.NODE_TYPE)
+            if mask_b1hw is None:
+                return to_bhwc(clamp01(effect))
+            frame_masks = mask_b1hw[start:stop] if mask_b1hw.shape[0] == b else mask_b1hw
+            return to_bhwc(apply_mask_to_effect(base, effect, frame_masks.to(target), settings["mask_opacity"]))
+
+        out_bhwc = map_frames(render, b, chunk_for(b), device, out_device)
+        if mask_b1hw is None:
+            out_mask = torch.zeros((b, h, w), dtype=torch.float32, device=out_device)
+        else:
+            out_mask = mask_b1hw[:, 0, :, :]
+
         # The preview has no alpha display: both sides are stored as RGB.
         _store_preview(unique_id, rgb_bhwc, out_bhwc, mask_b1hw)
         return (merge_channels(out_bhwc, alpha), out_mask)

@@ -177,7 +177,7 @@ def worker(request: dict) -> int:
     begin = time.perf_counter()
     import golden_cases
     import torch
-    from harness import load_package
+    from harness import load_package, stand_in_model_management
 
     with tempfile.TemporaryDirectory(prefix="fxmax-bench-") as tmp:
         loaded = load_package(Path(tmp), fake_server=False)
@@ -200,6 +200,14 @@ def worker(request: dict) -> int:
         # Stage timing wraps the module globals the pipeline looks up; no production code changes.
         for name in STAGE_FUNCTIONS:
             setattr(loaded.core, name, timed(name.lstrip("_"), getattr(loaded.core, name)))
+        computed_on: list[str] = [""]
+        apply_settings = loaded.core.apply_settings_for_type
+
+        def recorded(base, *args):
+            computed_on[0] = base.device.type
+            return apply_settings(base, *args)
+
+        loaded.core.apply_settings_for_type = recorded
         emit("ready", setup_seconds=time.perf_counter() - begin)
 
         for case in (Case(**item) for item in request["cases"]):
@@ -207,7 +215,14 @@ def worker(request: dict) -> int:
                 node = loaded.node_class(case.node_type)()
                 payload = golden_cases.raw_settings(case.node_type, PRESET, case.settings)
                 base_bytes = memory_bytes()[0]
-                image = make_image(case.resolution, case.batch).to(case.device)
+                # IMAGE stays on the CPU, as ComfyUI hands it to a node; a GPU case needs the
+                # host's answers, or the sharpness engine would silently compute on the CPU.
+                if case.device == "cpu":
+                    sys.modules.pop("comfy.model_management", None)
+                    sys.modules.pop("comfy", None)
+                else:
+                    stand_in_model_management(case.device)
+                image = make_image(case.resolution, case.batch)
                 synchronize[0] = case.device == "cuda"
                 if synchronize[0]:
                     torch.cuda.reset_peak_memory_stats()
@@ -224,8 +239,16 @@ def worker(request: dict) -> int:
                     seconds = time.perf_counter() - start
                     emit("run", case=case.id, seconds=seconds, warmup=index < request["warmups"], stages=stages)
                 del image
+                if not case.node_type.startswith("color_fx_") and computed_on[0] != case.device:
+                    raise RuntimeError(f"computed on {computed_on[0]}, not on {case.device}")
                 cuda_peak = torch.cuda.max_memory_allocated() if synchronize[0] else None
-                emit("done", case=case.id, peak_bytes=memory_bytes()[1], cuda_peak_bytes=cuda_peak)
+                emit(
+                    "done",
+                    case=case.id,
+                    peak_bytes=memory_bytes()[1],
+                    cuda_peak_bytes=cuda_peak,
+                    computed_on=computed_on[0],
+                )
             except Exception as error:  # noqa: BLE001 - every failure must reach the parent
                 emit("error", case=case.id, error=f"{type(error).__name__}: {error}"[:500])
     return 0
@@ -320,7 +343,10 @@ def drain(pending, lines, results, cap, process, errors) -> None:
             if kind == "done":
                 result = finish(new_result(case, "ok"), executions)
                 result.update(
-                    base_bytes=base_bytes, peak_bytes=event["peak_bytes"], cuda_peak_bytes=event["cuda_peak_bytes"]
+                    base_bytes=base_bytes,
+                    peak_bytes=event["peak_bytes"],
+                    cuda_peak_bytes=event["cuda_peak_bytes"],
+                    computed_on=event.get("computed_on"),
                 )
             else:
                 result = finish(new_result(case, "error", error=event["error"]), executions)

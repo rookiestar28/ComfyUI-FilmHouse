@@ -72,21 +72,46 @@ def gaussian_blur(img_bchw: torch.Tensor, radius: float) -> torch.Tensor:
     if radius <= 0:
         return img_bchw
     sigma = get_sigma_from_radius(radius)
-    device, dtype = img_bchw.device, img_bchw.dtype
-    k1d = gaussian_kernel1d(sigma, device=device, dtype=dtype)
+    # The weights are built on the CPU, so that every device uses the same ones.
+    weights = gaussian_kernel1d(sigma, dtype=img_bchw.dtype).tolist()
+    return _filter_axis(_filter_axis(img_bchw, weights, 2), weights, 3)
 
-    kH = k1d.view(1, 1, -1, 1)
-    kW = k1d.view(1, 1, 1, -1)
-    C = img_bchw.shape[1]
 
-    pad_h = (kH.shape[2] - 1) // 2
-    pad_w = (kW.shape[3] - 1) // 2
+# ---------- Separable filtering with any pad size ----------
+def reflect_pad(x: torch.Tensor, pad: int, dim: int) -> torch.Tensor:
+    """Pad both ends of `dim` by mirroring without repeating the edge (torch's "reflect" rule)."""
+    if pad <= 0:
+        return x
+    size = x.shape[dim]
+    index = torch.arange(-pad, size + pad, device=x.device)
+    # Index arithmetic, not F.pad(mode="reflect"): that raises once the pad reaches the size, which a
+    # large radius does on a small image. Here the mirror repeats with period 2 * size - 2; a period
+    # of 2 * size would repeat the edge pixel and change every result.
+    if size > 1:
+        period = 2 * size - 2
+        index = index.remainder(period)
+        index = torch.where(index >= size, period - index, index)
+    else:
+        index = torch.zeros_like(index)
+    return x.index_select(dim, index)
 
-    x = F.pad(img_bchw, (0, 0, pad_h, pad_h), mode='reflect')
-    x = F.conv2d(x, kH.expand(C, 1, -1, 1), groups=C)
-    x = F.pad(x, (pad_w, pad_w, 0, 0), mode='reflect')
-    x = F.conv2d(x, kW.expand(C, 1, 1, -1), groups=C)
-    return x
+
+def _filter_axis(x: torch.Tensor, weights: list, dim: int) -> torch.Tensor:
+    """Correlate `x` with the odd number of `weights` along `dim`, reflect padded to keep the size."""
+    size = x.shape[dim]
+    padded = reflect_pad(x, len(weights) // 2, dim)
+    # Plain float32 additions of shifted slices, not F.conv2d: on CUDA conv2d follows
+    # torch.backends.cudnn.allow_tf32, which is on by default and moves results past the CPU bound.
+    out = padded.narrow(dim, 0, size) * weights[0]
+    for offset in range(1, len(weights)):
+        out.add_(padded.narrow(dim, offset, size), alpha=weights[offset])
+    return out
+
+
+def box_mean(x: torch.Tensor, size: int) -> torch.Tensor:
+    """Mean over a `size` x `size` window (`size` odd), as two 1-D sums: O(size) per pixel."""
+    ones = [1.0] * size
+    return _filter_axis(_filter_axis(x, ones, 2), ones, 3).div_(size * size)
 
 # ---------- Luma / recomposition ----------
 def rgb_to_luma(rgb_bchw: torch.Tensor) -> torch.Tensor:
@@ -148,21 +173,17 @@ def guided_smooth(img_bchw: torch.Tensor, radius: float, eps: float = 1e-4) -> t
     if k % 2 == 0:
         k += 1  # odd kernel is required
 
-    device, dtype = img_bchw.device, img_bchw.dtype
-    kernel = torch.ones(1, 1, k, k, device=device, dtype=dtype) / (k * k)
-    pad = (k // 2, k // 2, k // 2, k // 2)  # L,R,T,B
-
     L = rgb_to_luma(img_bchw)
 
-    mean_L  = F.conv2d(F.pad(L,   pad, mode="reflect"), kernel)
-    mean_L2 = F.conv2d(F.pad(L*L, pad, mode="reflect"), kernel)
+    mean_L  = box_mean(L, k)
+    mean_L2 = box_mean(L * L, k)
     var_L   = mean_L2 - mean_L * mean_L
 
     a = var_L / (var_L + eps)
     b = (1 - a) * mean_L
 
-    mean_a = F.conv2d(F.pad(a, pad, mode="reflect"), kernel)
-    mean_b = F.conv2d(F.pad(b, pad, mode="reflect"), kernel)
+    mean_a = box_mean(a, k)
+    mean_b = box_mean(b, k)
 
     return mean_a * L + mean_b  # B,1,H,W
 

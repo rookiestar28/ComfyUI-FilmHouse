@@ -23,6 +23,7 @@ are recorded as skipped and the tests that compare JS with Python are skipped.
 | JavaScript unit tests | `node --test tests/js/*.test.mjs` |
 | Golden check | `.venv\Scripts\python.exe -B scripts/generate_goldens.py --check` |
 | Benchmark estimate (light) | `.venv\Scripts\python.exe -B scripts/benchmark.py --estimate` |
+| GPU goldens (Strict, booked, ComfyUI's interpreter) | `<COMFYUI_PYTHON> -B scripts/check_gpu_goldens.py` |
 | Benchmark, full (Strict, booked) | `.venv\Scripts\python.exe -B scripts/benchmark.py`, twice, then `--compare` on the two `results.json` |
 | Full Gate plus the real host lanes | `powershell -File scripts\full_gate.ps1 --with-host` (see `tests/E2E_TESTING_SOP.md`) |
 

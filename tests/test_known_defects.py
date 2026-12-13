@@ -58,7 +58,6 @@ def test_unconnected_mask_output_is_white(loaded, node_type):
     assert torch.all(mask == 1)
 
 
-@pin("M1-05: reflect padding reaches the image size", raises=RuntimeError)
 def test_large_radius_on_a_small_image(loaded):
     image = run(loaded, "clarity", {"clarity_radius": 200.0})[0]
     assert image.shape == (1, 64, 96, 3)

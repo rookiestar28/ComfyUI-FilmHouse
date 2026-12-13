@@ -34,6 +34,7 @@ ACCEPTED_BRANCH = "dev/filmhouse"  # only commits on this branch have been revie
 RUNTIME_PATHS = (
     "__init__.py",
     "Orion4D_FXMax.py",
+    "_host.py",
     "color_fx_common.py",
     "utils.py",
     "web",

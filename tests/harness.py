@@ -19,7 +19,7 @@ PACKAGE_NAME = "orion4d_fxmax"
 # `.coveragerc` maps this directory name back to the repository root. It must not equal the
 # repository folder name: path patterns are case-insensitive on Windows.
 COPY_DIR_NAME = "fxmax_pkg_copy"
-PACKAGE_FILES = ("__init__.py", "Orion4D_FXMax.py", "color_fx_common.py", "utils.py")
+PACKAGE_FILES = ("__init__.py", "Orion4D_FXMax.py", "_host.py", "color_fx_common.py", "utils.py")
 PACKAGE_DIRS = ("presets", "web")
 
 
@@ -56,6 +56,32 @@ def _fake_server_module() -> tuple[types.ModuleType, object]:
     module = types.ModuleType("server")
     module.PromptServer = types.SimpleNamespace(instance=types.SimpleNamespace(routes=routes))
     return module, routes
+
+
+def stand_in_model_management(device: str) -> types.ModuleType:
+    """Put a `comfy.model_management` in `sys.modules` that answers as ComfyUI does on a GPU host.
+
+    Compute on `device`, IMAGE and MASK on the CPU. For runs that use a GPU without starting ComfyUI.
+    """
+    import torch
+
+    def free_memory(target):
+        if target.type != "cuda":
+            return 1 << 40
+        stats = torch.cuda.memory_stats(target)
+        cached = stats.get("reserved_bytes.all.current", 0) - stats.get("active_bytes.all.current", 0)
+        return torch.cuda.mem_get_info(target)[0] + cached
+
+    management = types.ModuleType("comfy.model_management")
+    management.get_torch_device = lambda: torch.device(device)
+    management.intermediate_device = lambda: torch.device("cpu")
+    management.get_free_memory = free_memory
+    management.soft_empty_cache = lambda: torch.cuda.empty_cache() if torch.cuda.is_available() else None
+    comfy = types.ModuleType("comfy")
+    comfy.model_management = management
+    sys.modules["comfy"] = comfy
+    sys.modules["comfy.model_management"] = management
+    return management
 
 
 def load_package(parent: Path, fake_server: bool = True) -> LoadedPackage:
