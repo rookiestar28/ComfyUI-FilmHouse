@@ -21,6 +21,7 @@ recorded as skipped.
 | Some gate stages (not a Full Gate) | `powershell -File scripts\full_gate.ps1 --only lint web` |
 | One test file | `.venv\Scripts\python.exe -B -m pytest tests/test_settings.py` |
 | Golden check | `.venv\Scripts\python.exe -B scripts/generate_goldens.py --check` |
+| Full Gate plus the real host lanes | `powershell -File scripts\full_gate.ps1 --with-host` (see `tests/E2E_TESTING_SOP.md`) |
 
 Two rules keep test runs from writing into the source tree:
 
@@ -40,6 +41,7 @@ The gate stops at the first failing stage, and fails if a file in the tree chang
 | `tests` | pytest with a coverage report (no threshold) |
 | `goldens` | every node type against `tests/goldens/` |
 | `import` | the package imports without a ComfyUI `server` module |
+| `host` (only with `--with-host`) | the real ComfyUI host lanes of `tests/E2E_TESTING_SOP.md` |
 
 ## 4. Heavy runs
 

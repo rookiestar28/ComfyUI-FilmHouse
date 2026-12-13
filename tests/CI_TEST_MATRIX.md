@@ -20,5 +20,6 @@
 | Known defects | `test_known_defects.py` | pinned |
 | Web script syntax | gate stage `web` | syntax only |
 | Browser preview against the Python render | none | not covered |
-| Real ComfyUI host | none | not covered |
-| GPU execution | none | not covered; the gate is CPU only |
+| Real ComfyUI host: registration, one workflow per node type, preset and preview routes | `scripts/run_comfyui_e2e.py`, gate option `--with-host` | covered on CPU, one approved host revision; not part of the default gate |
+| Harness logic without a host | `test_e2e_harness.py` | covered against a stand-in host |
+| GPU execution | `run_comfyui_e2e.py --gpu-lane` | lane implemented, not yet run |

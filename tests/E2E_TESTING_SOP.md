@@ -1,0 +1,96 @@
+# Host E2E SOP
+
+Read `tests/E2E_TESTING_NOTICE.md` first.
+
+## 1. Approved host
+
+Approved host revision: `8211077f111dec73ff98be20e77e88b928072f1b`
+
+The harness reads the line above. Change it only after the repository owner approves a new revision.
+Local paths and machine details are not recorded in this file.
+
+## 2. Environment variables
+
+| Name | Meaning |
+| --- | --- |
+| `COMFYUI_ROOT` | the ComfyUI checkout (read only) |
+| `COMFYUI_PYTHON` | the interpreter of the host environment; it runs only the host process |
+
+Run the harness itself with the repository `.venv` (see `tests/TEST_SOP.md`).
+
+## 3. Before a run
+
+1. Book a window with every active project on the machine, and send a START note when it begins.
+2. Sample the host: the CPU lane is **Medium**, the GPU lane is **Strict** (limits in
+   `tests/TEST_SOP.md`). A run of `full_gate.ps1 --with-host` is Strict.
+3. Record the readings and the `host_guard.py` level and top memory holders.
+4. Run under a memory and time cap: `guarded_run.py --max-gb 16 --timeout-sec 600 -- <command>`.
+5. After the run, record the end readings and send an END note.
+
+## 4. Commands
+
+| Purpose | Command |
+| --- | --- |
+| Host lanes H0 to H2 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
+| Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
+| GPU lane (H0 and H1) | the same with `--gpu-lane` |
+| Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
+
+Exit codes: 0 pass, 1 lane failure, 2 environment or approval failure.
+
+The package under test is a copy of the working tree's package files. Each run records their SHA-256;
+`--expect-commit <hash>` also fails the run (exit 2) unless they are the files of that commit.
+
+## Runtime deployment
+
+`scripts/deploy_runtime.py` writes the runtime files of an accepted commit (one on `dev/filmhouse`)
+into a folder directly inside `<COMFYUI_ROOT>\custom_nodes`. It is light work, but writing into an
+installation is done only by whoever the repository owner named for it.
+
+| Purpose | Command |
+| --- | --- |
+| Preview | `.venv\Scripts\python.exe -B scripts/deploy_runtime.py --commit <hash> --target <dir> --dry-run` |
+| First deployment, copying your own presets from an old install | add `--migrate-from <old install>`, drop `--dry-run` |
+| Later commits | the same command without `--migrate-from` |
+| H2b: deployed files equal the deployed commit (read-only) | `... scripts/deploy_runtime.py --verify --target <dir>` |
+
+A redeployment replaces or removes only files that are unchanged since the script wrote them, and
+lists the rest.
+
+## 5. Lanes
+
+| Lane | Checks |
+| --- | --- |
+| H0 | no import error; the log does not name the checkout's `custom_nodes`; `/object_info` lists all 16 nodes with the input names, order, types, combo choices and outputs of this source tree |
+| H1 | per node type, `LoadImage -> node -> SaveImage` with `neutral` and one bundled preset; the saved PNG is within 1/255 of `floor(255 * golden)` (`SaveImage` truncates) |
+| H2 | preset list, save, get and delete for every node type; preview status and images of the last 8 nodes H1 ran (the cache size) |
+| H2b | not part of the harness: `deploy_runtime.py --verify` on a deployed folder (below) |
+
+The GPU lane starts the host without `--cpu` and runs H0 and H1. Without CUDA in the host
+environment it is reported as unavailable, not failed. It records the GPU model and driver.
+
+## 6. Evidence
+
+Each run writes `evidence.json` (revision, library versions, command, port, lane results, durations,
+leftover processes) and `host.log` to `.planning/evidence/<date>-M0-02/<time>/`, which Git ignores.
+`--evidence-dir` changes the place.
+
+A run is not evidence unless `leftover_processes` is empty.
+
+## 7. Timeouts
+
+A timeout counts as a product failure only after the host-load rule: keep the log, take a sample
+that passes the Strict limits, and rerun once.
+
+## 8. Browser APP: manual checklist
+
+The harness does not drive a browser. When an item changes the web extension, check by hand in a
+running ComfyUI and record the result, the frontend version and the renderer (canvas or Nodes 2.0):
+
+1. **Open APP** opens from each affected node, and closes with the close button.
+2. The preview shows the connected input; after queueing once it also works behind other nodes.
+3. Each control changes the preview; zoom (wheel, zoom tool), pan and the split divider work.
+4. **Create**, **Save**, **Delete** and **Save & close** change the preset list and the node's
+   `preset` value as named.
+5. Save the workflow, reload the page, open it again: the settings are still there.
+6. The hidden `raw_settings` widget does not appear, and an edited preset is marked as modified.

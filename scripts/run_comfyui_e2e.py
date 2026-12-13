@@ -1,0 +1,581 @@
+"""Run the package in an isolated, headless ComfyUI host and check it against the goldens.
+
+Read tests/E2E_TESTING_NOTICE.md first: this is a heavy run that needs a booked window. Run it with
+the repository `.venv`; `COMFYUI_PYTHON` runs only the host process, and `COMFYUI_ROOT` is only read.
+
+Exit codes: 0 pass, 1 lane failure, 2 environment or approval failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import io
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "tests"))
+sys.dont_write_bytecode = True  # importing the test helpers must not add files to the tree
+
+import fixtures
+import golden_cases
+import numpy as np
+from harness import copy_package, load_package
+from PIL import Image
+
+EXIT_PASS, EXIT_LANE_FAILURE, EXIT_ENVIRONMENT = 0, 1, 2
+SOP_PATH = REPO_ROOT / "tests" / "E2E_TESTING_SOP.md"
+CUSTOM_NODE_DIR = "Orion4D_FXMax"
+NODE_PREFIX = "Orion4D_FXMax"
+ROUTE_BASE = "/orion4d_fxmax"
+INPUT_NAME = "fxmax_rgb_basic.png"
+OWNER_PORT = 8188  # ComfyUI's default port: a host the harness did not start may be listening there.
+PREVIEW_CACHE_SIZE = 8
+STARTUP_TIMEOUT = 180.0
+PROMPT_TIMEOUT = 60.0
+
+
+class EnvironmentFailure(Exception):
+    """The run cannot start, or is not allowed to."""
+
+
+class LaneFailure(Exception):
+    """A lane found a difference from the expected behavior."""
+
+
+# ---------------------------------------------------------------- approval and preflight
+
+
+def approved_revision(sop_path: Path = SOP_PATH) -> str:
+    match = re.search(r"Approved host revision: `([0-9a-f]{40})`", sop_path.read_text(encoding="utf-8"))
+    if not match:
+        raise EnvironmentFailure(f"no approved host revision in {sop_path.name}")
+    return match.group(1)
+
+
+def host_git(root: Path, *args: str) -> str:
+    # --no-optional-locks: the checkout is read, never refreshed.
+    command = ["git", "--no-optional-locks", "-C", str(root), *args]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise EnvironmentFailure(f"git {args[0]} failed in the host checkout: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def check_no_extra_paths(root: Path) -> None:
+    # main.py loads this file unconditionally; its custom_nodes entries would load other node packs,
+    # including a live install of this one, despite --base-directory.
+    if (root / "extra_model_paths.yaml").exists():
+        raise EnvironmentFailure("extra_model_paths.yaml exists in the host checkout; not starting")
+
+
+def preflight(environ: dict) -> dict:
+    missing = [name for name in ("COMFYUI_ROOT", "COMFYUI_PYTHON") if not environ.get(name)]
+    if missing:
+        raise EnvironmentFailure(f"set {' and '.join(missing)}")
+    root, python = Path(environ["COMFYUI_ROOT"]), Path(environ["COMFYUI_PYTHON"])
+    if not (root / "main.py").is_file():
+        raise EnvironmentFailure("COMFYUI_ROOT has no main.py")
+    if not python.is_file():
+        raise EnvironmentFailure("COMFYUI_PYTHON is not a file")
+    revision, approved = host_git(root, "rev-parse", "HEAD"), approved_revision()
+    if revision != approved:
+        raise EnvironmentFailure(f"host revision {revision} is not the approved {approved}")
+    check_no_extra_paths(root)
+    modified = host_git(root, "status", "--porcelain", "--untracked-files=no")
+    return {"root": root, "python": python, "revision": revision, "modified_tracked_files": modified.splitlines()}
+
+
+def host_environment(python: Path, environ: dict) -> dict:
+    env = {k: v for k, v in environ.items() if k.upper() not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "PATH")}
+    prefix = python.parent
+    search = [prefix, prefix / "Library" / "bin", prefix / "Scripts"]  # what conda activation prepends
+    old_path = next((v for k, v in environ.items() if k.upper() == "PATH"), "")
+    env["PATH"] = os.pathsep.join([*map(str, search), old_path])
+    # No bytecode may be written into the host checkout or the host environment.
+    env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+    return env
+
+
+def host_info(python: Path, env: dict) -> dict:
+    """Library versions of the host environment."""
+    code = (
+        "import json, platform, importlib.metadata as m\n"
+        "def v(n):\n"
+        "    try: return m.version(n)\n"
+        "    except m.PackageNotFoundError: return 'not installed'\n"
+        "names = ('torch', 'numpy', 'pillow', 'aiohttp', 'av', 'comfyui_frontend_package')\n"
+        "print(json.dumps({'python': platform.python_version(), **{n: v(n) for n in names}}))\n"
+    )
+    result = subprocess.run([str(python), "-c", code], env=env, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise EnvironmentFailure(f"the host interpreter failed: {result.stderr.strip()[-500:]}")
+    return json.loads(result.stdout)
+
+
+def gpu_info(python: Path, env: dict) -> str | None:
+    """GPU model and driver, or None when the host environment has no usable CUDA."""
+    code = "import torch; print(torch.cuda.is_available())"
+    result = subprocess.run([str(python), "-c", code], env=env, capture_output=True, text=True, check=False)
+    if result.stdout.strip() != "True":
+        return None
+    query = ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"]
+    smi = subprocess.run(query, capture_output=True, text=True, check=False)
+    return smi.stdout.strip() or "CUDA available, nvidia-smi gave no output"
+
+
+# ---------------------------------------------------------------- package under test
+
+
+def package_hashes(package: Path) -> dict[str, str]:
+    """SHA-256 of every file that was copied for the host."""
+    return {
+        path.relative_to(package).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(package.rglob("*"))
+        if path.is_file()
+    }
+
+
+def differs_from_commit(package: Path, names, commit: str, repo: Path = REPO_ROOT) -> list[str]:
+    """Copied files whose content is not the content of `commit`, line endings aside (as git compares them)."""
+
+    def git_output(*args: str) -> str:
+        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", check=False)
+        if result.returncode != 0:
+            raise EnvironmentFailure(f"git {args[0]} failed: {result.stderr.strip()}")
+        return result.stdout
+
+    listing = git_output("ls-tree", "-r", "-z", commit)
+    committed = {}
+    for record in filter(None, listing.split("\0")):
+        meta, name = record.split("\t", 1)
+        committed[name] = meta.split()[2]
+    return [
+        name
+        for name in names
+        if git_output("hash-object", f"--path={name}", "--", str(package / name)).strip() != committed.get(name)
+    ]
+
+
+# ---------------------------------------------------------------- host process
+
+
+def free_port() -> int:
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        if port != OWNER_PORT:
+            return port
+
+
+def make_directories(base: Path) -> dict:
+    directories = {name: base / name for name in ("input", "output", "temp", "user")}
+    for directory in directories.values():
+        directory.mkdir(parents=True, exist_ok=True)
+    (base / "custom_nodes").mkdir(exist_ok=True)
+    # A copy, never a link: importing the package writes default presets next to its sources.
+    copy_package(base / "custom_nodes", CUSTOM_NODE_DIR)
+    return {"base": base, **directories, "package": base / "custom_nodes" / CUSTOM_NODE_DIR}
+
+
+def host_command(python: Path, root: Path, directories: dict, port: int, gpu: bool) -> list[str]:
+    database = "sqlite:///" + (directories["user"] / "comfyui.db").as_posix()
+    command = [
+        str(python),
+        str(root / "main.py"),
+        "--base-directory",
+        str(directories["base"]),
+        "--user-directory",
+        str(directories["user"]),
+        "--input-directory",
+        str(directories["input"]),
+        "--output-directory",
+        str(directories["output"]),
+        "--temp-directory",
+        str(directories["temp"]),
+        "--listen",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "--disable-auto-launch",
+        # Without its own URL the host's database code can move the checkout's user/comfyui.db.
+        "--disable-assets",
+        "--database-url",
+        database,
+        "--offline",
+    ]
+    return command if gpu else [*command, "--cpu"]
+
+
+def start_host(command: list[str], env: dict, cwd: Path, log_path: Path) -> subprocess.Popen:
+    with log_path.open("wb") as log:
+        group = (
+            {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+        )
+        return subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, **group)
+
+
+def stop_host(process: subprocess.Popen) -> None:
+    """Stop the process tree this harness started, and nothing else."""
+    if process.poll() is None:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    process.wait(timeout=30)
+
+
+def leftover_processes(marker: str) -> list[str]:
+    """Processes whose command line still names this run's temporary directory."""
+    if os.name == "nt":
+        script = (
+            "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "
+            f"$_.CommandLine -like '*{marker}*' }} | ForEach-Object {{ $_.ProcessId }}"
+        )
+        command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+    else:
+        command = ["pgrep", "-f", marker]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    return result.stdout.split()
+
+
+# ---------------------------------------------------------------- HTTP client
+
+
+class Client:
+    def __init__(self, port: int):
+        self.base = f"http://127.0.0.1:{port}"
+        # Loopback only: never send these requests through a proxy from the environment.
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def request(self, method: str, path: str, body=None) -> tuple[int, bytes]:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        headers = {} if body is None else {"Content-Type": "application/json"}
+        request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        try:
+            with self.opener.open(request, timeout=30) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+    def json(self, method: str, path: str, body=None):
+        status, payload = self.request(method, path, body)
+        if status != 200:
+            raise LaneFailure(f"{method} {path} returned {status}: {payload[:600]!r}")
+        return json.loads(payload)
+
+    def png(self, path: str) -> np.ndarray:
+        status, payload = self.request("GET", path)
+        if status != 200:
+            raise LaneFailure(f"GET {path} returned {status}")
+        return np.asarray(Image.open(io.BytesIO(payload)).convert("RGB"))
+
+
+def wait_ready(client: Client, process: subprocess.Popen, timeout: float = STARTUP_TIMEOUT) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise EnvironmentFailure(f"the host exited with code {process.returncode} before it was ready")
+        try:
+            return client.json("GET", "/system_stats")
+        except (OSError, LaneFailure):
+            time.sleep(1.0)
+    raise EnvironmentFailure(f"the host was not ready after {timeout:.0f} s")
+
+
+# ---------------------------------------------------------------- lanes
+
+
+def _spec_type(spec):
+    """One input's type, with combo options sorted so that both sides compare equal."""
+    if isinstance(spec, str):
+        return spec
+    kind = spec[0]
+    if isinstance(kind, (list, tuple)):
+        return ["COMBO", sorted(kind)]
+    if kind == "COMBO":
+        return ["COMBO", sorted(spec[1]["options"])]
+    return kind
+
+
+def node_schema(inputs: dict, output, output_name) -> dict:
+    groups = {group: {name: _spec_type(spec) for name, spec in values.items()} for group, values in inputs.items()}
+    order = {group: list(values) for group, values in inputs.items()}
+    return {"inputs": groups, "order": order, "output": list(output), "output_name": list(output_name)}
+
+
+def expected_schema(loaded) -> dict:
+    return {
+        node_id: node_schema(cls.INPUT_TYPES(), cls.RETURN_TYPES, cls.RETURN_NAMES)
+        for node_id, cls in loaded.package.NODE_CLASS_MAPPINGS.items()
+    }
+
+
+def schema_problems(object_info: dict, expected: dict) -> list[str]:
+    problems = [f"{node_id}: not registered" for node_id in sorted(expected.keys() - object_info.keys())]
+    ours = {node_id for node_id in object_info if node_id.startswith(NODE_PREFIX)}
+    problems += [f"{node_id}: unexpected node" for node_id in sorted(ours - expected.keys())]
+    for node_id in sorted(expected.keys() & object_info.keys()):
+        info = object_info[node_id]
+        actual = node_schema(info["input"], info["output"], info["output_name"])
+        problems += [f"{node_id}: {key} differs" for key in expected[node_id] if actual[key] != expected[node_id][key]]
+    return problems
+
+
+def log_problems(log: str, checkout_nodes: Path) -> list[str]:
+    def normalize(text: str) -> str:
+        return text.replace("\\\\", "/").replace("\\", "/").lower()
+
+    problems = []
+    for line in log.splitlines():
+        if NODE_PREFIX in line and ("Cannot import" in line or "IMPORT FAILED" in line):
+            problems.append(f"import error: {line.strip()}")
+    if normalize(str(checkout_nodes)) + "/" in normalize(log):
+        problems.append("the log names the checkout's custom_nodes directory: isolation is broken")
+    return problems
+
+
+def lane_h0(client: Client, expected: dict, log_path: Path, root: Path) -> dict:
+    log = log_path.read_text(encoding="utf-8", errors="replace")
+    problems = log_problems(log, root / "custom_nodes") + schema_problems(client.json("GET", "/object_info"), expected)
+    if problems:
+        raise LaneFailure("H0: " + "; ".join(problems))
+    return {"nodes": len(expected)}
+
+
+def h1_cases(loaded) -> list[tuple[str, str, str, golden_cases.Case]]:
+    """(node type, node id, host node id number, case): `neutral` and one bundled preset per type."""
+    class_types = {cls.NODE_TYPE: name for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items()}
+    selected = []
+    for node_type in golden_cases.NODE_TYPES:
+        cases = golden_cases.cases_for(loaded, node_type)
+        preset = next(case for case in cases if case.name.startswith("preset "))
+        for case in (cases[0], preset):
+            if case.fixture != "rgb_basic" or "nomask" not in case.variants:
+                raise EnvironmentFailure(f"{node_type}: H1 case {case.name} is not an unmasked rgb_basic case")
+            selected.append((node_type, class_types[node_type], str(100 + len(selected)), case))
+    return selected
+
+
+def image_difference(saved: np.ndarray, golden: np.ndarray) -> tuple[int, int]:
+    """Largest difference in 8-bit units, and the number of differing values.
+
+    SaveImage truncates, so the reference is the floor of 255 times the golden.
+    """
+    reference = np.floor(np.clip(255.0 * golden, 0.0, 255.0)).astype(np.int16)
+    if saved.shape != reference.shape:
+        raise LaneFailure(f"saved image has shape {saved.shape}, expected {reference.shape}")
+    difference = np.abs(saved.astype(np.int16) - reference)
+    return int(difference.max()), int(np.count_nonzero(difference))
+
+
+def input_pixels() -> np.ndarray:
+    return np.round(fixtures.array("rgb_basic")[0] * 255.0).astype(np.uint8)
+
+
+def queue_and_wait(client: Client, prompt: dict, timeout: float = PROMPT_TIMEOUT) -> dict:
+    queued = client.json("POST", "/prompt", {"prompt": prompt, "client_id": uuid.uuid4().hex})
+    if queued.get("node_errors"):
+        raise LaneFailure(f"prompt rejected: {queued['node_errors']}")
+    prompt_id = queued["prompt_id"]
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        entry = client.json("GET", f"/history/{prompt_id}").get(prompt_id)
+        if entry:
+            status = entry.get("status", {})
+            if status.get("status_str") != "success":
+                raise LaneFailure(f"execution failed: {json.dumps(status)[:800]}")
+            return entry["outputs"]
+        time.sleep(0.1)
+    raise LaneFailure(f"prompt did not finish in {timeout:.0f} s")
+
+
+def lane_h1(client: Client, loaded, directories: dict) -> dict:
+    Image.fromarray(input_pixels(), "RGB").save(directories["input"] / INPUT_NAME)
+    results, failures = [], []
+    for node_type, class_type, node_id, case in h1_cases(loaded):
+        raw = golden_cases.raw_settings(node_type, case.preset, case.settings)
+        prompt = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": INPUT_NAME}},
+            node_id: {
+                "class_type": class_type,
+                "inputs": {"image": ["1", 0], "preset": case.preset, "raw_settings": raw},
+            },
+            "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": f"e2e_{node_id}"}},
+        }
+        saved_entry = queue_and_wait(client, prompt)["2"]["images"][0]
+        path = directories["output"] / saved_entry["subfolder"] / saved_entry["filename"]
+        saved = np.asarray(Image.open(path).convert("RGB"))
+        golden = golden_cases.read_golden(golden_cases.golden_path(node_type))[1][f"{case.name}|nomask|image"][0]
+        worst, count = image_difference(saved, golden)
+        results.append(
+            {"node_type": node_type, "node_id": node_id, "case": case.name, "max": worst, "differing": count}
+        )
+        if worst > 1:
+            failures.append(f"{node_type} / {case.name}: {worst}/255")
+    if failures:
+        raise LaneFailure("H1: " + "; ".join(failures))
+    return {"cases": results}
+
+
+def lane_h2(client: Client, loaded, directories: dict, h1: dict) -> dict:
+    core = loaded.core
+    for node_type in golden_cases.NODE_TYPES:
+        listing = client.json("GET", f"{ROUTE_BASE}/presets/{node_type}")
+        names = golden_cases.PRESET_NAMES[node_type] + golden_cases.GENERATED_PRESET_NAMES.get(node_type, ())
+        if set(listing["presets"]) != set(names):
+            raise LaneFailure(f"H2: preset list of {node_type}: {listing['presets']}")
+
+        url = f"{ROUTE_BASE}/preset/{node_type}/{urllib.parse.quote('E2E Temp')}"
+        stored = directories["package"] / "presets" / golden_cases.PRESET_FOLDERS[node_type] / "E2E Temp.json"
+        saved = client.json("POST", url, {"settings": {"mask_opacity": 0.25}})
+        if not stored.is_file() or saved["settings"]["mask_opacity"] != 0.25:
+            raise LaneFailure(f"H2: save of {node_type} did not write the preset in the isolated copy")
+        if client.json("GET", url)["settings"] != core.normalize_settings({"mask_opacity": 0.25}, node_type):
+            raise LaneFailure(f"H2: get of {node_type} differs from what was saved")
+        if "E2E Temp" in client.json("DELETE", url)["presets"] or stored.exists():
+            raise LaneFailure(f"H2: delete of {node_type} left the preset")
+    if client.json("GET", f"{ROUTE_BASE}/presets")["node_type"] != "sharpnessmax":
+        raise LaneFailure("H2: the default preset list is not sharpnessmax")
+
+    # The preview cache keeps the last entries only, so ask for the nodes that ran last.
+    recent = h1["cases"][-PREVIEW_CACHE_SIZE:]
+    for result in recent:
+        node_id = result["node_id"]
+        status = client.json("GET", f"{ROUTE_BASE}/status/{node_id}")
+        if status["available"] != ["original", "processed"]:
+            raise LaneFailure(f"H2: preview status of node {node_id}: {status}")
+        original = client.png(f"{ROUTE_BASE}/image/{node_id}?kind=original")
+        if np.abs(original.astype(np.int16) - input_pixels()).max() > 1:
+            raise LaneFailure(f"H2: original preview of node {node_id} is not the input")
+        golden = golden_cases.read_golden(golden_cases.golden_path(result["node_type"]))[1]
+        processed = client.png(f"{ROUTE_BASE}/image/{node_id}?kind=processed")
+        worst, _ = image_difference(processed, golden[f"{result['case']}|nomask|image"][0])
+        if worst > 1:
+            raise LaneFailure(f"H2: processed preview of node {node_id} differs by {worst}/255")
+        if client.request("GET", f"{ROUTE_BASE}/image/{node_id}?kind=mask")[0] != 404:
+            raise LaneFailure(f"H2: node {node_id} has a mask preview without a mask")
+    return {"preset_types": len(golden_cases.NODE_TYPES), "preview_nodes": len(recent)}
+
+
+# ---------------------------------------------------------------- run
+
+
+def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: Path, options, report: dict) -> None:
+    expected = expected_schema(loaded)
+    if options.negative_control:
+        # A node that cannot exist: H0 must fail.
+        expected[f"{NODE_PREFIX}_NegativeControl"] = expected[NODE_PREFIX]
+    lanes = {"H0": lambda: lane_h0(client, expected, log_path, root)}
+    if not options.negative_control:
+        lanes["H1"] = lambda: lane_h1(client, loaded, directories)
+        if not options.gpu_lane:
+            lanes["H2"] = lambda: lane_h2(client, loaded, directories, report["lanes"]["H1"])
+    for name, lane in lanes.items():
+        begin = time.monotonic()
+        detail = lane()
+        report["lanes"][name] = {"result": "PASS", "seconds": round(time.monotonic() - begin, 1), **detail}
+        print(f"{name}: PASS ({report['lanes'][name]['seconds']} s)", flush=True)
+
+
+def run(options, environ: dict, evidence: Path, report: dict) -> None:
+    config = preflight(environ)
+    env = host_environment(config["python"], environ)
+    report["host"] = {
+        "revision": config["revision"],
+        "modified_tracked_files": config["modified_tracked_files"],
+        **host_info(config["python"], env),
+    }
+    if options.gpu_lane:
+        report["gpu"] = gpu_info(config["python"], env)
+        if report["gpu"] is None:
+            report["lanes"]["gpu"] = {"result": "unavailable"}
+            print("GPU lane: unavailable (no CUDA in the host environment)")
+            return
+
+    with tempfile.TemporaryDirectory(prefix="fxmax-e2e-", ignore_cleanup_errors=True) as tmp:
+        base = Path(tmp) / "base"
+        base.mkdir()
+        directories = make_directories(base)
+        report["package"] = package_hashes(directories["package"])
+        if options.expect_commit:
+            differing = differs_from_commit(directories["package"], report["package"], options.expect_commit)
+            report["expected_commit"] = {"commit": options.expect_commit, "differing": differing}
+            if differing:
+                raise EnvironmentFailure(f"the package differs from {options.expect_commit}: {differing}")
+        (Path(tmp) / "reference").mkdir()
+        loaded = load_package(Path(tmp) / "reference")
+        log_path = evidence / "host.log"
+        check_no_extra_paths(config["root"])
+        process = None
+        try:
+            for attempt in (1, 2):
+                port = free_port()
+                command = host_command(config["python"], config["root"], directories, port, options.gpu_lane)
+                report["port"], report["command"] = port, command
+                process = start_host(command, env, base, log_path)
+                client = Client(port)
+                try:
+                    report["system_stats"] = wait_ready(client, process)
+                    break
+                except EnvironmentFailure:
+                    stop_host(process)
+                    log = log_path.read_text(encoding="utf-8", errors="replace")
+                    if attempt == 2 or not re.search(r"10048|address already in use", log, re.IGNORECASE):
+                        raise
+            run_lanes(client, loaded, directories, log_path, config["root"], options, report)
+        finally:
+            if process is not None:
+                stop_host(process)
+                report["leftover_processes"] = leftover_processes(Path(tmp).name)
+        if report.get("leftover_processes"):
+            raise LaneFailure(f"processes of this run are still alive: {report['leftover_processes']}")
+
+
+def main(argv: list[str] | None = None, environ: dict | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--gpu-lane", action="store_true", help="start the host without --cpu and run H0 and H1")
+    parser.add_argument("--negative-control", action="store_true", help="expect a missing node; H0 must fail")
+    parser.add_argument("--expect-commit", help="fail unless the packaged files are those of this commit")
+    parser.add_argument("--evidence-dir", type=Path, help="default: .planning/evidence/<date>-M0-02/<time>")
+    options = parser.parse_args(argv)
+
+    now = datetime.datetime.now().astimezone()
+    evidence = options.evidence_dir or REPO_ROOT / ".planning" / "evidence" / f"{now:%y%m%d}-M0-02" / f"{now:%H%M%S}"
+    evidence.mkdir(parents=True, exist_ok=True)
+    report = {"started": now.isoformat(timespec="seconds"), "gpu_lane": options.gpu_lane, "lanes": {}}
+    begin = time.monotonic()
+    try:
+        run(options, dict(os.environ if environ is None else environ), evidence, report)
+        code = EXIT_PASS
+    except EnvironmentFailure as error:
+        code, report["error"] = EXIT_ENVIRONMENT, str(error)
+    except (LaneFailure, OSError, subprocess.SubprocessError, KeyError, IndexError, TypeError, ValueError) as error:
+        # The last four are an answer from the host in an unexpected shape: still write the evidence.
+        code, report["error"] = EXIT_LANE_FAILURE, f"{type(error).__name__}: {error}"
+    report["seconds"] = round(time.monotonic() - begin, 1)
+    report["exit_code"] = code
+    (evidence / "evidence.json").write_text(json.dumps(report, indent=2), encoding="utf-8", newline="\n")
+    if "error" in report:
+        print(report["error"])
+    print(f"host E2E exit code {code} after {report['seconds']} s; evidence: {evidence}")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

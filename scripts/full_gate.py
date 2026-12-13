@@ -105,6 +105,11 @@ def stage_import(work: Path, env: dict) -> str:
     return ""
 
 
+def stage_host(work: Path, env: dict) -> str:
+    run(python("scripts/run_comfyui_e2e.py"), env)
+    return "evidence under .planning/evidence/"
+
+
 STAGES = {
     "hygiene": stage_hygiene,
     "lint": stage_lint,
@@ -112,7 +117,10 @@ STAGES = {
     "tests": stage_tests,
     "goldens": stage_goldens,
     "import": stage_import,
+    "host": stage_host,
 }
+# Stages that need a real ComfyUI host: run only when asked for (tests/E2E_TESTING_SOP.md).
+OPTIONAL_STAGES = {"host"}
 
 
 def snapshot() -> dict[str, tuple[int, int]]:
@@ -140,10 +148,14 @@ def versions() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", nargs="+", choices=STAGES, help="run some stages; the result is not a Full Gate")
+    parser.add_argument("--with-host", action="store_true", help="also run the real ComfyUI host lanes")
     args = parser.parse_args()
 
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
-    selected = [name for name in STAGES if args.only is None or name in args.only]
+    if args.only is not None:
+        selected = [name for name in STAGES if name in args.only]
+    else:
+        selected = [name for name in STAGES if args.with_host or name not in OPTIONAL_STAGES]
     results = {name: ("not run", 0.0, "") for name in selected}
     before = snapshot()
     started = time.perf_counter()

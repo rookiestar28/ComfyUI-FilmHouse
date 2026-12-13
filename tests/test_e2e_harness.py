@@ -1,0 +1,166 @@
+"""The host E2E harness, with the host replaced by tests/fake_comfyui_main.py or not started at all."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from harness import REPO_ROOT
+
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import run_comfyui_e2e as e2e
+
+APPROVED = e2e.approved_revision()
+
+
+@pytest.fixture
+def fake_checkout(tmp_path, monkeypatch):
+    """A COMFYUI_ROOT whose main.py is the fake host, reported at the approved revision."""
+    root = tmp_path / "checkout"
+    root.mkdir()
+    shutil.copy2(REPO_ROOT / "tests" / "fake_comfyui_main.py", root / "main.py")
+    monkeypatch.setattr(e2e, "host_git", lambda _root, *args: APPROVED if args[0] == "rev-parse" else "")
+    return root
+
+
+def run(tmp_path, root, *args):
+    environ = {**os.environ, "COMFYUI_ROOT": str(root), "COMFYUI_PYTHON": sys.executable}
+    code = e2e.main([*args, "--evidence-dir", str(tmp_path / "evidence")], environ)
+    return code, json.loads((tmp_path / "evidence" / "evidence.json").read_text(encoding="utf-8"))
+
+
+def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
+    code, report = run(tmp_path, fake_checkout)
+    assert code == e2e.EXIT_PASS, report.get("error")
+    assert list(report["lanes"]) == ["H0", "H1", "H2"]
+    assert len(report["lanes"]["H1"]["cases"]) == 32
+    assert max(case["max"] for case in report["lanes"]["H1"]["cases"]) <= 1
+    assert report["leftover_processes"] == []
+    assert report["port"] != e2e.OWNER_PORT
+    assert (tmp_path / "evidence" / "host.log").is_file()
+
+
+def test_negative_control_fails_h0(tmp_path, fake_checkout):
+    code, report = run(tmp_path, fake_checkout, "--negative-control")
+    assert code == e2e.EXIT_LANE_FAILURE
+    assert "Orion4D_FXMax_NegativeControl: not registered" in report["error"]
+    assert report["leftover_processes"] == []
+
+
+@pytest.mark.parametrize(
+    "environ, message",
+    [
+        ({}, "set COMFYUI_ROOT and COMFYUI_PYTHON"),
+        ({"COMFYUI_ROOT": "nowhere", "COMFYUI_PYTHON": sys.executable}, "no main.py"),
+    ],
+)
+def test_environment_is_required(environ, message):
+    with pytest.raises(e2e.EnvironmentFailure, match=message):
+        e2e.preflight(environ)
+
+
+def test_unapproved_revision_stops_the_run(tmp_path, fake_checkout, monkeypatch):
+    monkeypatch.setattr(e2e, "host_git", lambda _root, *args: "0" * 40)
+    code, report = run(tmp_path, fake_checkout)
+    assert code == e2e.EXIT_ENVIRONMENT and "not the approved" in report["error"]
+    assert "port" not in report
+
+
+def test_extra_model_paths_stops_the_run(tmp_path, fake_checkout):
+    (fake_checkout / "extra_model_paths.yaml").write_text("x: {}", encoding="utf-8")
+    code, report = run(tmp_path, fake_checkout)
+    assert code == e2e.EXIT_ENVIRONMENT and "extra_model_paths.yaml" in report["error"]
+    assert "port" not in report
+
+
+def test_host_command_isolates_every_directory(tmp_path):
+    directories = {name: tmp_path / name for name in ("base", "input", "output", "temp", "user")}
+    command = e2e.host_command(Path("python"), tmp_path / "root", directories, 1234, gpu=False)
+    for flag, name in (("--base-directory", "base"), ("--user-directory", "user"), ("--temp-directory", "temp")):
+        assert command[command.index(flag) + 1] == str(directories[name])
+    assert command[command.index("--database-url") + 1] == "sqlite:///" + (tmp_path / "user/comfyui.db").as_posix()
+    assert {"--cpu", "--offline", "--disable-assets", "--disable-auto-launch"} <= set(command)
+    forbidden = {"--enable-assets", "--windows-standalone-build", "--enable-manager", "--extra-model-paths-config"}
+    assert not forbidden & set(command)
+    assert "--cpu" not in e2e.host_command(Path("python"), tmp_path, directories, 1234, gpu=True)
+
+
+def test_host_environment_blocks_writes_and_activates_the_env():
+    python = Path("envs") / "comfyui" / "python.exe"
+    env = e2e.host_environment(python, {"Path": "old", "PYTHONPATH": "x", "VIRTUAL_ENV": "y"})
+    assert env["PYTHONDONTWRITEBYTECODE"] == env["PYTHONNOUSERSITE"] == "1"
+    assert "PYTHONPATH" not in env and "VIRTUAL_ENV" not in env and "Path" not in env
+    expected = [python.parent, python.parent / "Library" / "bin", python.parent / "Scripts", "old"]
+    assert env["PATH"].split(os.pathsep) == [str(item) for item in expected]
+
+
+def test_free_port_is_never_the_default_comfyui_port(monkeypatch):
+    ports = iter([e2e.OWNER_PORT, 50001])
+
+    class FakeSocket:
+        def __init__(self, *args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def bind(self, address):
+            assert address == ("127.0.0.1", 0)
+
+        def getsockname(self):
+            return ("127.0.0.1", next(ports))
+
+    monkeypatch.setattr(e2e.socket, "socket", FakeSocket)
+    assert e2e.free_port() == 50001
+
+
+def test_image_difference_compares_with_the_floor():
+    golden = np.array([[[0.5, 0.999, 1.0]]], dtype=np.float32)  # 255x: 127.5, 254.7, 255
+    assert e2e.image_difference(np.array([[[127, 254, 255]]], dtype=np.uint8), golden) == (0, 0)
+    assert e2e.image_difference(np.array([[[128, 254, 255]]], dtype=np.uint8), golden) == (1, 1)
+    assert e2e.image_difference(np.array([[[129, 254, 255]]], dtype=np.uint8), golden)[0] == 2
+    with pytest.raises(e2e.LaneFailure, match="shape"):
+        e2e.image_difference(np.zeros((2, 2, 3), dtype=np.uint8), golden)
+
+
+def test_log_problems(tmp_path):
+    nodes = tmp_path / "checkout" / "custom_nodes"
+    assert e2e.log_problems("0.0 seconds: C:/tmp/base/custom_nodes/Orion4D_FXMax", nodes) == []
+    assert e2e.log_problems("Cannot import C:/x/Orion4D_FXMax module for custom nodes: boom", nodes)
+    assert e2e.log_problems("0.1 seconds (IMPORT FAILED): C:/x/Orion4D_FXMax", nodes)
+    assert e2e.log_problems(f"0.0 seconds: {nodes}\\Orion4D_FXMax", nodes)
+
+
+def test_schema_accepts_both_combo_forms(loaded):
+    expected = e2e.expected_schema(loaded)
+    node_id = "Orion4D_FXMax_Clarity"
+    cls = loaded.package.NODE_CLASS_MAPPINGS[node_id]
+    inputs = cls.INPUT_TYPES()
+    options = inputs["required"]["preset"][0]
+    inputs["required"]["preset"] = ["COMBO", {"options": list(reversed(options))}]
+    info = {node_id: {"input": inputs, "output": ["IMAGE", "MASK"], "output_name": ["image", "mask"]}}
+    assert e2e.schema_problems(info, {node_id: expected[node_id]}) == []
+    info[node_id]["output"] = ["IMAGE"]
+    assert e2e.schema_problems(info, {node_id: expected[node_id]}) == [f"{node_id}: output differs"]
+
+
+def test_package_is_compared_with_a_commit_as_git_compares(tmp_path, loaded):
+    head = "HEAD"
+    hashes = e2e.package_hashes(loaded.root)
+    assert "__init__.py" in hashes and all(len(value) == 64 for value in hashes.values())
+    sample = tmp_path / "package"
+    sample.mkdir()
+    committed = (REPO_ROOT / "utils.py").read_bytes().replace(b"\r\n", b"\n")
+    (sample / "utils.py").write_bytes(committed.replace(b"\n", b"\r\n"))  # line endings do not count
+    assert e2e.differs_from_commit(sample, ["utils.py"], head) == []
+    (sample / "utils.py").write_bytes(committed + b"# changed\n")
+    assert e2e.differs_from_commit(sample, ["utils.py"], head) == ["utils.py"]

@@ -39,8 +39,8 @@ class LoadedPackage:
         raise KeyError(node_type)
 
 
-def copy_package(parent: Path) -> Path:
-    root = Path(parent) / COPY_DIR_NAME
+def copy_package(parent: Path, directory_name: str = COPY_DIR_NAME) -> Path:
+    root = Path(parent) / directory_name
     root.mkdir(parents=True)
     for name in PACKAGE_FILES:
         shutil.copy2(REPO_ROOT / name, root / name)

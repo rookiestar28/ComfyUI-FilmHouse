@@ -1,0 +1,100 @@
+"""A stand-in for ComfyUI's main.py, so the E2E harness can be tested without a host.
+
+It implements only what the harness uses: startup arguments, loading the node package from
+--base-directory, /system_stats, /object_info, /prompt, /history, LoadImage, SaveImage, and the
+package's own routes. Passing against it says nothing about a real host.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import sys
+import types
+import uuid
+from pathlib import Path
+
+import numpy as np
+import torch
+from aiohttp import web
+from PIL import Image
+
+
+def load_nodes(package_dir: Path, routes):
+    server = types.ModuleType("server")
+    server.PromptServer = types.SimpleNamespace(instance=types.SimpleNamespace(routes=routes))
+    sys.modules["server"] = server
+    spec = importlib.util.spec_from_file_location(
+        "fake_host_pack", package_dir / "__init__.py", submodule_search_locations=[str(package_dir)]
+    )
+    package = importlib.util.module_from_spec(spec)
+    sys.modules["fake_host_pack"] = package
+    spec.loader.exec_module(package)
+    return package.NODE_CLASS_MAPPINGS
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    for name in ("--base-directory", "--input-directory", "--output-directory", "--listen", "--database-url"):
+        parser.add_argument(name, required=True)
+    parser.add_argument("--port", type=int, required=True)
+    options, _ = parser.parse_known_args()
+    base, inputs, outputs = map(Path, (options.base_directory, options.input_directory, options.output_directory))
+
+    package_dir = base / "custom_nodes" / "Orion4D_FXMax"
+    routes = web.RouteTableDef()
+    classes = load_nodes(package_dir, routes)
+    print(f"Import times for custom nodes:\n   0.0 seconds: {package_dir}", flush=True)
+    history: dict = {}
+
+    def execute(prompt: dict) -> dict:
+        results: dict = {}
+        saved: dict = {}
+        for node_id, node in prompt.items():
+            values = node["inputs"]
+            if node["class_type"] == "LoadImage":
+                pixels = np.asarray(Image.open(inputs / values["image"]).convert("RGB"), dtype=np.float32) / 255.0
+                results[node_id] = torch.from_numpy(pixels.copy())[None]
+            elif node["class_type"] == "SaveImage":
+                image = results[values["images"][0]][0].numpy()
+                name = f"{values['filename_prefix']}_00001_.png"
+                Image.fromarray(np.clip(255.0 * image, 0, 255).astype(np.uint8)).save(outputs / name)
+                saved[node_id] = {"images": [{"filename": name, "subfolder": "", "type": "output"}]}
+            else:
+                instance = classes[node["class_type"]]()
+                image = results[values["image"][0]]
+                results[node_id] = instance.apply(image, values["preset"], values["raw_settings"], unique_id=node_id)[0]
+        return saved
+
+    @routes.get("/system_stats")
+    async def system_stats(request):
+        return web.json_response({"system": {"argv": sys.argv}, "devices": []})
+
+    @routes.get("/object_info")
+    async def object_info(request):
+        return web.json_response(
+            {
+                name: {"input": cls.INPUT_TYPES(), "output": cls.RETURN_TYPES, "output_name": cls.RETURN_NAMES}
+                for name, cls in classes.items()
+            }
+        )
+
+    @routes.post("/prompt")
+    async def queue_prompt(request):
+        prompt_id = uuid.uuid4().hex
+        outputs_by_node = execute((await request.json())["prompt"])
+        history[prompt_id] = {"outputs": outputs_by_node, "status": {"status_str": "success", "completed": True}}
+        return web.json_response({"prompt_id": prompt_id, "node_errors": {}})
+
+    @routes.get("/history/{prompt_id}")
+    async def get_history(request):
+        prompt_id = request.match_info["prompt_id"]
+        return web.json_response({prompt_id: history[prompt_id]} if prompt_id in history else {})
+
+    app = web.Application()
+    app.add_routes(routes)
+    web.run_app(app, host=options.listen, port=options.port, print=None)
+
+
+if __name__ == "__main__":
+    main()
