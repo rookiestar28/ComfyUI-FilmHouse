@@ -1,0 +1,105 @@
+# Test SOP
+
+The Windows Full Gate is the repository's acceptance result. `tests/CI_TEST_MATRIX.md` lists what it
+covers and what it does not.
+
+## 1. Environment
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+Use this one interpreter for a whole run. Node.js is optional; without it the web syntax stage is
+recorded as skipped.
+
+## 2. Commands
+
+| Purpose | Command |
+| --- | --- |
+| Full Gate | `powershell -File scripts\full_gate.ps1` |
+| Some gate stages (not a Full Gate) | `powershell -File scripts\full_gate.ps1 --only lint web` |
+| One test file | `.venv\Scripts\python.exe -B -m pytest tests/test_settings.py` |
+| Golden check | `.venv\Scripts\python.exe -B scripts/generate_goldens.py --check` |
+
+Two rules keep test runs from writing into the source tree:
+
+- Run pytest as `python -m pytest`. A bare `pytest` cannot load `tests/pytest_isolation.py` and stops.
+- Never import the package from the repository. Importing it writes default presets next to its
+  sources, so tests load a temporary copy (`tests/harness.py`).
+
+## 3. Full Gate stages
+
+The gate stops at the first failing stage, and fails if a file in the tree changed while it ran.
+
+| Stage | Checks |
+| --- | --- |
+| `hygiene` | `git diff --check`; no tracked file matches `.gitignore`; secret scan of tracked and new files |
+| `lint` | `ruff check`: errors only on production modules, default rules on `tests/` and `scripts/`; `ruff format --check` on `tests/` and `scripts/` |
+| `web` | `node --check` on an `.mjs` copy of every `web/` script |
+| `tests` | pytest with a coverage report (no threshold) |
+| `goldens` | every node type against `tests/goldens/` |
+| `import` | the package imports without a ComfyUI `server` module |
+
+## 4. Heavy runs
+
+Golden generation, every Full Gate, installs, host E2E and measurements are heavy runs. Editing,
+reading, `git`, single test files and lint are not.
+
+Before each heavy run, and again before a relaunch, sample the host read-only for about 40 seconds.
+Start only when every limit of the run's tier holds.
+
+| Limit | Relaxed | Medium | Strict |
+| --- | --- | --- | --- |
+| CPU, average % processor time | at most 60 | at most 40 | at most 25 |
+| Hypervisor, average % total run time | at most 60 | at most 40 | at most 25 |
+| GPU 3D utilization, average % | not checked | at most 70 | at most 50 |
+| Free physical memory | at least 32 GB | at least 32 GB | at least 32 GB |
+| Another project's running container | blocks Docker runs | blocks Docker runs | blocks |
+
+- **Relaxed:** installs, builds, asset generation.
+- **Medium:** browser or Docker integration runs that measure no time, layout or pixels.
+- **Strict:** measurements, GPU jobs, golden generation and every Full Gate.
+
+Record at the start and at the end of each heavy step: the tier, the readings, and the `HOSTGUARD
+level=` line with the top three memory holders from the machine's `host_guard.py`. Run unattended or
+large-data work under a memory and time cap (`guarded_run.py`). A guard finding is reported; no process of another project is ever
+stopped, paused or reprioritized, and WSL is never restarted.
+
+Other projects share the host: agree a time window with them before a heavy run. In collaboration
+mode the lane asks the planner for that window and starts only when it is granted.
+
+A timing failure while another project's job runs is rerun once on a fresh sample that passes the
+Strict limits. A second failure is real.
+
+## 5. Goldens
+
+`tests/goldens/*.npz` records what the code does today, defects included, on CPU in float32. The
+thresholds are a maximum absolute error of `1e-5` for the sharpness nodes and `1e-6` for the Color FX
+nodes. Each file holds a manifest with the case settings, library versions and platform. A masked
+output is stored only for each node type's `neutral` case and for the mask-control cases, because
+mask compositing is one shared path.
+
+- A golden changes only in the item that intends the output change.
+- That item runs `scripts/generate_goldens.py --write`, and its implementation record lists every
+  changed golden with the printed old-to-new error figures and the reason.
+- Never rewrite goldens to make an unexplained failure pass.
+- A case that raises on the current code is not a golden; pin it instead.
+
+## 6. Known-defect pins
+
+`tests/test_known_defects.py` holds strict `xfail` tests that state the intended behavior and name the
+exact exception. The item that fixes a defect makes its pin XPASS, which fails the run; that item
+removes the marker.
+
+## 7. Bug fixes: Reproduce, Pin, Sweep
+
+1. Reproduce the failure before changing code.
+2. Add a targeted regression test that fails on the broken behavior.
+3. Run the full applicable gate after the targeted test passes.
+
+## 8. Documentation-only changes
+
+A change limited to documentation text, a version-field-only update in `pyproject.toml`, or both,
+needs no Full Gate. Check it with `git diff --check` and, for `pyproject.toml`, a TOML parse. A
+version change pushed to `main` publishes to the Comfy Registry, so it needs the owner's instruction.

@@ -1,0 +1,11 @@
+# Test and tooling environment. Runtime dependencies are whatever ComfyUI provides.
+# Goldens are generated with these versions on CPU; change a pin only together with a golden check.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu
+numpy==2.4.6
+Pillow==12.1.1
+aiohttp==3.13.3
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.7
+detect-secrets==1.5.0
