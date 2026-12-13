@@ -35,6 +35,7 @@ Run the harness itself with the repository `.venv` (see `tests/TEST_SOP.md`).
 | Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
 | GPU lane (H0 and H1) | the same with `--gpu-lane` |
 | Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
+| Host kept up for the browser checklist | `... scripts/run_comfyui_e2e.py --serve --evidence-dir <dir>` (below) |
 
 Exit codes: 0 pass, 1 lane failure, 2 environment or approval failure.
 
@@ -56,6 +57,14 @@ installation is done only by whoever the repository owner named for it.
 
 A redeployment replaces or removes only files that are unchanged since the script wrote them, and
 lists the rest.
+
+### `--serve`
+
+Starts the same isolated CPU host, runs no lane, prints `SERVING <url>` and puts `fxmax_rgb_basic.png`
+into its input folder. It stops when the file `<evidence dir>/stop` appears, or after `--serve-cap`
+seconds (default and maximum 1800), then checks for leftover processes. Use a new evidence directory:
+an old `stop` file stops the host at once. Run it under
+`guarded_run.py --max-gb 16 --timeout-sec 2100`, and state that cap in the start record.
 
 ## 5. Lanes
 
@@ -89,8 +98,12 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
 
 1. **Open APP** opens from each affected node, and closes with the close button.
 2. The preview shows the connected input; after queueing once it also works behind other nodes.
-3. Each control changes the preview; zoom (wheel, zoom tool), pan and the split divider work.
+3. Each control changes the preview; zoom (wheel, zoom tool), pan and the split divider work. Numeric
+   fields: Enter and leaving the field apply; an out-of-range value is clamped and the status bar says
+   so after the preview finishes; invalid text shows an error and the old value returns; Escape
+   restores; arrows step, Shift by ten; the wheel over the sidebar changes no value.
 4. **Create**, **Save**, **Delete** and **Save & close** change the preset list and the node's
    `preset` value as named.
 5. Save the workflow, reload the page, open it again: the settings are still there.
 6. The hidden `raw_settings` widget does not appear, and an edited preset is marked as modified.
+7. The browser console at APP open shows no error from a file of this package.

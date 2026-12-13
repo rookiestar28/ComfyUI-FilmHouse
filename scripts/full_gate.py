@@ -88,6 +88,17 @@ def stage_web(work: Path, env: dict) -> str:
     return f"{len(sources)} file(s), Node {version}"
 
 
+def stage_js(work: Path, env: dict) -> str:
+    node = shutil.which("node")
+    if node is None:
+        return "SKIPPED: Node.js not found"
+    suites = sorted((REPO_ROOT / "tests" / "js").glob("*.test.mjs"))
+    if not suites:
+        raise StageFailed("no tests/js/*.test.mjs file found")
+    run([node, "--test", *suites], env)
+    return f"{len(suites)} node:test file(s)"
+
+
 def stage_tests(work: Path, env: dict) -> str:
     env = {**env, "COVERAGE_FILE": str(work / ".coverage")}
     coverage = ["--cov", "--cov-config=.coveragerc", "--cov-report=term"]
@@ -114,6 +125,7 @@ STAGES = {
     "hygiene": stage_hygiene,
     "lint": stage_lint,
     "web": stage_web,
+    "js": stage_js,
     "tests": stage_tests,
     "goldens": stage_goldens,
     "import": stage_import,

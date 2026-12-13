@@ -1,0 +1,119 @@
+"""The APP's numeric fields and JS settings normalization against the Python render path."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+
+import fixtures
+import numpy as np
+import pytest
+from harness import REPO_ROOT
+
+APP = (REPO_ROOT / "web" / "orion4d_fxmax.js").read_text(encoding="utf-8")
+NODE = shutil.which("node")
+
+# Loads the module from a data: URL, then answers one JSON request from stdin.
+PROBE = """
+const fs = require("fs");
+const request = JSON.parse(fs.readFileSync(0, "utf8"));
+const source = fs.readFileSync(request.module, "utf8");
+import("data:text/javascript;charset=utf-8," + encodeURIComponent(source)).then((core) => {
+  const results = request.cases.map(([nodeType, raw]) => core.normalizeSettings(raw, nodeType));
+  process.stdout.write(JSON.stringify({ specs: core.NUMERIC_SPECS, results }));
+});
+"""
+
+
+def js(cases: list) -> dict:
+    if NODE is None:
+        pytest.skip("Node.js not found")
+    request = {"module": str(REPO_ROOT / "web" / "fxmax_ui_core.js"), "cases": cases}
+    done = subprocess.run(
+        [NODE, "-e", PROBE], input=json.dumps(request), capture_output=True, encoding="utf-8", check=True
+    )
+    return json.loads(done.stdout)
+
+
+def app_fields() -> dict[str, list[str]]:
+    """node_type -> keys of the numeric fields its APP builds, read from the APP source."""
+    groups: dict[str, list[str]] = {}
+    group = None
+    for line in APP.splitlines():
+        found = re.search(r'if \(hasControl\("(\w+)"\)\)', line)
+        if found:
+            group = found.group(1)
+        loop = re.search(r"for \(const k of \[(.*?)\]\) addNumber\(k, k\)", line)
+        if loop:
+            groups.setdefault(group, []).extend(re.findall(r'"(\w+)"', loop.group(1)))
+        else:
+            groups.setdefault(group, []).extend(re.findall(r'addNumber\("[^"]*", "(\w+)"\)', line))
+    types = re.findall(r'nodeType: "(\w+)".*?controls: \[(.*?)\]', APP, re.DOTALL)
+    return {
+        node_type: [key for name in re.findall(r'"(\w+)"', controls) for key in groups.get(name, [])]
+        for node_type, controls in types
+    }
+
+
+def pairs(specs: dict) -> list[tuple[str, str]]:
+    return [(node_type, key) for node_type, keys in specs.items() for key in keys]
+
+
+def test_no_slider_remains_and_every_field_has_one_spec():
+    for path in (REPO_ROOT / "web").rglob("*.js"):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"""type\s*=\s*["']?range|addSlider|createSlider""", text), path.name
+    # 66 literal calls plus the 9 matrix cells of the loop: the sliders of the base.
+    calls = len(re.findall(r'addNumber\("', APP))
+    cells = re.search(r"for \(const k of \[(.*?)\]\) addNumber", APP).group(1)
+    assert calls + len(re.findall(r'"(\w+)"', cells)) == 75
+    fields = app_fields()
+    assert len(fields) == 16
+    specs = js([])["specs"]
+    assert set(specs) == set(fields)
+    for node_type, keys in fields.items():
+        assert len(keys) == len(set(keys)), node_type
+        assert set(keys) <= set(specs[node_type]), node_type
+    # Sharpness types share one table; each APP shows the fields of its own control groups.
+    for node_type in (name for name in fields if name.startswith("color_fx_")):
+        assert set(fields[node_type]) == set(specs[node_type]), node_type
+
+
+def test_table_js_and_python_clamp_alike(loaded):
+    specs = js([])["specs"]
+    probes = [(t, k, v) for t, k in pairs(specs) for v in (-1e9, 1e9)]
+    results = js([[t, {k: v}] for t, k, v in probes])["results"]
+    for (node_type, key, value), result in zip(probes, results):
+        bound = specs[node_type][key]["min" if value < 0 else "max"]
+        python = loaded.core.normalize_settings({key: value}, node_type)[key]
+        assert result[key] == python == bound, (node_type, key, value)
+
+
+def test_js_and_python_fall_back_alike(loaded):
+    specs = js([])["specs"]
+    raws = [(t, k, raw) for t, k in pairs(specs) for raw in ({}, {k: None}, {k: ""}, {k: "abc"}, {k: " 0.5 "})]
+    results = js([[t, raw] for t, _, raw in raws])["results"]
+    for (node_type, key, raw), result in zip(raws, results):
+        assert result[key] == loaded.core.normalize_settings(raw, node_type)[key], (node_type, raw)
+
+
+def test_every_number_python_normalizes_is_equal_in_js(loaded):
+    types = list(js([])["specs"])
+    for node_type, result in zip(types, js([[t, {}] for t in types])["results"]):
+        for key, value in loaded.core.normalize_settings({}, node_type).items():
+            if isinstance(value, (int, float)):
+                assert result[key] == value, (node_type, key)
+
+
+def test_integer_fields_are_the_keys_the_render_truncates(loaded):
+    specs = js([])["specs"]
+    integer = {key for node_type, key in pairs(specs) if specs[node_type][key]["integer"]}
+    sources = "".join((REPO_ROOT / name).read_text(encoding="utf-8") for name in ("color_fx_common.py", "utils.py"))
+    assert integer == set(re.findall(r'int\(float\(params\.get\("(\w+)"', sources)) == {"grain_seed"}
+
+    image = fixtures.array("rgb_basic")[0]
+    render = loaded.fx.FX_REGISTRY["film_grain"]
+    np.testing.assert_array_equal(render(image, {"grain_seed": 3.7}), render(image, {"grain_seed": 3}))
+    assert not np.array_equal(render(image, {"grain_seed": 3.7}), render(image, {"grain_seed": 4}))

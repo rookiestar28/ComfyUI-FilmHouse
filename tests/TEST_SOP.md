@@ -10,8 +10,8 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-Use this one interpreter for a whole run. Node.js is optional; without it the web syntax stage is
-recorded as skipped.
+Use this one interpreter for a whole run. Node.js is optional; without it the `web` and `js` stages
+are recorded as skipped and the tests that compare JS with Python are skipped.
 
 ## 2. Commands
 
@@ -20,6 +20,7 @@ recorded as skipped.
 | Full Gate | `powershell -File scripts\full_gate.ps1` |
 | Some gate stages (not a Full Gate) | `powershell -File scripts\full_gate.ps1 --only lint web` |
 | One test file | `.venv\Scripts\python.exe -B -m pytest tests/test_settings.py` |
+| JavaScript unit tests | `node --test tests/js/ui_core.test.mjs` |
 | Golden check | `.venv\Scripts\python.exe -B scripts/generate_goldens.py --check` |
 | Full Gate plus the real host lanes | `powershell -File scripts\full_gate.ps1 --with-host` (see `tests/E2E_TESTING_SOP.md`) |
 
@@ -38,6 +39,7 @@ The gate stops at the first failing stage, and fails if a file in the tree chang
 | `hygiene` | `git diff --check`; no tracked file matches `.gitignore`; secret scan of tracked and new files |
 | `lint` | `ruff check`: errors and unused imports on production modules, default rules on `tests/` and `scripts/`; `ruff format --check` on `tests/` and `scripts/` |
 | `web` | `node --check` on an `.mjs` copy of every `web/` script |
+| `js` | `node --test` on `tests/js/*.test.mjs` (dependency-free `node:test`) |
 | `tests` | pytest with a coverage report (no threshold) |
 | `goldens` | every node type against `tests/goldens/` |
 | `import` | the package imports without a ComfyUI `server` module |

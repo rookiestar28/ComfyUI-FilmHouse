@@ -46,6 +46,7 @@ INPUT_NAME = "fxmax_rgb_basic.png"
 OWNER_PORT = 8188  # ComfyUI's default port: a host the harness did not start may be listening there.
 PREVIEW_CACHE_SIZE = 8
 STARTUP_TIMEOUT = 180.0
+SERVE_CAP = 1800.0  # seconds a --serve host stays up at most
 PROMPT_TIMEOUT = 60.0
 
 
@@ -473,6 +474,28 @@ def lane_h2(client: Client, loaded, directories: dict, h1: dict) -> dict:
     return {"preset_types": len(golden_cases.NODE_TYPES), "preview_nodes": len(recent)}
 
 
+# ---------------------------------------------------------------- serve
+
+
+def serve(client: Client, process: subprocess.Popen, directories: dict, stop_file: Path, cap: float) -> dict:
+    """Keep the isolated host up for a manual browser checklist, until the stop file or the cap."""
+    Image.fromarray(input_pixels(), "RGB").save(directories["input"] / INPUT_NAME)
+    print(f"SERVING {client.base}/", flush=True)
+    print(f"input image: {INPUT_NAME}; stop with the file {stop_file}; cap {cap:.0f} s", flush=True)
+    begin = time.monotonic()
+    while True:
+        if process.poll() is not None:
+            raise LaneFailure(f"the host exited with code {process.returncode} while serving")
+        if stop_file.exists():
+            stopped_by = "stop file"
+        elif time.monotonic() - begin >= cap:
+            stopped_by = "cap"
+        else:
+            time.sleep(0.5)
+            continue
+        return {"url": client.base, "stopped_by": stopped_by}
+
+
 # ---------------------------------------------------------------- run
 
 
@@ -538,7 +561,11 @@ def run(options, environ: dict, evidence: Path, report: dict) -> None:
                     log = log_path.read_text(encoding="utf-8", errors="replace")
                     if attempt == 2 or not re.search(r"10048|address already in use", log, re.IGNORECASE):
                         raise
-            run_lanes(client, loaded, directories, log_path, config["root"], options, report)
+            if options.serve:
+                detail = serve(client, process, directories, evidence / "stop", options.serve_cap)
+                report["lanes"]["serve"] = {"result": "STOPPED", **detail}
+            else:
+                run_lanes(client, loaded, directories, log_path, config["root"], options, report)
         finally:
             if process is not None:
                 stop_host(process)
@@ -551,9 +578,19 @@ def main(argv: list[str] | None = None, environ: dict | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--gpu-lane", action="store_true", help="start the host without --cpu and run H0 and H1")
     parser.add_argument("--negative-control", action="store_true", help="expect a missing node; H0 must fail")
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help="run no lane: keep the isolated CPU host up for the browser checklist until <evidence>/stop exists",
+    )
+    parser.add_argument("--serve-cap", type=float, default=SERVE_CAP, help="seconds; default %(default)s")
     parser.add_argument("--expect-commit", help="fail unless the packaged files are those of this commit")
     parser.add_argument("--evidence-dir", type=Path, help="default: .planning/evidence/<date>-M0-02/<time>")
     options = parser.parse_args(argv)
+    if options.serve and (options.gpu_lane or options.negative_control):
+        parser.error("--serve runs no lane: it does not combine with --gpu-lane or --negative-control")
+    if not 0 < options.serve_cap <= SERVE_CAP:
+        parser.error(f"--serve-cap must be above 0 and at most {SERVE_CAP:.0f}")
 
     now = datetime.datetime.now().astimezone()
     evidence = options.evidence_dir or REPO_ROOT / ".planning" / "evidence" / f"{now:%y%m%d}-M0-02" / f"{now:%H%M%S}"

@@ -53,6 +53,27 @@ def test_negative_control_fails_h0(tmp_path, fake_checkout):
     assert report["leftover_processes"] == []
 
 
+@pytest.mark.parametrize("stop_file, stopped_by", [(True, "stop file"), (False, "cap")])
+def test_serve_runs_until_stopped_and_leaves_nothing(tmp_path, fake_checkout, capsys, stop_file, stopped_by):
+    if stop_file:
+        (tmp_path / "evidence").mkdir()
+        (tmp_path / "evidence" / "stop").touch()
+    code, report = run(tmp_path, fake_checkout, "--serve", "--serve-cap", "600" if stop_file else "1")
+    assert code == e2e.EXIT_PASS, report.get("error")
+    assert report["lanes"]["serve"]["stopped_by"] == stopped_by
+    assert report["lanes"]["serve"]["url"] == f"http://127.0.0.1:{report['port']}"
+    assert report["port"] != e2e.OWNER_PORT
+    assert report["leftover_processes"] == []
+    assert f"SERVING http://127.0.0.1:{report['port']}/" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("args", [["--gpu-lane"], ["--negative-control"], ["--serve-cap", "1801"]])
+def test_serve_refuses_lanes_and_a_longer_cap(args):
+    with pytest.raises(SystemExit) as exit_:
+        e2e.main(["--serve", *args], {})
+    assert exit_.value.code == 2
+
+
 @pytest.mark.parametrize(
     "environ, message",
     [

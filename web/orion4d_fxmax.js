@@ -1,51 +1,15 @@
 import { app } from "../../scripts/app.js";
+import {
+  BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
+  clamp, clampNotice, cloneDefaultCurves, composeStatus, curvesToJson, formatNumeric, normalizeCurvePoints,
+  normalizeSettings, numericSpec, parseCurvesPayload, rangeLabel, rejectNotice, resolveEdit, stepValue,
+} from "./fxmax_ui_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
 const BACKEND_BASE = "/orion4d_fxmax";
-const PIPELINES = ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"];
-const MODE_COLORS = ["Luma", "RGB"];
-const BLEND_MODES = ["Overlay", "SoftLight"];
 const CURVE_CHANNELS = ["rgb", "r", "g", "b"];
 const CURVE_LABELS = { rgb: "RGB", r: "Red", g: "Green", b: "Blue" };
 const CURVE_COLORS = { rgb: "rgba(255,220,0,1)", r: "rgba(255,80,80,1)", g: "rgba(80,230,80,1)", b: "rgba(80,130,255,1)" };
-const DEFAULT_CURVES = { rgb: [[0,0],[1,1]], r: [[0,0],[1,1]], g: [[0,0],[1,1]], b: [[0,0],[1,1]] };
-const DEFAULT_CURVES_JSON = JSON.stringify(DEFAULT_CURVES);
-const GRAIN_TYPES = ["gaussian", "poisson", "perlin"];
-
-const DEFAULT_SETTINGS = {
-  pipeline: "Balanced",
-  mode_color: "Luma",
-  texture_strength: 0.20,
-  texture_radius: 1.2,
-  clarity_strength: 0.18,
-  clarity_radius: 22.0,
-  midtone_softness: 0.35,
-  sharpen_amount: 0.75,
-  sharpen_radius: 1.4,
-  threshold: 0.005,
-  smart_amount: 0.65,
-  smart_radius: 1.8,
-  reduce_noise: 0.15,
-  fade_shadows: 0.15,
-  fade_highlights: 0.15,
-  highpass_amount: 0.20,
-  highpass_radius: 2.4,
-  highpass_blend: "SoftLight",
-  highpass_opacity: 0.45,
-  mask_blur: 0.0,
-  mask_opacity: 1.0,
-  invert_mask: "No",
-  output_channel: "Red", red_source: 100, green_source: 0, blue_source: 0, constant: 0, monochrome: false, preserve_luminosity: false,
-  adjust_type: "midtones", cyan_red: 0, magenta_green: 0, yellow_blue: 0,
-  blur: 0, brightness: 100, contrast: 100, saturate: 100, grayscale: 0, sepia: 0, hue_rotate: 0, invert: 0,
-  mode: "Filmic Soft", exposure: 0, pivot: 0.18, highlight_rolloff: 0.65, shadow_lift: 0, black_floor: 0, saturation: 0, strength: 1, clamp_output: true,
-  target: "Master", hue: 0, lightness: 0, colorize: false, colorize_hue: 0, colorize_saturation: 25,
-  m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0, m20: 0, m21: 0, m22: 1, offset_r: 0, offset_g: 0, offset_b: 0,
-  color_hex: "#EC8A3C", density: 25,
-  vibrance: 0, protect_skin_tones: true,
-  all_curves_json: DEFAULT_CURVES_JSON,
-  grain_type: "poisson", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0,
-};
 
 const NODE_SPECS = {
   Orion4D_FXMax: {
@@ -94,25 +58,6 @@ const NODE_SPECS = {
   Orion4D_FXMax_Vibrance: { nodeType: "color_fx_vibrance", title: "Orion4D · Vibrance APP", folder: "color_fx_vibrance", controls: ["vibrance", "mask"] },
   Orion4D_FXMax_Curves: { nodeType: "color_fx_curves", title: "Orion4D · Curves APP", folder: "color_fx_curves", controls: ["curves", "mask"] },
   Orion4D_FXMax_FilmGrain: { nodeType: "color_fx_film_grain", title: "Orion4D · Film Grain APP", folder: "filters_film_grain", controls: ["film_grain", "mask"] },
-};
-
-const DEFAULT_SETTINGS_BY_TYPE = {
-  sharpnessmax: {},
-  clarity: { mode_color: "Luma", clarity_strength: 0.35, clarity_radius: 24.0, midtone_softness: 0.35 },
-  texture: { mode_color: "Luma", texture_strength: 0.40, texture_radius: 2.0 },
-  smart_sharpen: { smart_amount: 1.20, smart_radius: 1.8, reduce_noise: 0.15, fade_shadows: 0.20, fade_highlights: 0.20 },
-  unsharp_mask: { mode_color: "Luma", sharpen_amount: 1.00, sharpen_radius: 2.0, threshold: 0.0 },
-  high_pass: { mode_color: "Luma", highpass_amount: 1.00, highpass_radius: 3.0, highpass_blend: "Overlay", highpass_opacity: 1.00 },
-  color_fx_channel_mixer: { output_channel: "Red", red_source: 100, green_source: 0, blue_source: 0, constant: 0, monochrome: false, preserve_luminosity: false },
-  color_fx_color_balance: { adjust_type: "midtones", cyan_red: 0, magenta_green: 0, yellow_blue: 0, preserve_luminosity: true },
-  color_fx_css_filters: { blur: 0, brightness: 100, contrast: 100, saturate: 100, grayscale: 0, sepia: 0, hue_rotate: 0, invert: 0 },
-  color_fx_dctl_tone_mapper: { mode: "Filmic Soft", exposure: 0, contrast: 1, pivot: 0.18, highlight_rolloff: 0.65, shadow_lift: 0, black_floor: 0, saturation: 1, preserve_luminosity: false, strength: 1, clamp_output: true },
-  color_fx_hsl: { target: "Master", hue: 0, saturation: 0, lightness: 0, colorize: false, colorize_hue: 0, colorize_saturation: 25 },
-  color_fx_matrix_3x3: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0, m20: 0, m21: 0, m22: 1, offset_r: 0, offset_g: 0, offset_b: 0, strength: 1, preserve_luminosity: false, clamp_output: true },
-  color_fx_photo_filter: { color_hex: "#EC8A3C", density: 25, preserve_luminosity: true },
-  color_fx_vibrance: { vibrance: 0, saturation: 0, protect_skin_tones: true, strength: 1 },
-  color_fx_curves: { all_curves_json: DEFAULT_CURVES_JSON, curve_mode: "Smooth" },
-  color_fx_film_grain: { grain_type: "poisson", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0 },
 };
 
 function getSpecForNode(node) {
@@ -279,10 +224,6 @@ function makeEl(tag, className, text) {
   return el;
 }
 
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
-
 function clampByte(v) {
   return Math.max(0, Math.min(255, Math.round(v)));
 }
@@ -335,53 +276,6 @@ function hslTargetMask(h, s, target) {
   return gauss * s;
 }
 
-
-function cloneDefaultCurves() {
-  return JSON.parse(JSON.stringify(DEFAULT_CURVES));
-}
-
-function normalizeCurvePoints(points) {
-  let out = [];
-  if (Array.isArray(points)) {
-    for (const p of points) {
-      let x, y;
-      if (Array.isArray(p)) { x = Number(p[0]); y = Number(p[1]); }
-      else if (p && typeof p === "object") { x = Number(p.x); y = Number(p.y); }
-      if (Number.isFinite(x) && Number.isFinite(y)) out.push([clamp(x, 0, 1), clamp(y, 0, 1)]);
-    }
-  }
-  if (out.length < 2) out = [[0,0],[1,1]];
-  out.sort((a, b) => a[0] - b[0]);
-  const dedup = [];
-  for (const p of out) {
-    if (dedup.length && Math.abs(dedup[dedup.length - 1][0] - p[0]) < 1e-6) dedup[dedup.length - 1] = p;
-    else dedup.push(p);
-  }
-  if (dedup[0][0] > 0) dedup.unshift([0, dedup[0][1]]);
-  if (dedup[dedup.length - 1][0] < 1) dedup.push([1, dedup[dedup.length - 1][1]]);
-  return dedup;
-}
-
-function parseCurvesPayload(value) {
-  let data = null;
-  if (typeof value === "string") {
-    try { data = JSON.parse(value); } catch (_) { data = null; }
-  } else if (value && typeof value === "object") {
-    data = value;
-  }
-  if (!data || typeof data !== "object") data = cloneDefaultCurves();
-  return {
-    rgb: normalizeCurvePoints(data.rgb || data.RGB || DEFAULT_CURVES.rgb),
-    r: normalizeCurvePoints(data.r || data.red || DEFAULT_CURVES.r),
-    g: normalizeCurvePoints(data.g || data.green || DEFAULT_CURVES.g),
-    b: normalizeCurvePoints(data.b || data.blue || DEFAULT_CURVES.b),
-  };
-}
-
-function curvesToJson(curves) {
-  const c = parseCurvesPayload(curves);
-  return JSON.stringify(c);
-}
 
 function curveLut(points, mode = "Smooth") {
   const pts = normalizeCurvePoints(points);
@@ -459,62 +353,6 @@ async function savePreset(nodeType, name, settings) {
 
 async function deletePreset(nodeType, name) {
   return await fetchJSON(`${BACKEND_BASE}/preset/${encodeURIComponent(nodeType)}/${encodePresetName(name)}`, { method: "DELETE" });
-}
-
-function normalizeSettings(raw = {}, nodeType = "sharpnessmax") {
-  const s = { ...DEFAULT_SETTINGS, ...(DEFAULT_SETTINGS_BY_TYPE[nodeType] || {}), ...raw };
-  const boolKeys = ["monochrome", "preserve_luminosity", "colorize", "protect_skin_tones", "clamp_output", "grain_monochrome"];
-  for (const key of boolKeys) {
-    if (key in s) {
-      if (typeof s[key] === "string") s[key] = ["true", "1", "yes", "on"].includes(s[key].trim().toLowerCase());
-      else s[key] = Boolean(s[key]);
-    }
-  }
-  if (!raw.mode_color && raw.luma_only) s.mode_color = raw.luma_only === "Yes" ? "Luma" : "RGB";
-  if (!PIPELINES.includes(s.pipeline)) s.pipeline = DEFAULT_SETTINGS.pipeline;
-  if (!MODE_COLORS.includes(s.mode_color)) s.mode_color = DEFAULT_SETTINGS.mode_color;
-  if (!BLEND_MODES.includes(s.highpass_blend)) s.highpass_blend = DEFAULT_SETTINGS.highpass_blend;
-  s.invert_mask = s.invert_mask === "Yes" ? "Yes" : "No";
-  for (const key of Object.keys(DEFAULT_SETTINGS)) {
-    if (typeof DEFAULT_SETTINGS[key] === "number") s[key] = Number.isFinite(Number(s[key])) ? Number(s[key]) : DEFAULT_SETTINGS[key];
-  }
-  s.texture_strength = clamp(s.texture_strength, -1, 1);
-  s.texture_radius = clamp(s.texture_radius, 0.3, 10);
-  s.clarity_strength = clamp(s.clarity_strength, -1, 1);
-  s.clarity_radius = clamp(s.clarity_radius, 1, 200);
-  s.midtone_softness = clamp(s.midtone_softness, 0.05, 0.5);
-  s.sharpen_amount = clamp(s.sharpen_amount, 0, 5);
-  s.sharpen_radius = clamp(s.sharpen_radius, 0, 50);
-  s.threshold = clamp(s.threshold, 0, 0.2);
-  s.smart_amount = clamp(s.smart_amount, 0, 5);
-  s.smart_radius = clamp(s.smart_radius, 0, 50);
-  s.reduce_noise = clamp(s.reduce_noise, 0, 1);
-  s.fade_shadows = clamp(s.fade_shadows, 0, 1);
-  s.fade_highlights = clamp(s.fade_highlights, 0, 1);
-  s.highpass_amount = clamp(s.highpass_amount, 0, 3);
-  s.highpass_radius = clamp(s.highpass_radius, 0, 100);
-  s.highpass_opacity = clamp(s.highpass_opacity, 0, 1);
-  s.mask_blur = clamp(s.mask_blur, 0, 100);
-  s.mask_opacity = clamp(s.mask_opacity, 0, 1);
-  s.all_curves_json = curvesToJson(s.all_curves_json || DEFAULT_CURVES_JSON);
-  s.curve_mode = (s.curve_mode === "Linear" ? "Linear" : "Smooth");
-  if (!GRAIN_TYPES.includes(s.grain_type)) s.grain_type = "poisson";
-  s.grain_amount = clamp(s.grain_amount, 0, 1);
-  s.grain_size = clamp(s.grain_size, 0.5, 16);
-  s.grain_softness = clamp(s.grain_softness, 0, 3);
-  s.grain_chroma = clamp(s.grain_chroma, 0, 1);
-  if (raw.saturation_mix === undefined && raw.grain_chroma !== undefined) s.saturation_mix = s.grain_chroma;
-  s.saturation_mix = clamp(s.saturation_mix, 0, 1);
-  s.grain_chroma = s.saturation_mix;
-  s.adaptive_grain = clamp(s.adaptive_grain, 0, 2);
-  s.grain_shadow_boost = clamp(s.grain_shadow_boost, 0, 2);
-  s.grain_highlight_protect = clamp(s.grain_highlight_protect, 0, 1);
-  s.halation_strength = clamp(s.halation_strength, 0, 1);
-  s.vignette_strength = clamp(s.vignette_strength, 0, 1);
-  s.chromatic_aberration = clamp(s.chromatic_aberration, 0, 5);
-  s.lens_distortion = clamp(s.lens_distortion, -0.5, 0.5);
-  s.grain_seed = clamp(s.grain_seed, 0, 999999);
-  return s;
 }
 
 function loadImage(url) {
@@ -1159,25 +997,63 @@ function putImageDataOnCanvas(imageData) {
   return c;
 }
 
-function createSlider(label, min, max, step, value, onInput) {
-  const wrap = makeEl("label", "o4d-row");
-  const top = makeEl("div", "o4d-rowtop");
-  const span = makeEl("span", null, label);
-  const val = makeEl("strong", null, String(value));
+function createNumberField(label, key, spec, value, { onCommit, onNotice }) {
+  const wrap = makeEl("label", "o4d-row o4d-numrow");
+  const name = makeEl("span", "o4d-numlabel", label);
+  const hint = makeEl("span", "o4d-range", rangeLabel(spec));
+  hint.id = `o4d-range-${key}`;
   const input = document.createElement("input");
-  input.type = "range";
-  input.min = min;
-  input.max = max;
-  input.step = step;
-  input.value = value;
-  input.addEventListener("input", () => {
-    const v = Number(input.value);
-    val.textContent = String(v);
-    onInput(v);
+  input.type = "text";
+  input.inputMode = "decimal";
+  input.className = "o4d-num";
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.setAttribute("aria-label", label);
+  input.setAttribute("aria-describedby", hint.id);
+  wrap.append(name, hint, input);
+
+  let current = value;
+  let editing = false; // an uncommitted edit, including a rejected one still on screen
+  function show(next) {
+    current = next;
+    editing = false;
+    input.value = formatNumeric(next);
+    input.removeAttribute("aria-invalid");
+  }
+  function commit(next, clamped) {
+    const changed = next !== current;
+    show(next);
+    const notice = clamped ? clampNotice(label, next) : "";
+    if (changed) onCommit(next, notice);
+    else if (notice) onNotice(notice);
+  }
+  function confirmEdit(leaving) {
+    const result = resolveEdit(input.value, spec, current);
+    if (result.action === "commit" || result.action === "unchanged") {
+      commit(result.value, result.clamped);
+      return;
+    }
+    onNotice(rejectNotice(label, result.action, current));
+    if (leaving) show(current);
+    else input.setAttribute("aria-invalid", "true");
+  }
+
+  input.addEventListener("input", () => { editing = true; input.removeAttribute("aria-invalid"); });
+  input.addEventListener("blur", () => { if (editing) confirmEdit(true); });
+  input.addEventListener("keydown", (e) => {
+    if (!["Enter", "Escape", "ArrowUp", "ArrowDown"].includes(e.key) || e.isComposing) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Enter") confirmEdit(false);
+    else if (e.key === "Escape") show(current);
+    else {
+      const typed = resolveEdit(input.value, spec, current);
+      commit(stepValue(typed.value, spec, e.key === "ArrowUp" ? 1 : -1, e.shiftKey ? 10 : 1), typed.clamped);
+    }
   });
-  top.append(span, val);
-  wrap.append(top, input);
-  return { wrap, input, value: val };
+  show(value);
+  return { wrap, input, show, isEditing: () => editing };
 }
 
 function createSelect(label, values, value, onChange, display = (x) => x) {
@@ -1493,6 +1369,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   let altDown = false;
   let displayRect = null;
   let isDirty = false;
+  let notice = ""; // about the last commit; shown with the preview status until the next one
   const controls = [];
 
   function activeTool(event = null) {
@@ -1516,7 +1393,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     app.graph?.setDirtyCanvas?.(true, true);
   }
 
-  function markSettingsChanged() {
+  function markSettingsChanged(commitNotice = "") {
+    notice = commitNotice;
     writeEmbeddedSettings(node, nodeType, presetName, state);
     setPresetDirty(true);
     schedulePreview();
@@ -1642,14 +1520,14 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const wait = nodeType === "color_fx_curves" ? 260 : 70;
     recomputeTimer = setTimeout(() => {
       if (!sourceData) return;
-      setStatus("Computing canvas preview…");
+      setStatus(composeStatus("Computing canvas preview…", notice));
       setTimeout(() => {
         try {
           const processed = applyPreviewEffect(sourceData, maskData, state, nodeType);
           processedCanvas = putImageDataOnCanvas(processed);
           originalCanvas = putImageDataOnCanvas(sourceData);
-          setStatus("Local preview. Save & close stores the JSON preset and syncs the node.");
-          refreshControlsValues();
+          setStatus(composeStatus("Local preview. Save & close stores the JSON preset and syncs the node.", notice));
+          refreshControlsValues({ keepEdits: true });
           draw();
         } catch (err) {
           setStatus(String(err.message || err));
@@ -1658,11 +1536,10 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     }, wait);
   }
 
-  function refreshControlsValues() {
+  function refreshControlsValues({ keepEdits = false } = {}) {
     for (const c of controls) {
-      if (c.kind === "slider") {
-        c.input.value = state[c.key];
-        c.value.textContent = String(state[c.key]);
+      if (c.kind === "number") {
+        if (!keepEdits || !c.isEditing()) c.show(state[c.key]);
       } else if (c.kind === "select") {
         c.select.value = String(state[c.key]);
       } else if (c.kind === "text") {
@@ -1676,10 +1553,17 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     }
   }
 
-  function addSlider(label, key, min, max, step) {
-    const c = createSlider(label, min, max, step, state[key], (v) => { state[key] = v; markSettingsChanged(); });
-    controls.push({ kind: "slider", key, ...c });
-    sidebar.appendChild(c.wrap);
+  function addNumber(label, key) {
+    const field = createNumberField(label, key, numericSpec(nodeType, key), state[key], {
+      onCommit: (v, note) => {
+        state[key] = v;
+        if (note) setStatus(note); // without a source image no preview run would show it
+        markSettingsChanged(note);
+      },
+      onNotice: (note) => setStatus(note),
+    });
+    controls.push({ kind: "number", key, ...field });
+    sidebar.appendChild(field.wrap);
   }
 
   function addSelect(label, key, values, display) {
@@ -1714,6 +1598,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       setWidgetValue(node, "preset", presetName);
       node.__o4dFxMaxAppIsWritingPreset = false;
       writeEmbeddedSettings(node, nodeType, presetName, state);
+      notice = "";
       refreshControlsValues();
       setPresetDirty(false);
       schedulePreview();
@@ -1759,64 +1644,64 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   if (hasControl("pipeline")) addSelect("Pipeline", "pipeline", PIPELINES);
   if (hasControl("mode_color")) addSelect("Color mode", "mode_color", MODE_COLORS, (v) => v === "Luma" ? "Luma / luminance" : "RGB / color");
   if (hasControl("texture")) {
-    addSlider("Texture", "texture_strength", -1, 1, 0.01);
-    addSlider("Texture radius", "texture_radius", 0.3, 10, 0.1);
+    addNumber("Texture", "texture_strength");
+    addNumber("Texture radius", "texture_radius");
   }
   if (hasControl("clarity")) {
-    addSlider("Clarity", "clarity_strength", -1, 1, 0.01);
-    addSlider("Clarity radius", "clarity_radius", 1, 200, 1);
-    addSlider("Midtone softness", "midtone_softness", 0.05, 0.5, 0.01);
+    addNumber("Clarity", "clarity_strength");
+    addNumber("Clarity radius", "clarity_radius");
+    addNumber("Midtone softness", "midtone_softness");
   }
   if (hasControl("unsharp")) {
-    addSlider("Sharpen", "sharpen_amount", 0, 5, 0.05);
-    addSlider("Sharpen radius", "sharpen_radius", 0, 50, 0.1);
-    addSlider("Threshold", "threshold", 0, 0.2, 0.005);
+    addNumber("Sharpen", "sharpen_amount");
+    addNumber("Sharpen radius", "sharpen_radius");
+    addNumber("Threshold", "threshold");
   }
   if (hasControl("smart")) {
-    addSlider("Smart amount", "smart_amount", 0, 5, 0.05);
-    addSlider("Smart radius", "smart_radius", 0, 50, 0.1);
-    addSlider("Reduce noise", "reduce_noise", 0, 1, 0.01);
-    addSlider("Fade shadows", "fade_shadows", 0, 1, 0.01);
-    addSlider("Fade highlights", "fade_highlights", 0, 1, 0.01);
+    addNumber("Smart amount", "smart_amount");
+    addNumber("Smart radius", "smart_radius");
+    addNumber("Reduce noise", "reduce_noise");
+    addNumber("Fade shadows", "fade_shadows");
+    addNumber("Fade highlights", "fade_highlights");
   }
   if (hasControl("highpass")) {
-    addSlider("High pass", "highpass_amount", 0, 3, 0.05);
-    addSlider("High pass radius", "highpass_radius", 0, 100, 0.1);
+    addNumber("High pass", "highpass_amount");
+    addNumber("High pass radius", "highpass_radius");
     addSelect("High pass blend", "highpass_blend", BLEND_MODES);
-    addSlider("High pass opacity", "highpass_opacity", 0, 1, 0.01);
+    addNumber("High pass opacity", "highpass_opacity");
   }
 
   if (hasControl("channel_mixer")) {
     addSelect("Output channel", "output_channel", ["Red", "Green", "Blue"]);
-    addSlider("Red source", "red_source", -200, 200, 1); addSlider("Green source", "green_source", -200, 200, 1); addSlider("Blue source", "blue_source", -200, 200, 1); addSlider("Constant", "constant", -200, 200, 1);
+    addNumber("Red source", "red_source"); addNumber("Green source", "green_source"); addNumber("Blue source", "blue_source"); addNumber("Constant", "constant");
     addSelect("Monochrome", "monochrome", [false, true], v => v ? "On" : "Off"); addSelect("Preserve luminosity", "preserve_luminosity", [false, true], v => v ? "On" : "Off");
   }
   if (hasControl("color_balance")) {
     addSelect("Tone range", "adjust_type", ["shadows", "midtones", "highlights"]);
-    addSlider("Cyan / Red", "cyan_red", -100, 100, 1); addSlider("Magenta / Green", "magenta_green", -100, 100, 1); addSlider("Yellow / Blue", "yellow_blue", -100, 100, 1);
+    addNumber("Cyan / Red", "cyan_red"); addNumber("Magenta / Green", "magenta_green"); addNumber("Yellow / Blue", "yellow_blue");
     addSelect("Preserve luminosity", "preserve_luminosity", [false, true], v => v ? "On" : "Off");
   }
   if (hasControl("css_filters")) {
-    addSlider("Blur", "blur", 0, 20, 0.1); addSlider("Brightness", "brightness", 0, 300, 1); addSlider("Contrast", "contrast", 0, 300, 1); addSlider("Saturate", "saturate", 0, 300, 1);
-    addSlider("Grayscale", "grayscale", 0, 100, 1); addSlider("Sepia", "sepia", 0, 100, 1); addSlider("Hue rotate", "hue_rotate", -180, 180, 1); addSlider("Invert", "invert", 0, 100, 1);
+    addNumber("Blur", "blur"); addNumber("Brightness", "brightness"); addNumber("Contrast", "contrast"); addNumber("Saturate", "saturate");
+    addNumber("Grayscale", "grayscale"); addNumber("Sepia", "sepia"); addNumber("Hue rotate", "hue_rotate"); addNumber("Invert", "invert");
   }
   if (hasControl("dctl_tone_mapper")) {
-    addSelect("Mode", "mode", ["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"]); addSlider("Exposure", "exposure", -5, 5, 0.01); addSlider("Contrast", "contrast", 0, 3, 0.01); addSlider("Pivot", "pivot", 0.01, 1, 0.001);
-    addSlider("Highlight rolloff", "highlight_rolloff", 0, 2, 0.01); addSlider("Shadow lift", "shadow_lift", -1, 1, 0.01); addSlider("Black floor", "black_floor", 0, 0.25, 0.001); addSlider("Saturation", "saturation", 0, 3, 0.01); addSlider("Strength", "strength", 0, 2, 0.01);
+    addSelect("Mode", "mode", ["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"]); addNumber("Exposure", "exposure"); addNumber("Contrast", "contrast"); addNumber("Pivot", "pivot");
+    addNumber("Highlight rolloff", "highlight_rolloff"); addNumber("Shadow lift", "shadow_lift"); addNumber("Black floor", "black_floor"); addNumber("Saturation", "saturation"); addNumber("Strength", "strength");
   }
   if (hasControl("hsl")) {
-    addSelect("Target", "target", ["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]); addSlider("Hue", "hue", -180, 180, 1); addSlider("Saturation", "saturation", -100, 100, 1); addSlider("Lightness", "lightness", -100, 100, 1);
-    addSelect("Colorize", "colorize", [false, true], v => v ? "On" : "Off"); addSlider("Colorize hue", "colorize_hue", 0, 360, 1); addSlider("Colorize saturation", "colorize_saturation", 0, 100, 1);
+    addSelect("Target", "target", ["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]); addNumber("Hue", "hue"); addNumber("Saturation", "saturation"); addNumber("Lightness", "lightness");
+    addSelect("Colorize", "colorize", [false, true], v => v ? "On" : "Off"); addNumber("Colorize hue", "colorize_hue"); addNumber("Colorize saturation", "colorize_saturation");
   }
   if (hasControl("matrix_3x3")) {
-    for (const k of ["m00","m01","m02","m10","m11","m12","m20","m21","m22"]) addSlider(k, k, -3, 3, 0.001);
-    addSlider("Offset R", "offset_r", -1, 1, 0.001); addSlider("Offset G", "offset_g", -1, 1, 0.001); addSlider("Offset B", "offset_b", -1, 1, 0.001); addSlider("Strength", "strength", 0, 2, 0.01);
+    for (const k of ["m00","m01","m02","m10","m11","m12","m20","m21","m22"]) addNumber(k, k);
+    addNumber("Offset R", "offset_r"); addNumber("Offset G", "offset_g"); addNumber("Offset B", "offset_b"); addNumber("Strength", "strength");
   }
   if (hasControl("photo_filter")) {
-    addText("Filter color", "color_hex", { colorPicker: true }); addSlider("Density", "density", 0, 100, 1); addSelect("Preserve luminosity", "preserve_luminosity", [false, true], v => v ? "On" : "Off");
+    addText("Filter color", "color_hex", { colorPicker: true }); addNumber("Density", "density"); addSelect("Preserve luminosity", "preserve_luminosity", [false, true], v => v ? "On" : "Off");
   }
   if (hasControl("vibrance")) {
-    addSlider("Vibrance", "vibrance", -100, 100, 1); addSlider("Saturation", "saturation", -100, 100, 1); addSelect("Protect skin tones", "protect_skin_tones", [false, true], v => v ? "On" : "Off"); addSlider("Strength", "strength", 0, 2, 0.01);
+    addNumber("Vibrance", "vibrance"); addNumber("Saturation", "saturation"); addSelect("Protect skin tones", "protect_skin_tones", [false, true], v => v ? "On" : "Off"); addNumber("Strength", "strength");
   }
   if (hasControl("curves")) {
     addSelect("Curve mode", "curve_mode", ["Linear", "Smooth"]);
@@ -1824,25 +1709,25 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   }
   if (hasControl("film_grain")) {
     addSelect("Grain type", "grain_type", GRAIN_TYPES);
-    addSlider("Grain amount", "grain_amount", 0, 1, 0.01);
-    addSlider("Grain size", "grain_size", 0.5, 16, 0.1);
-    addSlider("Grain softness", "grain_softness", 0, 3, 0.05);
+    addNumber("Grain amount", "grain_amount");
+    addNumber("Grain size", "grain_size");
+    addNumber("Grain softness", "grain_softness");
     addSelect("Monochrome grain", "grain_monochrome", [false, true], v => v ? "On" : "Off");
-    addSlider("Saturation mix", "saturation_mix", 0, 1, 0.01);
-    addSlider("Adaptive grain", "adaptive_grain", 0, 2, 0.01);
-    addSlider("Shadow boost", "grain_shadow_boost", 0, 2, 0.01);
-    addSlider("Highlight protect", "grain_highlight_protect", 0, 1, 0.01);
-    addSlider("Halation", "halation_strength", 0, 1, 0.01);
-    addSlider("Vignette", "vignette_strength", 0, 1, 0.01);
-    addSlider("Chromatic aberration", "chromatic_aberration", 0, 5, 0.1);
-    addSlider("Lens distortion", "lens_distortion", -0.5, 0.5, 0.01);
-    addSlider("Seed", "grain_seed", 0, 999999, 1);
+    addNumber("Saturation mix", "saturation_mix");
+    addNumber("Adaptive grain", "adaptive_grain");
+    addNumber("Shadow boost", "grain_shadow_boost");
+    addNumber("Highlight protect", "grain_highlight_protect");
+    addNumber("Halation", "halation_strength");
+    addNumber("Vignette", "vignette_strength");
+    addNumber("Chromatic aberration", "chromatic_aberration");
+    addNumber("Lens distortion", "lens_distortion");
+    addNumber("Seed", "grain_seed");
   }
 
   if (hasControl("mask")) {
     addSelect("Mask", "invert_mask", ["No", "Yes"], (v) => v === "Yes" ? "Inverted" : "Normal");
-    addSlider("Mask blur", "mask_blur", 0, 100, 0.1);
-    addSlider("Mask opacity", "mask_opacity", 0, 1, 0.01);
+    addNumber("Mask blur", "mask_blur");
+    addNumber("Mask opacity", "mask_opacity");
   }
 
   const saveClose = makeEl("button", "o4d-saveclose", "Save & close");
@@ -1949,6 +1834,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
 
   canvas.addEventListener("mousedown", (e) => {
     e.preventDefault();
+    if (sidebar.contains(document.activeElement)) document.activeElement.blur();
     const pos = getMouseCanvasPos(e);
     lastX = pos.x;
     lastY = pos.y;
@@ -2145,7 +2031,12 @@ function injectStyles() {
     .o4d-header{height:58px;background:linear-gradient(90deg,#202532,#171a21);display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.1)}
     .o4d-title{font-weight:800;letter-spacing:.2px;font-size:18px;white-space:nowrap}.o4d-sub{opacity:.72;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.o4d-headerbuttons{display:flex;gap:8px;align-items:center}.o4d-headerbtn,.o4d-icon{border:0;background:#303645;color:white;border-radius:10px;height:38px;cursor:pointer}.o4d-headerbtn{padding:0 12px;font-weight:700}.o4d-icon{font-size:26px;line-height:38px;width:42px}.o4d-headerbtn:hover,.o4d-icon:hover{background:#475066}
     .o4d-body{display:grid;grid-template-columns:330px 1fr;min-height:0;flex:1}.o4d-sidebar{background:#101319;border-right:1px solid rgba(255,255,255,.1);padding:14px;overflow:auto}.o4d-sidebar h3{margin:0 0 12px;font-size:14px;letter-spacing:.4px;text-transform:uppercase;color:#bfc8d8}.o4d-sidebar h3:not(:first-child){margin-top:16px}
-    .o4d-row{display:block;margin:0 0 13px;color:#dbe2ee;font-size:12px}.o4d-row select{width:100%;margin-top:6px;background:#202532;color:#fff;border:1px solid #3a4254;border-radius:8px;padding:7px}.o4d-preset-row.dirty{color:#ff7b7b}.o4d-preset-row.dirty select{border-color:#ff4b4b!important;background:#3a1f28!important;color:#fff}.o4d-preset-row.dirty span::after{content:"  — modified";font-weight:800;color:#ff4b4b}.o4d-row input[type=range]{width:100%;accent-color:#8cb4ff}.o4d-textrow{display:block}.o4d-rowtop{display:flex;justify-content:space-between;gap:10px}.o4d-rowtop strong{font-variant-numeric:tabular-nums;color:#fff}.o4d-manage{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin:8px 0 14px}.o4d-manage button{background:#202838;border:1px solid #323b50;color:#eaf0fb;border-radius:9px;height:32px;cursor:pointer}.o4d-manage button:hover{background:#e8eefc;color:#111827;border-color:#e8eefc}
+    .o4d-row{display:block;margin:0 0 13px;color:#dbe2ee;font-size:12px}.o4d-row select{width:100%;margin-top:6px;background:#202532;color:#fff;border:1px solid #3a4254;border-radius:8px;padding:7px}.o4d-preset-row.dirty{color:#ff7b7b}.o4d-preset-row.dirty select{border-color:#ff4b4b!important;background:#3a1f28!important;color:#fff}.o4d-preset-row.dirty span::after{content:"  — modified";font-weight:800;color:#ff4b4b}.o4d-textrow{display:block}.o4d-manage{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin:8px 0 14px}.o4d-manage button{background:#202838;border:1px solid #323b50;color:#eaf0fb;border-radius:9px;height:32px;cursor:pointer}.o4d-manage button:hover{background:#e8eefc;color:#111827;border-color:#e8eefc}
+    .o4d-numrow{display:flex;align-items:center;gap:8px}.o4d-numlabel{flex:1;min-width:0}.o4d-range{color:#7d8697;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .o4d-num{width:84px;flex:none;height:32px;box-sizing:border-box;background:#1b1e25;color:#f2f4f8;border:1px solid #586174;border-radius:7px;padding:0 10px;text-align:right;font:500 13px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+    @media (hover:hover){.o4d-num:hover{border-color:#7a8396;background:#1f232b}}
+    .o4d-num:focus{outline:none;border-color:#6ea8fe;box-shadow:0 0 0 3px rgba(110,168,254,0.28)}
+    .o4d-num[aria-invalid="true"]{border-color:#ff6b6b;box-shadow:0 0 0 3px rgba(255,107,107,0.22)}
     .o4d-saveclose{width:100%;position:sticky;bottom:0;margin-top:10px;padding:12px 12px;border:0;border-radius:10px;background:#e8eefc;color:#111827;font-weight:900;cursor:pointer;box-shadow:0 -8px 18px rgba(16,19,25,.8)}.o4d-saveclose:hover{filter:brightness(1.08)}
     .o4d-canvaswrap{position:relative;min-width:0;background:#0b0d12;display:flex;flex-direction:column}.o4d-toolbar{height:44px;display:flex;gap:7px;align-items:center;padding:6px 10px;background:#121722;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}.o4d-toolbar button{background:#202838;border:1px solid #323b50;color:#eaf0fb;border-radius:9px;height:30px;padding:0 10px;cursor:pointer}.o4d-toolbar button.active,.o4d-toolbar button:hover{background:#e8eefc;color:#111827;border-color:#e8eefc}.o4d-canvaswrap canvas{flex:1;display:block;width:100%;height:calc(100% - 44px);cursor:grab}.o4d-canvaswrap canvas:active,.o4d-canvaswrap canvas.space-pan{cursor:grabbing}.o4d-canvaswrap canvas.zoom-tool{cursor:zoom-in}.o4d-canvaswrap canvas.zoom-out-tool{cursor:zoom-out}.o4d-canvaswrap canvas.split-hover{cursor:ew-resize}.o4d-status{position:absolute;left:14px;bottom:14px;right:14px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 11px;font-size:12px;color:#dfe7f5;pointer-events:none}
   `;
