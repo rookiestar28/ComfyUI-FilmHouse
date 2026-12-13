@@ -212,9 +212,6 @@ def worker(request: dict) -> int:
 
         for case in (Case(**item) for item in request["cases"]):
             try:
-                # The device check below sees the tensor entering the node's pipeline, not where NumPy runs.
-                if case.device != "cpu" and case.node_type in golden_cases.CPU_ONLY_TYPES:
-                    raise RuntimeError(f"{case.node_type} is computed on the CPU until M1-06 C2")
                 node = loaded.node_class(case.node_type)()
                 payload = golden_cases.raw_settings(case.node_type, PRESET, case.settings)
                 base_bytes = memory_bytes()[0]

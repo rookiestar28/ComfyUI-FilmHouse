@@ -33,9 +33,6 @@ COLOR_TYPES = (
     "color_fx_film_grain",
 )
 NODE_TYPES = SHARPNESS_TYPES + COLOR_TYPES
-# Computed by NumPy on the CPU whatever device the node computes on, so no run may count them as GPU
-# work. M1-06 C2 moves Film Grain to the device and removes this.
-CPU_ONLY_TYPES = ("color_fx_film_grain",)
 # Maximum absolute error. The Color FX goldens were written by the NumPy implementation; the PyTorch
 # one is held to them at this tolerance.
 THRESHOLDS = dict.fromkeys(NODE_TYPES, 1e-5)
@@ -258,6 +255,10 @@ def _boundary_cases(node_type: str) -> list[Case]:
             # Frame-to-frame behavior today; M1-02 compares its Static mode with these.
             *[Case(f"batch2_{g}", {"grain_type": g}, fixture="batch2") for g in grain_types],
             *[Case(f"type_{g}", {"grain_type": g}) for g in grain_types],
+            # The hash noise of `grain_noise` Fast, which is another pattern than Legacy.
+            *[Case(f"fast_{g}", {"grain_noise": "Fast", "grain_type": g}) for g in grain_types],
+            Case("fast_batch2", {"grain_noise": "Fast"}, fixture="batch2"),
+            Case("fast_coarse", {"grain_noise": "Fast", "grain_size": 3.0, "grain_softness": 1.0}),
             _mask_controls(),
         ]
     raise KeyError(node_type)

@@ -12,11 +12,20 @@ import numpy as np
 import pytest
 import torch
 
-PORTED = tuple(node_type for node_type in golden_cases.COLOR_TYPES if node_type != "color_fx_film_grain")
+GRAIN = "color_fx_film_grain"
+PORTED = golden_cases.COLOR_TYPES
+# The NumPy reference has no `Fast` noise.
+OPTICS = {"halation_strength": 0.6, "lens_distortion": -0.3, "vignette_strength": 0.5, "chromatic_aberration": 3.0}
 # The golden cases are the matrix; these add large random frames and settings no case combines.
 CURVE = [[0.05, 0.0], [0.3, 0.12], [0.501, 0.7], [0.72, 0.64], [0.9, 1.0]]
 CURVES = json.dumps({"rgb": CURVE, "r": CURVE, "g": [[0.2, 0.9], [0.8, 0.1]], "b": CURVE})
 EXTRA = {
+    GRAIN: [
+        *[{"grain_type": g, "grain_amount": 0.7, "grain_size": 2.3} for g in ("gaussian", "poisson", "perlin")],
+        {"grain_type": "uniform", "grain_monochrome": True, "grain_softness": 1.5, **OPTICS},
+        {"grain_type": "laplacian", "grain_motion": "Static", "grain_seed": 9, "lens_distortion": 0.4},
+        {"grain_amount": 0.0, **OPTICS},
+    ],
     "color_fx_channel_mixer": [
         {"red_source": 40.0, "green_source": 90.0, "constant": -10.0, "preserve_luminosity": True}
     ],
@@ -46,29 +55,34 @@ EXTRA = {
 }
 
 
-def reference(node_type: str, frames: np.ndarray, params: dict) -> np.ndarray:
+def reference(node_type: str, frames: np.ndarray, params: dict, offset: int = 0) -> np.ndarray:
     fn = color_fx_numpy.FX_REGISTRY[node_type.removeprefix("color_fx_")]
-    return np.stack([np.clip(fn(frame.copy(), params), 0.0, 1.0) for frame in frames])
+    out = []
+    for index, frame in enumerate(frames, offset):
+        extra = {"frame_index": index} if node_type == GRAIN else {}
+        out.append(np.clip(fn(frame.copy(), params, **extra), 0.0, 1.0))
+    return np.stack(out)
 
 
-def ported(loaded, node_type: str, frames: np.ndarray, params: dict) -> np.ndarray:
+def ported(loaded, node_type: str, frames: np.ndarray, params: dict, offset: int = 0) -> np.ndarray:
     fn = loaded.fx_torch.TORCH_REGISTRY[node_type.removeprefix("color_fx_")]
     source = torch.from_numpy(frames.copy())
-    out = fn(source, params).clamp(0.0, 1.0)
+    out = (fn(source, params, offset) if node_type == GRAIN else fn(source, params)).clamp(0.0, 1.0)
     assert out.dtype == torch.float32 and out.shape == source.shape
     np.testing.assert_array_equal(source.numpy(), frames)  # the input is not changed
     return out.numpy()
 
 
-def test_every_color_type_is_ported_but_film_grain(loaded):
+def test_every_color_type_is_ported(loaded):
     assert set(loaded.fx_torch.TORCH_REGISTRY) == {node_type.removeprefix("color_fx_") for node_type in PORTED}
-    assert set(loaded.fx.FX_REGISTRY) == {"film_grain"}
 
 
 @pytest.mark.parametrize("node_type", PORTED)
 def test_golden_cases_match_the_numpy_reference(loaded, node_type):
     for case in golden_cases.cases_for(loaded, node_type):
         params = loaded.core.normalize_settings(case.settings, node_type)
+        if params.get("grain_noise") == "Fast":
+            continue
         frames = fixtures.array(case.fixture)
         np.testing.assert_allclose(
             ported(loaded, node_type, frames, params),
@@ -93,7 +107,7 @@ def test_large_batches_match_the_numpy_reference(loaded, node_type):
             batch, reference(node_type, frames, params), atol=1e-5, rtol=0, err_msg=str(settings)
         )
         # A frame's result does not depend on the other frames of the batch.
-        alone = ported(loaded, node_type, frames[1:2], params)
+        alone = ported(loaded, node_type, frames[1:2], params, offset=1)
         np.testing.assert_allclose(batch[1:2], alone, atol=1e-6, rtol=0, err_msg=str(settings))
 
 

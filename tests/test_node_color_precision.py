@@ -158,7 +158,7 @@ def test_legacy_film_grain_reproduces_the_previous_goldens(loaded, monkeypatch):
     """With the former 8-bit helpers put back, every old golden returns: nothing else changed."""
     node_type = "color_fx_film_grain"
     manifest, arrays = base_goldens(node_type)
-    legacy_film_grain.install(loaded.fx, monkeypatch)
+    legacy_film_grain.install(loaded.fx, loaded.fx_torch, monkeypatch)
     for case in manifest["cases"]:
         node = loaded.node_class(node_type)()
         payload = golden_cases.raw_settings(node_type, "golden", case["settings"])
@@ -179,7 +179,7 @@ def test_grain_statistics_stay_close_to_the_previous_goldens(loaded, monkeypatch
         return render(loaded, node_type, {**case["settings"], "grain_amount": 0.0}, case["fixture"])
 
     with monkeypatch.context() as patch:
-        legacy_film_grain.install(loaded.fx, patch)
+        legacy_film_grain.install(loaded.fx, loaded.fx_torch, patch)
         clean_before = {case["name"]: clean(case) for case in cases}
     checked = 0
     for case in cases:
@@ -205,10 +205,14 @@ def test_grain_statistics_stay_close_to_the_previous_goldens(loaded, monkeypatch
 def test_grain_is_centred_on_a_large_image(loaded, changes):
     y, x = np.mgrid[0:512, 0:512].astype(np.float32) / 511
     image = np.stack([0.1 + 0.8 * x, 0.1 + 0.8 * y, 0.9 - 0.8 * x], axis=-1)
-    grain = loaded.fx.FX_REGISTRY["film_grain"]
+    effect = loaded.fx_torch.TORCH_REGISTRY["film_grain"]
+
+    def grain(params):
+        return effect(torch.from_numpy(image)[None], params)[0].numpy()
+
     for seed in (12345, 7):
         params = {**loaded.core.normalize_settings(changes, "color_fx_film_grain"), "grain_seed": seed}
-        residual = grain(image, params).astype(np.float64) - grain(image, {**params, "grain_amount": 0.0})
+        residual = grain(params).astype(np.float64) - grain({**params, "grain_amount": 0.0})
         assert abs(residual.mean()) <= 0.25 / 255, (seed, residual.mean() * 255)
 
 
@@ -240,5 +244,5 @@ def test_halation_matches_a_float64_reference(loaded, strength):
     expected = image.astype(np.float64)
     expected[..., 0] += glow * strength
     expected[..., 1] += glow * strength * 0.08
-    out = loaded.fx._apply_halation_np(image, strength)
+    out = loaded.fx_torch._halation(torch.from_numpy(image)[None], strength)[0].numpy()
     np.testing.assert_allclose(out, np.clip(expected, 0, 1), atol=1e-5, rtol=0)

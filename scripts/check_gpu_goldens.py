@@ -1,6 +1,7 @@
 """Every golden, computed on a GPU, within 1e-4 of the stored CPU result (roadmap M1-05 and M1-06).
 
-The Color FX goldens are NumPy results, so for them this is also the GPU parity with that reference.
+The Color FX goldens are NumPy results, so for them this is also the GPU parity with that reference
+(Film Grain's `Fast` cases excepted: they are also computed on the CPU here and must match exactly).
 
 Run with an interpreter whose torch has CUDA, for example ComfyUI's; no ComfyUI host is started.
 `--device cpu` checks the script itself against the CPU threshold.
@@ -19,16 +20,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 GPU_THRESHOLD = 1e-4
 
 
-def split_types(device: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """(node types compared on `device`, node types left out because they only run on the CPU)."""
+def fast_grain_differences(loaded, stand_in, device: str) -> list[str]:
+    """The `Fast` golden cases whose output on `device` is not bit for bit the CPU's."""
     import golden_cases
 
-    skipped = () if device == "cpu" else golden_cases.CPU_ONLY_TYPES
-    return tuple(t for t in golden_cases.NODE_TYPES if t not in skipped), skipped
+    node_type = "color_fx_film_grain"
+    cases = [c for c in golden_cases.cases_for(loaded, node_type) if c.settings.get("grain_noise") == "Fast"]
+    images = {}
+    for target in ("cpu", device):
+        stand_in(target)
+        images[target] = [golden_cases.run_case(loaded, node_type, case, "nomask")[0] for case in cases]
+    return [c.name for c, a, b in zip(cases, images["cpu"], images[device], strict=True) if (a != b).any()]
 
 
 def check(device: str) -> tuple[list[str], float, int]:
-    """(problems, largest error, arrays compared) for every node type that runs on `device`."""
+    """(problems, largest error, arrays compared) for every node type."""
     import golden_cases
     import numpy as np
     from harness import load_package, stand_in_model_management
@@ -49,7 +55,7 @@ def check(device: str) -> tuple[list[str], float, int]:
                 return apply_settings(base, *args)
 
             loaded.core.apply_settings_for_type = recorded
-            for node_type in split_types(device)[0]:
+            for node_type in golden_cases.NODE_TYPES:
                 limit = threshold or golden_cases.THRESHOLDS[node_type]
                 stored = golden_cases.read_golden(golden_cases.golden_path(node_type))[1]
                 for key, value in golden_cases.compute_outputs(loaded, node_type).items():
@@ -57,6 +63,11 @@ def check(device: str) -> tuple[list[str], float, int]:
                     worst, compared = max(worst, error), compared + 1
                     if value.shape != stored[key].shape or error > limit:
                         problems.append(f"{node_type}:{key}: shape {value.shape}, max |d|={error:.3e}")
+            for name in fast_grain_differences(loaded, stand_in_model_management, device):
+                problems.append(f"color_fx_film_grain:{name}: Fast grain differs from the CPU's")
+            computed_on.discard("cpu")  # the CPU side of that comparison
+            if device == "cpu":
+                computed_on.add("cpu")
             if computed_on != {device.split(":")[0]}:
                 problems.append(f"computed on {sorted(computed_on)}, not on {device}")
     finally:
@@ -73,8 +84,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cuda")
     device = parser.parse_args(argv).device
     problems, worst, compared = check(device)
-    for node_type in split_types(device)[1]:
-        print(f"{node_type}: CPU-only until M1-06 C2, not compared on {device}")
     for problem in problems:
         print(problem)
     print(f"{device}: {compared} arrays compared, largest error {worst:.3e}, {len(problems)} problem(s)")

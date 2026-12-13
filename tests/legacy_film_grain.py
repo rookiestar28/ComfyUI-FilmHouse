@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 from PIL import Image, ImageFilter
 
 
-def install(fx, monkeypatch) -> None:
-    """Make `fx` (color_fx_common) render as it did before M1-03."""
+def install(fx, fx_torch, monkeypatch) -> None:
+    """Make `fx` (color_fx_common) and `fx_torch` (color_fx_torch) render as they did before M1-03."""
 
     def resize_map(map_array, width, height, mode="bilinear"):
         src = map_array.astype(np.float32)
@@ -61,4 +62,8 @@ def install(fx, monkeypatch) -> None:
     monkeypatch.setattr(fx, "_resize_map", resize_map)
     monkeypatch.setattr(fx, "_soften_noise", soften_noise)
     monkeypatch.setattr(fx, "_box_downsample_rgb", box_downsample_rgb)
-    monkeypatch.setattr(fx, "_apply_halation_np", apply_halation)
+
+    def halation(batch, strength):
+        return torch.from_numpy(np.stack([apply_halation(frame, strength) for frame in batch.cpu().numpy()]))
+
+    monkeypatch.setattr(fx_torch, "_halation", halation)

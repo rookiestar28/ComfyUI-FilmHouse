@@ -10,6 +10,7 @@ export const DEFAULT_CURVES = { rgb: [[0,0],[1,1]], r: [[0,0],[1,1]], g: [[0,0],
 export const DEFAULT_CURVES_JSON = JSON.stringify(DEFAULT_CURVES);
 export const GRAIN_TYPES = ["gaussian", "poisson", "perlin", "uniform", "laplacian"];
 export const GRAIN_MOTIONS = ["Per frame", "Static"];
+export const GRAIN_NOISES = ["Legacy", "Fast"];
 
 export const DEFAULT_SETTINGS = {
   pipeline: "Balanced",
@@ -43,7 +44,7 @@ export const DEFAULT_SETTINGS = {
   color_hex: "#EC8A3C", density: 25,
   vibrance: 0, protect_skin_tones: true,
   all_curves_json: DEFAULT_CURVES_JSON,
-  grain_type: "poisson", grain_motion: "Per frame", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0,
+  grain_type: "poisson", grain_motion: "Per frame", grain_noise: "Legacy", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0,
 };
 
 export const DEFAULT_SETTINGS_BY_TYPE = {
@@ -62,7 +63,7 @@ export const DEFAULT_SETTINGS_BY_TYPE = {
   color_fx_photo_filter: { color_hex: "#EC8A3C", density: 25, preserve_luminosity: true },
   color_fx_vibrance: { vibrance: 0, saturation: 0, protect_skin_tones: true, strength: 1 },
   color_fx_curves: { all_curves_json: DEFAULT_CURVES_JSON, curve_mode: "Smooth" },
-  color_fx_film_grain: { grain_type: "poisson", grain_motion: "Per frame", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0 },
+  color_fx_film_grain: { grain_type: "poisson", grain_motion: "Per frame", grain_noise: "Legacy", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0 },
 };
 
 // ---------------------------------------------------------------- numeric specs
@@ -322,6 +323,7 @@ export function normalizeSettings(raw = {}, nodeType = "sharpnessmax") {
   s.curve_mode = (s.curve_mode === "Linear" ? "Linear" : "Smooth");
   if (!GRAIN_TYPES.includes(s.grain_type)) s.grain_type = "poisson";
   if (!GRAIN_MOTIONS.includes(s.grain_motion)) s.grain_motion = "Per frame";
+  if (!GRAIN_NOISES.includes(s.grain_noise)) s.grain_noise = "Legacy";
   s.grain_chroma = clamp(s.grain_chroma, 0, 1);
   if (raw.saturation_mix === undefined && raw.grain_chroma !== undefined) s.saturation_mix = s.grain_chroma;
   s.grain_chroma = s.saturation_mix;
@@ -709,6 +711,7 @@ export const APP_LAYOUTS = Object.freeze({
     section("grain", "Grain", [
       select("grain_type", "Grain type", GRAIN_TYPES),
       select("grain_motion", "Motion", GRAIN_MOTIONS),
+      select("grain_noise", "Noise", GRAIN_NOISES),
       number("grain_amount", "Amount", "Grain amount"),
       number("grain_size", "Size", "Grain size"),
       number("grain_softness", "Softness", "Grain softness"),

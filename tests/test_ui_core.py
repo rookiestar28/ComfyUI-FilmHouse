@@ -148,7 +148,11 @@ def test_integer_fields_are_the_keys_the_render_truncates(loaded):
     )
     assert integer == set(re.findall(r'int\(float\(params\.get\("(\w+)"', sources)) == {"grain_seed"}
 
-    image = fixtures.array("rgb_basic")[0]
-    render = loaded.fx.FX_REGISTRY["film_grain"]
+    image = torch.from_numpy(fixtures.array("rgb_basic"))
+    effect = loaded.fx_torch.TORCH_REGISTRY["film_grain"]
+
+    def render(source, params):
+        return effect(source, params).numpy()
+
     np.testing.assert_array_equal(render(image, {"grain_seed": 3.7}), render(image, {"grain_seed": 3}))
     assert not np.array_equal(render(image, {"grain_seed": 3.7}), render(image, {"grain_seed": 4}))

@@ -2,7 +2,8 @@
 
 Each effect in TORCH_REGISTRY is `fn(batch, params) -> Tensor`, where `batch` is float32 [B,H,W,3] in
 [0, 1], every frame is processed at once, and the caller clips the result to [0, 1]. `params` are the
-normalized settings of the node type.
+normalized settings of the node type. An effect named in FRAME_AWARE_FX also takes `frame_offset`, the
+index of the batch's first frame in the whole batch of the node call.
 
 Colour weighting is written as explicit per-channel sums, never matmul or einsum: ComfyUI may enable
 TF32, which moves a CUDA matrix product by about 1e-3.
@@ -10,15 +11,20 @@ TF32, which moves a CUDA matrix product by about 1e-3.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import torch
 
+from .color_fx_common import GRAIN_TYPES, grain_noise_map
 from .utils import _filter_axis, edge_pad
 
 TORCH_REGISTRY: dict = {}
+FRAME_AWARE_FX = frozenset({"film_grain"})
 
 
 def register_torch_fx(type_name: str):
@@ -436,3 +442,313 @@ def _dctl_tone_mapper(batch, p):
     if bool(p["clamp_output"]):
         result = result.clamp(0.0, 1.0)
     return result
+
+
+# --------------------------------------------------------------------------------- film grain: noise
+#
+# Everything below is built from exactly rounded operations (add, multiply, clamp, round, table and
+# index reads): that is what makes `Fast` the same on every device. In particular no log, cos or exp,
+# whose last bit differs between devices, and no add_(alpha=...), which may fuse multiply and add.
+
+MAX_GRAIN_WORKERS = 8
+_MASK32 = 0xFFFFFFFF
+_TABLE_BITS = 16
+_POISSON_BITS = 12
+_FIXED_POINT = 65536.0
+
+
+def _legacy_noise(batch, grain_type, size, softness, seed, indices):
+    """The NumPy noise of each frame of `batch`, made on threads and uploaded to its device."""
+    # Guard: this noise must come from the seeded NumPy generators, or saved workflows change grain.
+    b, h, w = batch.shape[:3]
+    # Only the poisson noise reads the image; the others need no copy of it from the device.
+    frames = batch.cpu().numpy() if grain_type == "poisson" else np.broadcast_to(np.float32(0), batch.shape)
+    noise = np.empty((b, h, w, 3), dtype=np.float32)
+
+    def fill(i):
+        noise[i] = grain_noise_map(frames[i], grain_type, size, softness, seed, indices[i])
+
+    workers = min(b, os.cpu_count() or 1, MAX_GRAIN_WORKERS)
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(fill, range(b)))  # reading the results raises a worker's exception here
+    else:
+        for i in range(b):
+            fill(i)
+    return torch.from_numpy(noise).to(batch.device)
+
+
+def _mix(h):
+    """A 32-bit integer hash, for Python ints and int64 tensors below 2^32; no product reaches 2^63."""
+    h = h ^ (h >> 16)
+    h = (h * 0x2C1B3C6D) & _MASK32
+    h = h ^ (h >> 12)
+    h = (h * 0x297A2D39) & _MASK32
+    return h ^ (h >> 15)
+
+
+def _hash_grid(seed, frame, stream, rows, cols):
+    """One 32-bit value for every (row, column) of the integer vectors, without generator state."""
+    key = _mix((_mix((seed + 0x9E3779B9) & _MASK32) + frame) & _MASK32)
+    key = _mix((key + stream) & _MASK32)
+    y = _mix((key + rows) & _MASK32)
+    x = _mix((_mix(key ^ 0x5BF03635) + cols) & _MASK32)
+    return _mix((y[:, None] + x[None, :]) & _MASK32)
+
+
+@functools.lru_cache(maxsize=None)
+def _quantiles(grain_type):
+    """The inverse distribution function of a grain type at 2^16 even steps, built once on the CPU."""
+    u = (torch.arange(1 << _TABLE_BITS, dtype=torch.float64) + 0.5) / (1 << _TABLE_BITS)
+    if grain_type == "gaussian":
+        values = torch.special.ndtri(u)
+    elif grain_type == "laplacian":
+        values = -torch.sign(u - 0.5) * torch.log1p(-2.0 * (u - 0.5).abs())
+    else:
+        values = 2.0 * u - 1.0
+    return values.to(torch.float32)
+
+
+@functools.lru_cache(maxsize=None)
+def _poisson_quantiles():
+    """[256 * 2^12]: (k - lambda) / 16 for k at even steps of Poisson(lambda), lambda 0 to 255."""
+    steps = (np.arange(1 << _POISSON_BITS) + 0.5) / (1 << _POISSON_BITS)
+    table = np.zeros((256, 1 << _POISSON_BITS), dtype=np.float32)
+    for lam in range(1, 256):
+        k = np.arange(int(lam + 12 * math.sqrt(lam) + 20))
+        log_factorial = np.concatenate(([0.0], np.cumsum(np.log(k[1:], dtype=np.float64))))
+        cdf = np.cumsum(np.exp(k * math.log(lam) - lam - log_factorial))
+        table[lam] = (np.minimum(np.searchsorted(cdf, steps), k[-1]) - lam) / 16.0
+    return torch.from_numpy(table.reshape(-1))
+
+
+def _unit_noise(noise):
+    """One frame's noise at zero mean and unit deviation, the same to the last bit on every device."""
+    # The statistics are summed in fixed point: integer sums do not depend on the order of summation.
+    fixed = torch.round(noise * _FIXED_POINT).to(torch.int64)
+    count = fixed.numel()
+    total, squares = int(fixed.sum()), int((fixed * fixed).sum())
+    variance = (squares * count - total * total) / (count * count) / _FIXED_POINT**2
+    if variance < 1e-12:
+        return torch.zeros_like(noise)
+    return (noise - total / count / _FIXED_POINT) * (1.0 / math.sqrt(variance))
+
+
+def _blur_exact(x, sigma, dims):
+    """The Gaussian of `_gauss_blur` with every multiply and add rounded on its own."""
+    radius = int(4.0 * sigma + 0.5)
+    if radius < 1:
+        return x
+    offsets = np.arange(-radius, radius + 1, dtype=np.float64)
+    kernel = np.exp(-0.5 * (offsets / sigma) ** 2)
+    weights = (kernel / kernel.sum()).astype(np.float32).tolist()
+    for dim in dims:
+        size = x.shape[dim]
+        padded = edge_pad(x, radius, dim)
+        out = padded.narrow(dim, 0, size) * weights[0]
+        term = torch.empty_like(out)
+        for offset in range(1, len(weights)):
+            torch.mul(padded.narrow(dim, offset, size), weights[offset], out=term)
+            out.add_(term)
+        x = out
+    return x
+
+
+def _cells(size, cells, device):
+    """The cell of each of `size` pixels when they are cut into `cells`, by the pixel centres."""
+    return (2 * torch.arange(size, device=device) + 1) * cells // (2 * size)
+
+
+def _fast_iid(h, w, grain_type, size, seed, frame, device):
+    low_h, low_w = (h, w) if size <= 1.05 else (max(1, round(h / size)), max(1, round(w / size)))
+    rows, cols = torch.arange(low_h, device=device), torch.arange(low_w, device=device)
+    table = _quantiles(grain_type).to(device)
+    planes = [table[_hash_grid(seed, frame, c, rows, cols) >> (32 - _TABLE_BITS)] for c in range(3)]
+    noise = torch.stack(planes, dim=-1)
+    if (low_h, low_w) == (h, w):
+        return noise
+    return noise.index_select(0, _cells(h, low_h, device)).index_select(1, _cells(w, low_w, device))
+
+
+def _fast_poisson(image, size, seed, frame):
+    """Noise whose variance follows each cell's brightness, read at the cell's centre pixel."""
+    h, w = image.shape[:2]
+    device = image.device
+    low_h, low_w = (h, w) if size <= 1.05 else (max(1, round(h / size)), max(1, round(w / size)))
+    rows, cols = torch.arange(low_h, device=device), torch.arange(low_w, device=device)
+    centre_y, centre_x = (2 * rows + 1) * h // (2 * low_h), (2 * cols + 1) * w // (2 * low_w)
+    cells = image.index_select(0, centre_y).index_select(1, centre_x)
+    lam = torch.round(torch.nan_to_num(cells * 255.0).clamp(0.0, 255.0)).to(torch.int64)
+    table = _poisson_quantiles().to(device)
+    planes = [
+        table[(lam[..., c] << _POISSON_BITS) + (_hash_grid(seed, frame, c, rows, cols) >> (32 - _POISSON_BITS))]
+        for c in range(3)
+    ]
+    noise = torch.stack(planes, dim=-1)
+    if (low_h, low_w) == (h, w):
+        return noise
+    return noise.index_select(0, _cells(h, low_h, device)).index_select(1, _cells(w, low_w, device))
+
+
+def _linear_taps(size, cells, device):
+    """(low index, high index, low weight, high weight) that stretch `cells` values over `size` pixels."""
+    position = np.clip((np.arange(size) + 0.5) * cells / size - 0.5, 0.0, cells - 1.0)
+    low = np.floor(position).astype(np.int64)
+    high = np.minimum(low + 1, cells - 1)
+    weight = (position - low).astype(np.float32)
+    return tuple(torch.from_numpy(a).to(device) for a in (low, high, np.float32(1.0) - weight, weight))
+
+
+def _fast_perlin(h, w, size, seed, frame, device):
+    """Four octaves of value noise, each half as strong and twice as fine as the one before."""
+    base_h = max(2, round(h / max(8.0, size * 12.0)))
+    base_w = max(2, round(w / max(8.0, size * 12.0)))
+    total = torch.zeros((h, w), dtype=torch.float32, device=device)
+    for octave in range(4):
+        oh, ow = base_h << octave, base_w << octave
+        rows, cols = torch.arange(oh, device=device), torch.arange(ow, device=device)
+        lattice = (_hash_grid(seed, frame, 16 + octave, rows, cols) >> 8).to(torch.float32) * 2.0**-24
+        low, high, a, b = _linear_taps(h, oh, device)
+        lattice = lattice.index_select(0, low) * a[:, None] + lattice.index_select(0, high) * b[:, None]
+        low, high, a, b = _linear_taps(w, ow, device)
+        lattice = lattice.index_select(1, low) * a + lattice.index_select(1, high) * b
+        total = total + lattice * 0.5**octave
+    return total.unsqueeze(-1).repeat(1, 1, 3)
+
+
+def _fast_noise(batch, grain_type, size, softness, seed, indices):
+    """The `Fast` noise of each frame of `batch`, computed on its device from a hash: [B,H,W,3]."""
+    h, w = batch.shape[1:3]
+    frames = []
+    for image, index in zip(batch.unbind(0), indices, strict=True):
+        if grain_type == "poisson":
+            noise = _fast_poisson(image, size, seed, index)
+        elif grain_type == "perlin":
+            noise = _fast_perlin(h, w, size, seed, index, batch.device)
+        else:
+            noise = _fast_iid(h, w, grain_type, size, seed, index, batch.device)
+        noise = _unit_noise(noise)
+        if softness > 0.0:
+            noise = _unit_noise(_blur_exact(noise, softness, (0, 1)))
+        frames.append(noise)
+    return torch.stack(frames)
+
+
+# -------------------------------------------------------------------------------- film grain: optics
+
+
+def _halation(x, strength):
+    """A red glow around the highlights."""
+    h, w = x.shape[1:3]
+    highlights = ((_luma709(x) - 0.72) * 4.0).clamp(0.0, 1.0)
+    glow = (x[..., 0] * highlights).clamp(0.0, 1.0)
+    glow = _blur_exact(glow, max(1.0, strength * max(w, h) / 45.0), (1, 2))
+    r, g, b = x.unbind(-1)
+    return torch.stack((r + glow * strength, g + glow * strength * 0.08, b), dim=-1).clamp(0.0, 1.0)
+
+
+def _lens_distortion(x, strength):
+    """Barrel (negative) or pincushion (positive) distortion, sampled bilinearly."""
+    b, h, w = x.shape[:3]
+    # The sample positions and weights are computed in NumPy, exactly as the reference does.
+    yy, xx = np.meshgrid(
+        np.linspace(-1.0, 1.0, h, dtype=np.float32), np.linspace(-1.0, 1.0, w, dtype=np.float32), indexing="ij"
+    )
+    factor = 1.0 + -float(strength) * (xx * xx + yy * yy)
+    sx = np.clip((xx * factor + 1.0) * 0.5 * (w - 1), 0.0, w - 1.0)
+    sy = np.clip((yy * factor + 1.0) * 0.5 * (h - 1), 0.0, h - 1.0)
+    x0, y0 = np.floor(sx).astype(np.int32), np.floor(sy).astype(np.int32)
+    x1, y1 = np.clip(x0 + 1, 0, w - 1), np.clip(y0 + 1, 0, h - 1)
+    wx, wy = (sx - x0).astype(np.float32), (sy - y0).astype(np.float32)
+    taps = (
+        (y0, x0, (1.0 - wx) * (1.0 - wy)),
+        (y0, x1, wx * (1.0 - wy)),
+        (y1, x0, (1.0 - wx) * wy),
+        (y1, x1, wx * wy),
+    )
+    flat = x.reshape(b, h * w, 3)
+    out = None
+    for row, col, weight in taps:
+        index = torch.from_numpy((row.astype(np.int64) * w + col).reshape(-1)).to(x.device)
+        term = flat.index_select(1, index) * torch.from_numpy(weight.astype(np.float32).reshape(-1, 1)).to(x.device)
+        out = term if out is None else out + term
+    return out.reshape(b, h, w, 3).clamp(0.0, 1.0)
+
+
+def _vignette(x, strength):
+    h, w = x.shape[1:3]
+    y = np.linspace(-1.0, 1.0, h, dtype=np.float32)[:, None]
+    across = np.linspace(-1.0, 1.0, w, dtype=np.float32)[None, :]
+    mask = 1.0 - strength * np.clip(np.sqrt(across * across + y * y), 0.0, 1.0)
+    return (x * torch.from_numpy(mask.astype(np.float32)).to(x.device)[None, :, :, None]).clamp(0.0, 1.0)
+
+
+def _chromatic_aberration(x, strength):
+    """Red and blue moved apart, the edge pixels repeating."""
+    h, w = x.shape[1:3]
+    shift = max(1, round(strength * 2.5))
+
+    def moved(plane, down, right):
+        rows = (torch.arange(h, device=x.device) - down).clamp(0, h - 1)
+        cols = (torch.arange(w, device=x.device) - right).clamp(0, w - 1)
+        return plane.index_select(1, rows).index_select(2, cols)
+
+    r, g, b = x.unbind(-1)
+    return torch.stack((moved(r, -shift, shift // 2), g, moved(b, shift, -(shift // 2))), dim=-1).clamp(0.0, 1.0)
+
+
+def _clamp_float(value, fallback, low, high):
+    """`value` as a float within [low, high]; `fallback` when it is not a number."""
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        value = float(fallback)
+    return max(low, min(high, value))
+
+
+@register_torch_fx("film_grain")
+def _film_grain(batch, params, frame_offset=0):
+    """Grain, halation, lens distortion, vignette and chromatic aberration, in that order."""
+    amount = _clamp_float(params.get("grain_amount", 0.18), 0.18, 0.0, 1.0)
+    grain_type = str(params.get("grain_type", "poisson") or "poisson").lower()
+    # An unknown type renders as poisson without a warning. An older install therefore renders a
+    # workflow that names a newer type as poisson.
+    if grain_type not in GRAIN_TYPES:
+        grain_type = "poisson"
+    size = _clamp_float(params.get("grain_size", 1.5), 1.5, 0.5, 16.0)
+    softness = _clamp_float(params.get("grain_softness", 0.20), 0.20, 0.0, 3.0)
+    seed = int(float(params.get("grain_seed", 0.0))) % 1000000
+    saturation_mix = _clamp_float(params.get("saturation_mix", params.get("grain_chroma", 0.22)), 0.22, 0.0, 1.0)
+    if bool(params.get("grain_monochrome", False)):
+        saturation_mix = 0.0
+    shadow_boost = _clamp_float(params.get("grain_shadow_boost", 0.65), 0.65, 0.0, 2.0)
+    highlight_protect = _clamp_float(params.get("grain_highlight_protect", 0.45), 0.45, 0.0, 1.0)
+    adaptive_grain = _clamp_float(params.get("adaptive_grain", 0.30), 0.30, 0.0, 2.0)
+
+    result = batch
+    if amount > 1e-8:
+        static = params.get("grain_motion") == "Static"
+        indices = [0 if static else frame_offset + i for i in range(batch.shape[0])]
+        make = _fast_noise if params.get("grain_noise") == "Fast" else _legacy_noise
+        grain = make(batch, grain_type, size, softness, seed, indices)
+        grain = saturation_mix * grain + (1.0 - saturation_mix) * grain[..., 1:2]
+        luma = _luma709(result)
+        response = (1.0 + shadow_boost * (1.0 - luma)) * (1.0 - highlight_protect * luma)
+        if adaptive_grain > 0.0:
+            response = response * (1.0 + adaptive_grain * ((1.0 - luma) * (1.0 - luma)) * 2.5)
+        response = response.clamp(0.05, 4.0)
+        result = (result + grain * (amount * 0.18) * response.unsqueeze(-1)).clamp(0.0, 1.0)
+
+    halation = _clamp_float(params.get("halation_strength", 0.0), 0.0, 0.0, 1.0)
+    distortion = _clamp_float(params.get("lens_distortion", 0.0), 0.0, -0.5, 0.5)
+    vignette = _clamp_float(params.get("vignette_strength", 0.0), 0.0, 0.0, 1.0)
+    aberration = _clamp_float(params.get("chromatic_aberration", 0.0), 0.0, 0.0, 5.0)
+    if halation > 0.0:
+        result = _halation(result, halation)
+    if abs(distortion) > 1e-8:
+        result = _lens_distortion(result, distortion)
+    if vignette > 0.0:
+        result = _vignette(result, vignette)
+    if aberration > 0.0:
+        result = _chromatic_aberration(result, aberration)
+    return result.clamp(0.0, 1.0)

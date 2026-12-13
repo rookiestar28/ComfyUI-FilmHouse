@@ -1,35 +1,16 @@
 # --- START OF FILE color_fx_common.py ---
 #
-# Film Grain, the one Color FX still in NumPy, and the registry of NumPy effects. The other nine are
-# in color_fx_torch.py.
-#
-# Each effect in FX_REGISTRY is `fn(img: np.ndarray, params: dict) -> np.ndarray`: `img` is float32
-# HxWx3 in [0, 1], the result has the same shape, and the caller clips it to [0, 1]. The node layer
-# (Orion4D_FXMax.py) calls it once per batch item. An effect named in FRAME_AWARE_FX also takes
-# `frame_index`, the item's index in the whole batch.
+# The NumPy side of Film Grain: the seeded noise of its `Legacy` mode, and the Gaussian that softens it.
+# The effect itself, and every other Color FX, is in color_fx_torch.py.
 
 import numpy as np
 
-# ---------------------------------------------------------------------------
-# Effect registry
-# ---------------------------------------------------------------------------
-# The effect contract is described at the top of this file.
-FX_REGISTRY: dict = {}
-FRAME_AWARE_FX = frozenset({"film_grain"})
 # The Film Grain `grain_type` choices; the APP's list is GRAIN_TYPES in web/fxmax_ui_core.js.
 GRAIN_TYPES = ("gaussian", "poisson", "perlin", "uniform", "laplacian")
 
 
-def register_fx(type_name: str):
-    """Décorateur pour enregistrer une fonction d'effet."""
-    def decorator(fn):
-        FX_REGISTRY[type_name] = fn
-        return fn
-    return decorator
-
-
 # ---------------------------------------------------------------------------
-# Float helpers (CSS Filters, Curves, Film Grain noise maps and halation)
+# Gaussian blur of float32 maps
 # ---------------------------------------------------------------------------
 def _fft_size(n: int) -> int:
     """The next length whose only prime factors are 2, 3 and 5."""
@@ -90,16 +71,8 @@ def _gauss_blur_f32(img: np.ndarray, sigma: float) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# FX 10 : Film Grain / Photo Film Simulation
+# Film Grain noise
 # ---------------------------------------------------------------------------
-def _clamp_float(value, fallback: float, min_value: float, max_value: float) -> float:
-    try:
-        value = float(value)
-    except Exception:
-        value = float(fallback)
-    return max(min_value, min(max_value, value))
-
-
 def _normalize_noise(noise: np.ndarray) -> np.ndarray:
     """Recentre et normalise une carte de bruit pour une intensité stable."""
     n = noise.astype(np.float32)
@@ -220,188 +193,33 @@ def _generate_perlin_like_grain(height: int, width: int, size: float, rng) -> np
     return _normalize_noise(total * 2.0 - 1.0)
 
 
-def _apply_halation_np(img: np.ndarray, strength: float) -> np.ndarray:
-    if strength <= 0.0 or img.shape[-1] < 3:
-        return img
+def grain_noise_map(frame: np.ndarray, grain_type: str, size: float, softness: float, seed: int,
+                    frame_index: int) -> np.ndarray:
+    """The `Legacy` noise of one frame, HxWx3 float32 of zero mean and unit deviation.
 
-    height, width = img.shape[:2]
-    luma = (0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2]).astype(np.float32)
-    highlights = np.clip((luma - 0.72) * 4.0, 0.0, 1.0)
-    red_glow = (img[:, :, 0] * highlights).astype(np.float32)
-
-    radius = max(1.0, float(strength) * max(width, height) / 45.0)
-    glow = _gauss_blur_f32(np.clip(red_glow, 0.0, 1.0), radius)
-
-    out = img.copy()
-    out[:, :, 0] = out[:, :, 0] + glow * strength
-    out[:, :, 1] = out[:, :, 1] + glow * strength * 0.08
-    return np.clip(out, 0.0, 1.0).astype(np.float32)
-
-
-def _apply_vignette_np(img: np.ndarray, strength: float) -> np.ndarray:
-    if strength <= 0.0:
-        return img
-    height, width = img.shape[:2]
-    y = np.linspace(-1.0, 1.0, height, dtype=np.float32)[:, None]
-    x = np.linspace(-1.0, 1.0, width, dtype=np.float32)[None, :]
-    dist = np.sqrt(x * x + y * y)
-    mask = 1.0 - strength * np.clip(dist, 0.0, 1.0)
-    return np.clip(img * mask[..., np.newaxis], 0.0, 1.0).astype(np.float32)
-
-
-def _shift_channel_edge(channel: np.ndarray, shift_y: int, shift_x: int = 0) -> np.ndarray:
-    """Décale un canal sans wrap-around, avec remplissage par bord."""
-    h, w = channel.shape
-    padded = np.pad(channel, ((abs(shift_y), abs(shift_y)), (abs(shift_x), abs(shift_x))), mode="edge")
-    y0 = abs(shift_y) - shift_y
-    x0 = abs(shift_x) - shift_x
-    return padded[y0:y0 + h, x0:x0 + w]
-
-
-def _apply_chromatic_aberration_np(img: np.ndarray, strength: float) -> np.ndarray:
-    if strength <= 0.0 or img.shape[-1] < 3:
-        return img
-    shift = max(1, int(round(strength * 2.5)))
-    out = img.copy()
-    out[:, :, 0] = _shift_channel_edge(img[:, :, 0], -shift, shift // 2)
-    out[:, :, 2] = _shift_channel_edge(img[:, :, 2], shift, -(shift // 2))
-    return np.clip(out, 0.0, 1.0).astype(np.float32)
-
-
-def _bilinear_sample(img: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    h, w = img.shape[:2]
-    x = np.clip(x, 0.0, w - 1.0)
-    y = np.clip(y, 0.0, h - 1.0)
-
-    x0 = np.floor(x).astype(np.int32)
-    y0 = np.floor(y).astype(np.int32)
-    x1 = np.clip(x0 + 1, 0, w - 1)
-    y1 = np.clip(y0 + 1, 0, h - 1)
-
-    wx = (x - x0).astype(np.float32)
-    wy = (y - y0).astype(np.float32)
-
-    ia = img[y0, x0]
-    ib = img[y0, x1]
-    ic = img[y1, x0]
-    id_ = img[y1, x1]
-
-    wa = ((1.0 - wx) * (1.0 - wy))[..., np.newaxis]
-    wb = (wx * (1.0 - wy))[..., np.newaxis]
-    wc = ((1.0 - wx) * wy)[..., np.newaxis]
-    wd = (wx * wy)[..., np.newaxis]
-    return (ia * wa + ib * wb + ic * wc + id_ * wd).astype(np.float32)
-
-
-def _apply_lens_distortion_np(img: np.ndarray, strength: float) -> np.ndarray:
-    if abs(strength) <= 1e-8:
-        return img
-
-    height, width = img.shape[:2]
-    yy, xx = np.meshgrid(
-        np.linspace(-1.0, 1.0, height, dtype=np.float32),
-        np.linspace(-1.0, 1.0, width, dtype=np.float32),
-        indexing="ij",
-    )
-    radius2 = xx * xx + yy * yy
-
-    # Même orientation que le node de référence : négatif = barillet, positif = coussinet.
-    k = -float(strength)
-    factor = 1.0 + k * radius2
-    src_xn = xx * factor
-    src_yn = yy * factor
-
-    src_x = (src_xn + 1.0) * 0.5 * (width - 1)
-    src_y = (src_yn + 1.0) * 0.5 * (height - 1)
-    return np.clip(_bilinear_sample(img, src_x, src_y), 0.0, 1.0).astype(np.float32)
-
-
-@register_fx("film_grain")
-def _apply_film_grain(img: np.ndarray, params: dict, frame_index: int = 0) -> np.ndarray:
-    """Simulation de pellicule photo : grain, halation, vignette, aberration RGB et distorsion.
-
-    Paramètres hérités/conservés :
-      grain_amount, grain_size, grain_softness, grain_monochrome, grain_chroma,
-      grain_shadow_boost, grain_highlight_protect, grain_seed.
-
-    Paramètres ajoutés depuis le node AdvancedPhotoGrain :
-      grain_type: one of GRAIN_TYPES
-      saturation_mix: 0 = grain N&B, 1 = grain couleur
-      adaptive_grain, halation_strength, vignette_strength,
-      chromatic_aberration, lens_distortion.
+    `frame` is the HxWx3 image; only poisson reads its values, the other types only its size.
+    `frame_index` is the frame's place in the whole batch, or 0 for every frame when `Static`.
     """
-    original = img[:, :, :3].astype(np.float32)
-    result = original.copy()
-
-    amount = _clamp_float(params.get("grain_amount", 0.18), 0.18, 0.0, 1.0)
-    grain_type = str(params.get("grain_type", "poisson") or "poisson").lower()
-    # An unknown type renders as poisson without a warning. An older install therefore renders a
-    # workflow that names a newer type as poisson.
-    if grain_type not in GRAIN_TYPES:
-        grain_type = "poisson"
-
-    size = _clamp_float(params.get("grain_size", 1.5), 1.5, 0.5, 16.0)
-    softness = _clamp_float(params.get("grain_softness", 0.20), 0.20, 0.0, 3.0)
-    seed = int(float(params.get("grain_seed", 0.0))) % 1000000
-
-    # Compatibilité avec la première version du node : grain_monochrome + grain_chroma.
-    monochrome = bool(params.get("grain_monochrome", False))
-    saturation_mix = _clamp_float(params.get("saturation_mix", params.get("grain_chroma", 0.22)), 0.22, 0.0, 1.0)
-    if monochrome:
-        saturation_mix = 0.0
-
-    shadow_boost = _clamp_float(params.get("grain_shadow_boost", 0.65), 0.65, 0.0, 2.0)
-    highlight_protect = _clamp_float(params.get("grain_highlight_protect", 0.45), 0.45, 0.0, 1.0)
-    adaptive_grain = _clamp_float(params.get("adaptive_grain", 0.30), 0.30, 0.0, 2.0)
-
-    # Frame 0, and every frame when Static, must stay on default_rng(seed): single images and first
-    # frames reproduce saved workflows. A later frame's stream must depend on its index, or video
-    # grain freezes; seed + index would repeat another seed's grain, SeedSequence does not.
-    if frame_index == 0 or params.get("grain_motion") == "Static":
+    # Frame 0 must stay on default_rng(seed): single images and first frames reproduce saved
+    # workflows. A later frame's stream must depend on its index, or video grain freezes; seed + index
+    # would repeat another seed's grain, SeedSequence does not.
+    if frame_index == 0:
         rng = np.random.default_rng(seed)
     else:
         rng = np.random.default_rng(np.random.SeedSequence([seed, frame_index]))
-    height, width = original.shape[:2]
+    height, width = frame.shape[:2]
 
-    if amount > 1e-8:
-        if grain_type in _IID_SAMPLERS:
-            grain = _generate_iid_grain(height, width, 3, size, rng, _IID_SAMPLERS[grain_type])
-        elif grain_type == "poisson":
-            grain = _generate_poisson_grain(result, size, rng)
-        else:
-            perlin = _generate_perlin_like_grain(height, width, size, rng)
-            grain = np.repeat(perlin[..., np.newaxis], 3, axis=-1)
+    if grain_type in _IID_SAMPLERS:
+        grain = _generate_iid_grain(height, width, 3, size, rng, _IID_SAMPLERS[grain_type])
+    elif grain_type == "poisson":
+        grain = _generate_poisson_grain(frame, size, rng)
+    else:
+        perlin = _generate_perlin_like_grain(height, width, size, rng)
+        grain = np.repeat(perlin[..., np.newaxis], 3, axis=-1)
 
-        if softness > 0.0:
-            grain = _soften_noise(grain, softness)
-
-        gray = grain[:, :, 1:2]
-        grain = saturation_mix * grain + (1.0 - saturation_mix) * gray
-
-        luma = (0.2126 * result[:, :, 0] + 0.7152 * result[:, :, 1] + 0.0722 * result[:, :, 2]).astype(np.float32)
-        response = (1.0 + shadow_boost * (1.0 - luma)) * (1.0 - highlight_protect * luma)
-        if adaptive_grain > 0.0:
-            response *= (1.0 + adaptive_grain * ((1.0 - luma) ** 2.0) * 2.5)
-        response = np.clip(response, 0.05, 4.0).astype(np.float32)
-
-        # Échelle volontairement proche du node de référence tout en restant douce pour une APP FX.
-        result = np.clip(result + grain * (amount * 0.18) * response[..., np.newaxis], 0.0, 1.0)
-
-    halation_strength = _clamp_float(params.get("halation_strength", 0.0), 0.0, 0.0, 1.0)
-    lens_distortion = _clamp_float(params.get("lens_distortion", 0.0), 0.0, -0.5, 0.5)
-    vignette_strength = _clamp_float(params.get("vignette_strength", 0.0), 0.0, 0.0, 1.0)
-    chromatic_aberration = _clamp_float(params.get("chromatic_aberration", 0.0), 0.0, 0.0, 5.0)
-
-    if halation_strength > 0.0:
-        result = _apply_halation_np(result, halation_strength)
-    if abs(lens_distortion) > 1e-8:
-        result = _apply_lens_distortion_np(result, lens_distortion)
-    if vignette_strength > 0.0:
-        result = _apply_vignette_np(result, vignette_strength)
-    if chromatic_aberration > 0.0:
-        result = _apply_chromatic_aberration_np(result, chromatic_aberration)
-
-    return np.clip(result, 0.0, 1.0).astype(np.float32)
+    if softness > 0.0:
+        grain = _soften_noise(grain, softness)
+    return grain
 
 
 # --- END OF FILE color_fx_common.py ---

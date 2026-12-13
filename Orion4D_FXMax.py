@@ -8,7 +8,6 @@ import os
 import re
 import threading
 
-import numpy as np
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -46,8 +45,8 @@ from .utils import (
     merge_channels,
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
-from .color_fx_common import FRAME_AWARE_FX, FX_REGISTRY, GRAIN_TYPES
-from .color_fx_torch import TORCH_REGISTRY
+from .color_fx_common import GRAIN_TYPES
+from .color_fx_torch import FRAME_AWARE_FX, TORCH_REGISTRY
 
 ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
@@ -152,6 +151,7 @@ TYPE_DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "color_fx_film_grain": {
         "grain_type": "poisson",
         "grain_motion": "Per frame",
+        "grain_noise": "Legacy",
         "grain_amount": 0.18,
         "grain_size": 1.5,
         "grain_softness": 0.20,
@@ -518,6 +518,7 @@ def normalize_settings(raw: Optional[Dict[str, Any]] = None, node_type: str = "s
             return {
                 "grain_type": _choice(merged.get("grain_type"), GRAIN_TYPES, "poisson"),
                 "grain_motion": _choice(merged.get("grain_motion"), ["Per frame", "Static"], "Per frame"),
+                "grain_noise": _choice(merged.get("grain_noise"), ["Legacy", "Fast"], "Legacy"),
                 "grain_amount": _float(merged.get("grain_amount"), 0.18, 0.0, 1.0),
                 "grain_size": _float(merged.get("grain_size"), 1.5, 0.5, 16.0),
                 "grain_softness": _float(merged.get("grain_softness"), 0.20, 0.0, 3.0),
@@ -1041,24 +1042,13 @@ def apply_color_settings(base_bchw: torch.Tensor, settings: Dict[str, Any], node
     fx_type = _color_fx_type_from_node_type(key)
 
     # Effects let their exceptions propagate: swallowing them made some Color FX look unchanged.
-    batched = TORCH_REGISTRY.get(fx_type)
-    if batched is not None:
-        out = batched(to_bhwc(base_bchw).to(torch.float32), params).clamp(0.0, 1.0)
-    else:
-        fn = FX_REGISTRY.get(fx_type)
-        if fn is None:
-            raise ValueError(f"Unknown Color FX type: {fx_type}")
-        src_bhwc = to_bhwc(base_bchw).detach().cpu().to(torch.float32)
-        outs = []
-        for b in range(src_bhwc.shape[0]):
-            img_np = src_bhwc[b].numpy().astype(np.float32)
-            # The frame's index in the whole batch, not in this chunk, or every chunk would restart
-            # the grain at frame 0.
-            index = frame_offset + b
-            out_np = fn(img_np, params, frame_index=index) if fx_type in FRAME_AWARE_FX else fn(img_np, params)
-            outs.append(torch.from_numpy(np.clip(out_np, 0.0, 1.0).astype(np.float32)))
-        out = torch.stack(outs, dim=0)
-    return ensure_tensor_bchw(out).to(base_bchw.device, dtype=base_bchw.dtype)
+    fn = TORCH_REGISTRY.get(fx_type)
+    if fn is None:
+        raise ValueError(f"Unknown Color FX type: {fx_type}")
+    batch = to_bhwc(base_bchw).to(torch.float32)
+    # The frame's index in the whole batch, not in this chunk, or every chunk would restart the grain.
+    out = fn(batch, params, frame_offset) if fx_type in FRAME_AWARE_FX else fn(batch, params)
+    return ensure_tensor_bchw(out.clamp(0.0, 1.0)).to(base_bchw.device, dtype=base_bchw.dtype)
 
 class _PresetAppNodeBase:
     NODE_TYPE = "sharpnessmax"
