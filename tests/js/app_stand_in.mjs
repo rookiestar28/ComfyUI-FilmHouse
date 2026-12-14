@@ -136,6 +136,8 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
         ? GONE : { success: true, name, presets: echoNames ? [...saved] : [listed], sources, settings: options.settings ?? {} };
       // render(body): the render route's answer in place of a picture.
       if (url.includes("/render/")) return options.render?.(init.body) ?? { ok: true, status: 200, blob: async () => new Blob(["png"]) };
+      // The original's region is a picture too.
+      if (url.includes("region=")) return { ok: true, status: 200, blob: async () => new Blob(["png"]) };
       // size: what a status route says about the frame it stores.
       if (url.includes("/status")) Object.assign(reply, size);
       return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) };

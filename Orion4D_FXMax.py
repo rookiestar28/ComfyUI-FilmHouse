@@ -288,6 +288,18 @@ PREVIEW_CACHE_MAX_BYTES = 128 * 1024 * 1024
 PREVIEW_CACHE_MAX_LONG_EDGE = 1024
 PREVIEW_KINDS = ("original", "processed", "mask")
 _PREVIEW_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}")  # secrets.token_urlsafe(16): 128 bits
+# Frame 0 at source size, for the APP's full-resolution view: token -> {"original", "mask"?}, oldest first.
+# Guard: this store has its own caps and goes with its token (_drop_full). Unbounded, or keyed by node id,
+# it would let a long session hold every run's frame, or two workflows show each other's.
+_FULL_FRAMES: Dict[str, Dict[str, torch.Tensor]] = {}
+# (token, settings digest) -> that frame rendered, [1,H,W,3] uint8, least recently used first.
+_FULL_RENDERS: Dict[Tuple[str, str], torch.Tensor] = {}
+PREVIEW_FULL_MAX_ITEMS = 8
+PREVIEW_FULL_MAX_BYTES = 384 * 1024 * 1024  # the frames and the renders together
+PREVIEW_FULL_MAX_PIXELS = 4096 * 4096
+PREVIEW_FULL_MAX_RENDERS = 2
+PREVIEW_REGION_MAX_AREA = 3840 * 2160  # source pixels in one answer
+_REGION_QUERY = re.compile(r"[0-9]{1,9}(,[0-9]{1,9}){3}")
 _ROUTES_REGISTERED = False
 MAX_PRESET_BODY = 64 * 1024
 
@@ -299,8 +311,13 @@ PIXEL_SETTINGS = fxmax_schema.PIXEL_SETTINGS
 # Guard: an exact preview render runs on these threads, never on the event loop, which would freeze the
 # whole server. A slot is free again only when its render thread ends, not when a request is dropped.
 RENDER_WORKERS = 2
-_RENDER_POOL = ThreadPoolExecutor(max_workers=RENDER_WORKERS, thread_name_prefix="filmhouse-preview")
+# A full-resolution render holds about 128 bytes a pixel while it runs, so one runs at a time.
+PREVIEW_FULL_RENDER_SLOTS = 1
+_RENDER_POOL = ThreadPoolExecutor(
+    max_workers=RENDER_WORKERS + PREVIEW_FULL_RENDER_SLOTS, thread_name_prefix="filmhouse-preview"
+)
 _RENDER_SLOTS = threading.BoundedSemaphore(RENDER_WORKERS)
+_FULL_RENDER_SLOTS = threading.BoundedSemaphore(PREVIEW_FULL_RENDER_SLOTS)
 
 
 def _safe_node_type(node_type: str) -> str:
@@ -583,6 +600,37 @@ def _trim_preview_cache() -> None:
         node_id = _PREVIEW_CACHE.pop(token)["node_id"]
         if _NODE_INDEX.get(node_id) == token:
             del _NODE_INDEX[node_id]
+        _drop_full(token)
+
+
+def _drop_full(token: str) -> None:
+    """The full-resolution frame of a token and its renders. Callers hold `_CACHE_LOCK`."""
+    _FULL_FRAMES.pop(token, None)
+    for key in [key for key in _FULL_RENDERS if key[0] == token]:
+        del _FULL_RENDERS[key]
+
+
+def _full_nbytes() -> int:
+    frames = sum(_tensor_nbytes(plane) for frame in _FULL_FRAMES.values() for plane in frame.values())
+    return frames + sum(_tensor_nbytes(render) for render in _FULL_RENDERS.values())
+
+
+def _trim_full_store(token: str, render: Optional[Tuple[str, str]] = None) -> None:
+    """Keep the full-resolution store within its caps. Callers hold `_CACHE_LOCK`. Over the byte cap the
+    oldest renders go first, then the oldest frames, never `token`'s frame or the `render` just made."""
+    while len(_FULL_FRAMES) > PREVIEW_FULL_MAX_ITEMS:
+        _drop_full(next(iter(_FULL_FRAMES)))
+    while len(_FULL_RENDERS) > PREVIEW_FULL_MAX_RENDERS:
+        del _FULL_RENDERS[next(iter(_FULL_RENDERS))]
+    while _full_nbytes() > PREVIEW_FULL_MAX_BYTES:
+        older_render = next((key for key in _FULL_RENDERS if key != render), None)
+        if older_render is not None:
+            del _FULL_RENDERS[older_render]
+            continue
+        older = next((key for key in _FULL_FRAMES if key != token), None)
+        if older is None:
+            break
+        _drop_full(older)
 
 
 def _first_frame(tensor: torch.Tensor) -> torch.Tensor:
@@ -592,6 +640,11 @@ def _first_frame(tensor: torch.Tensor) -> torch.Tensor:
 
 def _to_uint8(tensor: torch.Tensor) -> torch.Tensor:
     return (tensor * 255.0 + 0.5).clamp(0, 255).to(torch.uint8)
+
+
+def _to_full_uint8(tensor: torch.Tensor) -> torch.Tensor:
+    """`_to_uint8` with one float copy, converted in place: a full frame is large, and every run makes one."""
+    return tensor.detach().float().mul(255.0).add_(0.5).clamp_(0, 255).to(torch.uint8).cpu()
 
 
 def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, processed_bhwc: torch.Tensor,
@@ -613,13 +666,23 @@ def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, proces
     }
     if mask_b1hw is not None:
         payload["mask"] = _to_uint8(_downscale_mask_for_preview(_first_frame(mask_b1hw)))
+    # A source the preview did not downscale needs no second copy: its preview planes are full size.
+    full = None
+    size = payload["width"], payload["height"]
+    if max(size) > PREVIEW_CACHE_MAX_LONG_EDGE and size[0] * size[1] <= PREVIEW_FULL_MAX_PIXELS:
+        full = {"original": _to_full_uint8(_first_frame(original_bhwc))}
+        if mask_b1hw is not None:
+            full["mask"] = _to_full_uint8(_first_frame(mask_b1hw))
     # Guard: the key is a fresh token per execution, never the node id, or two workflows with the same
     # node id show each other's images.
     token = secrets.token_urlsafe(16)
     with _CACHE_LOCK:
         _PREVIEW_CACHE[token] = payload
         _NODE_INDEX[payload["node_id"]] = token
+        if full is not None:
+            _FULL_FRAMES[token] = full
         _trim_preview_cache()
+        _trim_full_store(token)
     return token
 
 
@@ -639,8 +702,19 @@ def _preview_kinds(entry: Optional[Dict[str, Any]]) -> list[str]:
     return sorted(kind for kind in PREVIEW_KINDS if entry and kind in entry)
 
 
-def _preview_size(entry: Optional[Dict[str, Any]]) -> Dict[str, int]:
-    return {} if entry is None else {"width": entry["width"], "height": entry["height"]}
+def _full_frame(token: str, entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Frame 0 at source size, or None when it is not stored."""
+    if max(entry["width"], entry["height"]) <= PREVIEW_CACHE_MAX_LONG_EDGE:
+        return entry
+    with _CACHE_LOCK:
+        return _FULL_FRAMES.get(token)
+
+
+def _preview_size(token: str, entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if entry is None:
+        return {}
+    full = _full_frame(token, entry) is not None
+    return {"width": entry["width"], "height": entry["height"], "full_resolution": full}
 
 
 def _preview_response(entry: Optional[Dict[str, Any]], kind: str, missing: str):
@@ -701,29 +775,108 @@ async def _posted_settings(request) -> Dict[str, Any]:
     return settings
 
 
-def _render_preview_png(entry: Dict[str, Any], settings: Dict[str, Any], node_type: str) -> bytes:
-    """The stored frame rendered with these settings, on the CPU, as frame 0 of a run."""
-    settings = normalize_settings(settings, node_type)
-    scale = entry["original"].shape[2] / entry["width"]
+def _render_frame(frame: Dict[str, Any], settings: Dict[str, Any], node_type: str, scale: float) -> torch.Tensor:
+    """A stored 8-bit frame rendered with normalized settings, on the CPU, as frame 0 of a run."""
     with torch.inference_mode():
-        base = ensure_tensor_bchw(entry["original"].float() / 255.0)
-        mask = entry.get("mask")
+        base = ensure_tensor_bchw(frame["original"].float() / 255.0)
+        mask = frame.get("mask")
         if mask is not None:
             mask = _prepare_mask(mask.float() / 255.0, settings, scale)
-        out = _render_effect(base, mask, settings, node_type, 0, scale)
-    return _tensor_to_png_bytes(_to_uint8(out), "processed")
+        return _to_uint8(_render_effect(base, mask, settings, node_type, 0, scale))
 
 
-async def _render_preview(entry: Dict[str, Any], settings: Dict[str, Any], node_type: str) -> bytes:
-    if not _RENDER_SLOTS.acquire(blocking=False):
+def _render_preview_png(entry: Dict[str, Any], settings: Dict[str, Any], node_type: str) -> bytes:
+    """The stored preview frame rendered with these settings."""
+    settings = normalize_settings(settings, node_type)
+    scale = entry["original"].shape[2] / entry["width"]
+    return _tensor_to_png_bytes(_render_frame(entry, settings, node_type, scale), "processed")
+
+
+async def _in_render_slot(slots: threading.BoundedSemaphore, node_type: str, render, *args):
+    if not slots.acquire(blocking=False):
         raise preset_store.PresetError("The server is rendering other previews.", 429)
-    job = _RENDER_POOL.submit(_render_preview_png, entry, settings, node_type)
-    job.add_done_callback(lambda _: _RENDER_SLOTS.release())
+    job = _RENDER_POOL.submit(render, *args)
+    job.add_done_callback(lambda _: slots.release())
     try:
         return await asyncio.wrap_future(job)
     except Exception:
         log.exception("Preview render of %s failed", node_type)
         raise preset_store.PresetError("The preview could not be rendered.", 500) from None
+
+
+async def _render_preview(entry: Dict[str, Any], settings: Dict[str, Any], node_type: str) -> bytes:
+    return await _in_render_slot(_RENDER_SLOTS, node_type, _render_preview_png, entry, settings, node_type)
+
+
+def _region_of(value: Any, entry: Dict[str, Any]) -> Tuple[int, int, int, int]:
+    """(x, y, w, h) of a requested region, inside the source frame and small enough."""
+    if not (isinstance(value, dict) and set(value) == {"x", "y", "w", "h"}
+            and all(type(number) is int for number in value.values())):
+        raise preset_store.PresetError("'region' is not an object of the integers x, y, w and h.")
+    x, y, w, h = (value[key] for key in ("x", "y", "w", "h"))
+    if w < 1 or h < 1 or x < 0 or y < 0 or x + w > entry["width"] or y + h > entry["height"]:
+        raise preset_store.PresetError("The region is not inside the frame.")
+    if w * h > PREVIEW_REGION_MAX_AREA:
+        raise preset_store.PresetError("The region is too large.", 413)
+    return x, y, w, h
+
+
+def _required_full_frame(token: str, entry: Dict[str, Any]) -> Dict[str, Any]:
+    frame = _full_frame(token, entry)
+    if frame is None:
+        too_large = entry["width"] * entry["height"] > PREVIEW_FULL_MAX_PIXELS
+        reason = "Too large" if too_large else "Run again"
+        raise preset_store.PresetError(f"{reason} for full-resolution view", 404)
+    return frame
+
+
+def _region_png(plane: torch.Tensor, region: Tuple[int, int, int, int]) -> bytes:
+    x, y, w, h = region
+    return _tensor_to_png_bytes(plane[:, y:y + h, x:x + w, :].contiguous(), "original")
+
+
+def _render_full(token: str, frame: Dict[str, Any], key: Tuple[str, str], settings: Dict[str, Any],
+                 node_type: str) -> torch.Tensor:
+    rendered = _render_frame(frame, settings, node_type, 1.0)
+    with _CACHE_LOCK:
+        entry = _PREVIEW_CACHE.get(token)
+        # Not kept for a frame that left while it rendered: nothing would drop the render later.
+        if entry is not None and (token in _FULL_FRAMES
+                                  or max(entry["width"], entry["height"]) <= PREVIEW_CACHE_MAX_LONG_EDGE):
+            _FULL_RENDERS[key] = rendered
+            _trim_full_store(token, key)
+    return rendered
+
+
+async def _full_render(token: str, frame: Dict[str, Any], settings: Dict[str, Any], node_type: str) -> torch.Tensor:
+    """The full-resolution frame rendered with these settings, from the cache when it was before."""
+    settings = normalize_settings(settings, node_type)
+    canonical = json.dumps(settings, sort_keys=True, separators=(",", ":"))
+    key = (token, hashlib.sha256(canonical.encode("utf-8")).hexdigest())
+    with _CACHE_LOCK:
+        rendered = _FULL_RENDERS.pop(key, None)
+        if rendered is not None:
+            _FULL_RENDERS[key] = rendered  # now the most recently used
+            return rendered
+    return await _in_render_slot(
+        _FULL_RENDER_SLOTS, node_type, _render_full, token, frame, key, settings, node_type
+    )
+
+
+async def _render_region(token: str, entry: Dict[str, Any], value: Any, settings: Dict[str, Any],
+                         node_type: str) -> bytes:
+    region = _region_of(value, entry)
+    frame = _required_full_frame(token, entry)
+    rendered = await _full_render(token, frame, settings, node_type)
+    return await asyncio.to_thread(_region_png, rendered, region)
+
+
+async def _original_region(token: str, entry: Dict[str, Any], kind: str, query: str) -> bytes:
+    if kind != "original" or not _REGION_QUERY.fullmatch(query):
+        raise preset_store.PresetError("A region is x,y,w,h of kind=original.")
+    region = _region_of(dict(zip("xywh", map(int, query.split(",")))), entry)
+    frame = _required_full_frame(token, entry)
+    return await asyncio.to_thread(_region_png, frame["original"], region)
 
 
 def _refusing(handler):
@@ -744,21 +897,28 @@ def register_preview_routes() -> None:
         return
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/preview/{token}")
+    @_refusing
     async def get_orion4d_fxmax_preview(request):
-        entry = _preview_entry(request.match_info.get("token", ""))
-        return _preview_response(entry, request.query.get("kind", "original"), "No preview is stored for this token.")
+        token = request.match_info.get("token", "")
+        entry = _preview_entry(token)
+        kind, region = request.query.get("kind", "original"), request.query.get("region")
+        if region is None or entry is None:
+            return _preview_response(entry, kind, "No preview is stored for this token.")
+        return web.Response(body=await _original_region(token, entry, kind, region), content_type="image/png")
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/preview/{token}/status")
     async def get_orion4d_fxmax_preview_status(request):
-        entry = _preview_entry(request.match_info.get("token", ""))
+        token = request.match_info.get("token", "")
+        entry = _preview_entry(token)
         if entry is None:
             return web.Response(status=404, text="No preview is stored for this token.")
-        return web.json_response({"available": _preview_kinds(entry), **_preview_size(entry)})
+        return web.json_response({"available": _preview_kinds(entry), **_preview_size(token, entry)})
 
     @PromptServer.instance.routes.post("/orion4d_fxmax/render/{token}")
     @_refusing
     async def render_orion4d_fxmax_preview(request):
-        entry = _preview_entry(request.match_info.get("token", ""))
+        token = request.match_info.get("token", "")
+        entry = _preview_entry(token)
         if entry is None:
             raise preset_store.PresetError("No preview is stored for this token.", 404)
         payload = await _posted_object(request, "The request is larger than 64 KiB.")
@@ -769,7 +929,10 @@ def register_preview_routes() -> None:
             raise preset_store.PresetError("This token belongs to another node type.", 409)
         if not isinstance(settings, dict):
             raise preset_store.PresetError("'settings' is not a JSON object.")
-        png = await _render_preview(entry, settings, node_type)
+        if "region" in payload:
+            png = await _render_region(token, entry, payload["region"], settings, node_type)
+        else:
+            png = await _render_preview(entry, settings, node_type)
         return web.Response(body=png, content_type="image/png")
 
     # Deprecated, kept for one release: these two serve the latest run of a node id, which may belong
@@ -783,8 +946,12 @@ def register_preview_routes() -> None:
     @PromptServer.instance.routes.get("/orion4d_fxmax/status/{node_id}")
     async def get_orion4d_fxmax_status(request):
         node_id = request.match_info.get("node_id", "")
-        entry = _latest_entry(node_id)
-        return web.json_response({"node_id": node_id, "available": _preview_kinds(entry), **_preview_size(entry)})
+        with _CACHE_LOCK:
+            token = _NODE_INDEX.get(node_id, "")
+        entry = _preview_entry(token)
+        return web.json_response(
+            {"node_id": node_id, "available": _preview_kinds(entry), **_preview_size(token, entry)}
+        )
 
     # The APP's copy of the settings definitions: static, and it takes no input.
     @PromptServer.instance.routes.get("/orion4d_fxmax/schema")

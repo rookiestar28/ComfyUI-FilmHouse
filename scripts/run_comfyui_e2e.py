@@ -902,6 +902,50 @@ def serve(client: Client, process: subprocess.Popen, directories: dict, stop_fil
 
 
 H8_INPUT_NAME = "e2e_h8.png"  # its own picture: a cached execution would report an earlier lane's token
+H8_WIDE_NAME = "e2e_h8_wide.png"  # a long edge over the preview's 1024, so its frame is stored at source size
+H8_REGION = {"x": 1101, "y": 3, "w": 120, "h": 50}
+
+
+def h8_regions(client: Client, loaded, directories: dict, class_type: str) -> list[str]:
+    """The full-resolution view on the live host: one rendered region and one original region."""
+    node_type = golden_cases.NODE_TYPES[0]
+    wide = np.tile(input_pixels(), (1, 13, 1))
+    Image.fromarray(wide, "RGB").save(directories["input"] / H8_WIDE_NAME)
+    preset, raw = golden_cases.node_inputs(loaded, node_type, {})
+    prompt = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": H8_WIDE_NAME}},
+        "899": {"class_type": class_type, "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw}},
+        "2": {"class_type": "SaveImage", "inputs": {"images": ["899", 0], "filename_prefix": "e2e_wide"}},
+    }
+    outputs = queue_and_wait(client, prompt)
+    entries = outputs.get("899", {}).get("orion4d_fxmax_preview", [])
+    if not entries:
+        return ["the wide run reports no preview token"]
+    token = entries[0]["token"]
+    entry = outputs["2"]["images"][0]
+    saved = np.asarray(Image.open(directories["output"] / entry["subfolder"] / entry["filename"]).convert("RGB"))
+    x, y, w, h = (H8_REGION[key] for key in "xywh")
+    settings = loaded.core.resolve_node_settings(preset, raw, node_type)
+    outside = {**H8_REGION, "x": wide.shape[1] - 1}
+    render, original = f"{ROUTE_BASE}/render/{token}", f"{ROUTE_BASE}/preview/{token}?kind=original&region="
+    requests = (
+        ("POST", render, {"node_type": node_type, "settings": settings, "region": H8_REGION}, saved, 1),
+        ("GET", f"{original}{x},{y},{w},{h}", None, wide, 0),
+        ("POST", render, {"node_type": node_type, "settings": settings, "region": outside}, None, 0),
+        ("GET", f"{original}{outside['x']},{y},{w},{h}", None, None, 0),
+    )
+    failures = []
+    for method, path, body, source, tolerance in requests:
+        status, png = client.request(method, path, body)
+        expected = 400 if source is None else 200
+        if status != expected:
+            failures.append(f"{method} {path} answered {status}, not {expected}")
+        elif source is not None:
+            shown = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
+            crop = source[y : y + h, x : x + w]
+            if shown.shape != crop.shape or np.abs(shown.astype(np.int16) - crop.astype(np.int16)).max() > tolerance:
+                failures.append(f"{method} {path}: the region is not that part of the frame")
+    return failures
 
 
 def lane_h8(client: Client, loaded, directories: dict) -> dict:
@@ -949,6 +993,7 @@ def lane_h8(client: Client, loaded, directories: dict) -> dict:
         status, _ = client.request("POST", route, body)
         if status != expected:
             failures.append(f"POST {route} answered {status}, not {expected}")
+    failures += h8_regions(client, loaded, directories, class_types[golden_cases.NODE_TYPES[0]])
     if failures:
         raise LaneFailure("H8: " + "; ".join(failures))
     return {"cases": results}

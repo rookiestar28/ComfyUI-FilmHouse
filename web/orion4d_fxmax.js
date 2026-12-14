@@ -6,6 +6,7 @@ import {
   normalizeCurvePoints, normalizeSettings, numericSpec, previewCacheRoot, previewScale, previewStatusUrl,
   previewToken, rangeLabel, rejectNotice, typeSchema,
   createExactQueue, exactRefusal, previewRenderUrl, scaleLabel, sourceIdentity,
+  detailView, tilePlacement, visibleRegion,
   resolutionLabel, resolveEdit, presetLabel, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
 import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
@@ -272,7 +273,9 @@ const BADGE_TITLES = {
   Fast: "Computed in the browser",
   Approximate: "The browser preview approximates the render",
   Exact: "Rendered by the server at preview size",
+  Full: "Rendered by the server at source resolution",
 };
+const FULL_BADGE = "Exact · full resolution";
 const EXACT_FAILURES = { 404: "Run again for exact preview", 429: "Server busy" };
 
 // The settings schema, asked for once per page load. A failed request is not kept: the next open asks again.
@@ -853,6 +856,15 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   let refusal = "";
   let sourceSize = null; // of the stored frame, before the server downscaled it
   let exactTimer = null;
+  let previewBadge = null; // {label, reason} of the picture under the tiles
+  // The full-resolution view: tiles of the stored frame at source size, drawn over the enlarged preview.
+  let storedUrl = null; // the token's preview route
+  let tiles = {}; // original and processed: {at, region, picture}; processed also {key, settings}
+  let detail = null; // {at, region, key} of the view on screen, when it takes tiles
+  let detailWanted = ""; // the key the last request was made or scheduled for
+  let detailTimer = null;
+  let detailBusy = false;
+  let detailFailure = "";
   // Film Grain's browser preview draws other noise, so it says so and asks sooner.
   const grain = nodeType === "color_fx_film_grain";
   const fastLabel = grain ? "Approximate" : "Fast";
@@ -1016,17 +1028,84 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const r1 = fitRect(originalCanvas.width, originalCanvas.height, half, canvas.height, zoom, panX, panY);
     const r2 = fitRect(processedCanvas.width, processedCanvas.height, half, canvas.height, zoom, panX, panY);
     const right = { ...r2, x: half + gap + r2.x };
-    drawFramed(ctx, r1, dpr, () => ctx.drawImage(originalCanvas, r1.x, r1.y, r1.w, r1.h));
-    drawFramed(ctx, right, dpr, () => ctx.drawImage(processedCanvas, right.x, right.y, right.w, right.h));
-    drawChip(ctx, "BEFORE", r1, "left", dpr);
-    drawChip(ctx, "AFTER", right, "left", dpr);
+    detail = detailOf(r1, { width: half, height: canvas.height }); // both panes show the same part
+    // Each side keeps to its pane: enlarged, one picture would cover the other.
+    for (const [side, rect, left, label] of [["original", r1, 0, "BEFORE"], ["processed", right, half + gap, "AFTER"]]) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, 0, half, canvas.height);
+      ctx.clip();
+      drawFramed(ctx, rect, dpr, () => paintSide(ctx, side, rect));
+      drawChip(ctx, label, rect, "left", dpr);
+      ctx.restore();
+    }
     return r1.scale;
+  }
+
+  // ---- full-resolution view
+
+  function detailOf(rect, size) {
+    if (!exactUrl || !sourceSize?.width) return null;
+    const region = visibleRegion(rect, size, sourceSize);
+    if (!detailView(rect, originalCanvas.width, sourceSize, region, zoom)) return null;
+    const at = [region.x, region.y, region.w, region.h].join(",");
+    return { at, region, key: `${at} ${JSON.stringify(state)}` };
+  }
+
+  // The picture of one side, with its full-resolution tile over it. A tile rendered with other settings
+  // is not drawn.
+  function paintSide(ctx, side, rect) {
+    ctx.drawImage(side === "original" ? originalCanvas : processedCanvas, rect.x, rect.y, rect.w, rect.h);
+    const tile = detail && tiles[side];
+    if (!tile || (side === "processed" && tile.settings !== JSON.stringify(state))) return;
+    const at = tilePlacement(tile.region, rect, sourceSize);
+    ctx.drawImage(tile.picture, at.x, at.y, at.w, at.h);
+  }
+
+  function setPreviewBadge(label, reason = "") {
+    previewBadge = { label, reason };
+    paintBadge();
+  }
+
+  function paintBadge() {
+    if (!previewBadge) return;
+    if (detail && tiles.processed?.key === detail.key) showBadge(FULL_BADGE);
+    else showBadge(previewBadge.label, (detail && detailFailure) || previewBadge.reason);
+  }
+
+  function dropDetailRequest() {
+    clearTimeout(detailTimer);
+    detailQueue.cancel();
+    detailWanted = "";
+    detailFailure = "";
+  }
+
+  // Asks for the tiles of the view on screen once it has stayed for a quarter of a second.
+  function syncDetail() {
+    const wanted = detail && !adjusting ? detail.key : "";
+    if (wanted === detailWanted) return;
+    dropDetailRequest();
+    detailWanted = wanted;
+    if (!wanted || tiles.processed?.key === wanted) {
+      if (detailBusy) setStatus("Preview updated");
+      detailBusy = false;
+      return;
+    }
+    const { at, region, key } = detail;
+    const settings = JSON.stringify(state);
+    const body = JSON.stringify({ node_type: nodeType, settings: state, region });
+    detailTimer = setTimeout(() => {
+      detailBusy = true;
+      setStatus("Rendering full resolution…");
+      detailQueue.request({ at, region, key, settings, body });
+    }, 250);
   }
 
   function draw() {
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height); // the dotted ground is the stage behind
     displayRect = null;
+    detail = null;
 
     if (!originalCanvas || !processedCanvas) {
       zoomReadout.textContent = "—";
@@ -1041,19 +1120,22 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       const rect = fitRect(originalCanvas.width, originalCanvas.height, canvas.width, canvas.height, zoom, panX, panY);
       displayRect = rect;
       scale = rect.scale;
+      detail = detailOf(rect, canvas);
       drawFramed(ctx, rect, dpr, () => {
-        ctx.drawImage(mode === "before" ? originalCanvas : processedCanvas, rect.x, rect.y, rect.w, rect.h);
+        paintSide(ctx, mode === "before" ? "original" : "processed", rect);
         if (mode !== "split") return;
         ctx.beginPath();
         ctx.rect(rect.x, rect.y, rect.w * split, rect.h);
         ctx.clip();
-        ctx.drawImage(originalCanvas, rect.x, rect.y, rect.w, rect.h);
+        paintSide(ctx, "original", rect);
       });
       if (mode !== "after") drawChip(ctx, "BEFORE", rect, "left", dpr);
       if (mode !== "before") drawChip(ctx, "AFTER", rect, "right", dpr);
       if (mode === "split") drawSplitHandle(ctx, rect, dpr);
     }
     zoomReadout.textContent = `${Math.round(scale * 100)}%`;
+    syncDetail();
+    paintBadge();
   }
 
   // While a control is dragged the preview is computed at half size; letting go computes it in full.
@@ -1082,33 +1164,64 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   }
 
   function showBadge(label, reason = "") {
-    const kind = label.split(" ")[0];
+    const kind = label === FULL_BADGE ? "Full" : label.split(" ")[0];
     parity.textContent = reason ? `${label} · ${reason}` : label;
-    parity.dataset.kind = kind === "Exact" ? "exact" : "fast";
+    parity.dataset.kind = label.startsWith("Exact") ? "exact" : "fast";
     parity.title = BADGE_TITLES[kind];
     parity.setAttribute("aria-label", `${parity.textContent}: ${BADGE_TITLES[kind]}`);
     parity.hidden = false;
   }
 
+  async function pictureOf(response) {
+    const url = URL.createObjectURL(await response.blob());
+    try { return await loadImage(url); } finally { URL.revokeObjectURL(url); }
+  }
+
+  const postJson = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body });
+
   const exact = createExactQueue({
-    render: async (body) => {
-      const response = await fetchResponse(exactUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body });
-      const url = URL.createObjectURL(await response.blob());
-      try { return await loadImage(url); } finally { URL.revokeObjectURL(url); }
-    },
+    render: async (body) => pictureOf(await fetchResponse(exactUrl, postJson(body))),
     apply: (picture) => {
       processedCanvas = stretched(picture);
-      showBadge(sourceSize?.width ? `Exact ${scaleLabel(picture.naturalWidth, sourceSize.width)}` : "Exact");
+      setPreviewBadge(sourceSize?.width ? `Exact ${scaleLabel(picture.naturalWidth, sourceSize.width)}` : "Exact");
       setStatus("Exact preview updated");
       draw();
     },
-    fail: (error) => showBadge(fastLabel, EXACT_FAILURES[error.status] ?? "Exact preview failed"),
+    fail: (error) => setPreviewBadge(fastLabel, EXACT_FAILURES[error.status] ?? "Exact preview failed"),
+  });
+
+  // The two tiles of a view. The original's does not depend on the settings, so it is asked for once.
+  const detailQueue = createExactQueue({
+    render: async ({ at, region, key, settings, body }) => {
+      const kept = tiles.original?.at === at ? tiles.original : null;
+      const [original, processed] = await Promise.all([
+        kept ? kept.picture : fetchResponse(`${storedUrl}?kind=original&region=${at}`).then(pictureOf),
+        fetchResponse(exactUrl, postJson(body)).then(pictureOf),
+      ]);
+      return { original: { at, region, picture: original }, processed: { at, region, key, settings, picture: processed } };
+    },
+    apply: (answer) => {
+      tiles = answer;
+      detailBusy = false;
+      detailFailure = "";
+      setStatus("Full-resolution view updated");
+      draw();
+    },
+    fail: (error) => {
+      // A 404 says why: the frame was dropped, or was too large to keep.
+      if (error.status === 404) detailFailure = error.message;
+      else detailFailure = error.status === 429 ? "Server busy" : "Full-resolution view failed";
+      detailBusy = false;
+      setStatus(detailFailure);
+      paintBadge();
+    },
   });
 
   function schedulePreview() {
     clearTimeout(recomputeTimer);
     clearTimeout(exactTimer);
     exact.cancel(); // an answer for older settings must not replace the preview of these
+    dropDetailRequest();
     const wait = nodeType === "color_fx_curves" ? 260 : 70;
     recomputeTimer = setTimeout(() => {
       if (!sourceData) return;
@@ -1118,7 +1231,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
           processedCanvas = renderPreview();
           originalCanvas = putImageDataOnCanvas(sourceData);
           setStatus("Local preview updated");
-          showBadge(fastLabel, refusal);
+          setPreviewBadge(fastLabel, refusal);
           refreshControlsValues({ keepEdits: true });
           draw();
           clearTimeout(exactTimer);
@@ -1498,6 +1611,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     window.removeEventListener("keyup", keyup);
     clearTimeout(exactTimer);
     exact.cancel();
+    dropDetailRequest();
     resizeObs.disconnect();
   };
   const oldRemove = overlay.remove.bind(overlay);
@@ -1570,6 +1684,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     refusal = exactRefusal({ token, recorded, tone: row.tone, image: source, mask: maskSource, maskFromFile });
     const storedRoot = refusal ? null : await cacheRoot();
     exactUrl = previewRenderUrl(storedRoot);
+    storedUrl = exactUrl ? storedRoot : null;
+    tiles = {};
+    dropDetailRequest();
     if (!refusal && !exactUrl) refusal = "Run again for exact preview";
     sourceSize = exactUrl ? await fetchJSON(`${previewStatusUrl(storedRoot)}?t=${stamp}`).catch(() => null) : null;
     schedulePreview();

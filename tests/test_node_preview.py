@@ -91,8 +91,13 @@ def test_two_runs_of_one_node_id_keep_their_own_previews(loaded, presets_dir, pr
     assert np.array_equal(pixels(answers[0][1]), eight_bit(one))
     assert np.array_equal(pixels(answers[1][1]), eight_bit(two))
     assert answers[2][1] == answers[1][1], "the deprecated node-id route shows the latest run"
-    assert answers[3][1] == b'{"available": ["original", "processed"], "width": 96, "height": 64}'
-    assert answers[4][1] == b'{"available": ["mask", "original", "processed"], "width": 96, "height": 64}'
+    assert (
+        answers[3][1] == b'{"available": ["original", "processed"], "width": 96, "height": 64, "full_resolution": true}'
+    )
+    assert (
+        answers[4][1]
+        == b'{"available": ["mask", "original", "processed"], "width": 96, "height": 64, "full_resolution": true}'
+    )
     assert answers[7][1] == answers[0][1], "an unknown kind reads the original"
 
 

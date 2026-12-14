@@ -609,6 +609,39 @@ export function scaleLabel(previewWidth, sourceWidth) {
   return `1:${Math.abs(ratio - near) < 0.05 ? near : ratio.toFixed(1)}`;
 }
 
+// ---------------------------------------------------------------- full-resolution view
+
+// As the server (PREVIEW_CACHE_MAX_LONG_EDGE and PREVIEW_REGION_MAX_AREA): a source with a long edge up to
+// this is previewed at full size already, and one region holds at most this many source pixels.
+export const PREVIEW_LONG_EDGE = 1024;
+export const REGION_MAX_AREA = 3840 * 2160;
+
+// The whole source pixels on the canvas, or null. `rect` is where the whole picture is drawn, in canvas pixels.
+export function visibleRegion(rect, canvas, source) {
+  const scaleX = source.width / rect.w;
+  const scaleY = source.height / rect.h;
+  const x = Math.max(0, Math.floor(-rect.x * scaleX));
+  const y = Math.max(0, Math.floor(-rect.y * scaleY));
+  const right = Math.min(source.width, Math.ceil((canvas.width - rect.x) * scaleX));
+  const bottom = Math.min(source.height, Math.ceil((canvas.height - rect.y) * scaleY));
+  return right > x && bottom > y ? { x, y, w: right - x, h: bottom - y } : null;
+}
+
+// Whether to ask for source pixels: the user zoomed past fit (`zoom` is 1 there), the preview is shown
+// enlarged and what shows fits one region. A large canvas enlarges at fit, unasked, and stays on the
+// preview: a whole-frame render takes seconds and about 1 GB.
+export function detailView(rect, previewWidth, source, region, zoom) {
+  if (!(zoom > 1) || !region || !(Math.max(source.width, source.height) > PREVIEW_LONG_EDGE)) return false;
+  return rect.w > previewWidth && region.w * region.h <= REGION_MAX_AREA;
+}
+
+// Where the tile of a source region is drawn.
+export function tilePlacement(region, rect, source) {
+  const scaleX = rect.w / source.width;
+  const scaleY = rect.h / source.height;
+  return { x: rect.x + region.x * scaleX, y: rect.y + region.y * scaleY, w: region.w * scaleX, h: region.h * scaleY };
+}
+
 // One exact render at a time: a newer request waits for the one in flight and replaces any other that
 // waits. The answer to a request that was followed by another, or cancelled, is dropped.
 export function createExactQueue({ render, apply, fail }) {

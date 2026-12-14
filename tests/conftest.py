@@ -46,8 +46,9 @@ def presets_dir(loaded, tmp_path, monkeypatch):
 
 @pytest.fixture
 def preview_cache(loaded):
-    loaded.core._PREVIEW_CACHE.clear()
-    loaded.core._NODE_INDEX.clear()
+    stores = (loaded.core._PREVIEW_CACHE, loaded.core._NODE_INDEX, loaded.core._FULL_FRAMES, loaded.core._FULL_RENDERS)
+    for store in stores:
+        store.clear()
     yield loaded.core._PREVIEW_CACHE
-    loaded.core._PREVIEW_CACHE.clear()
-    loaded.core._NODE_INDEX.clear()
+    for store in stores:
+        store.clear()
