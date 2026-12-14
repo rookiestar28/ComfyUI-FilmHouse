@@ -162,6 +162,8 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       ...bound, document, window, Image, ImageData, fetch: options.fetch ?? fetch,
       api: { api_base: apiBase, apiURL, fetchApi: (route, init) => (options.fetch ?? fetch)(apiURL(route), init) },
       app: {
+        // outputs: the frontend's own store of node outputs, by node locator id.
+        nodeOutputs: options.outputs,
         canvas: {}, graph: appGraph ?? { setDirtyCanvas() {}, change() {}, getNodeById: () => null, links: {} },
         registerExtension(value) { extension = value; },
       },

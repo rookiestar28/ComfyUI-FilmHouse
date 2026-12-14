@@ -496,6 +496,13 @@ export function previewToken(output) {
   return output?.orion4d_fxmax_preview?.[0]?.token || null;
 }
 
+// The token the frontend's output store (`app.nodeOutputs`) still holds for a node. The store is keyed by node
+// locator id: the node id in the root graph, `<subgraph id>:<node id>` inside a subgraph (ComfyUI_frontend 1.60.3,
+// nodeIdentification.ts createNodeLocatorId).
+export function storedPreviewToken(outputs, nodeId, subgraphId = null) {
+  return previewToken(outputs?.[subgraphId ? `${subgraphId}:${nodeId}` : String(nodeId)]);
+}
+
 // Where the APP reads a node's server cache: this node's own run while its token is still stored,
 // else the latest run of the node id (a deprecated route, which may serve another workflow's run).
 // The server knows a run by its execution id, and inside a subgraph node.id is only the local number:

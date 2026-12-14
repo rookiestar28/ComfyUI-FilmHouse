@@ -150,6 +150,29 @@ test("an evicted token, or none, reads the node id for both", async () => {
   assert.deepEqual(await cacheReads({}), legacy);
 });
 
+const ran = (token) => ({ orion4d_fxmax_preview: [{ token }] });
+const ownRun = ["preview/own?kind=original", "preview/own?kind=mask"];
+
+test("a node rebuilt by the frontend takes its token back from the output store", async () => {
+  assert.deepEqual(await cacheReads({ outputs: { 7: ran("own") } }), ownRun);
+  assert.deepEqual(await cacheReads({ token: "own", outputs: { 7: ran("older") } }), ownRun);
+});
+
+test("inside a subgraph the store is read under the qualified id", async () => {
+  const graph = { id: "0b6c2f9e-1111-4222-8333-944445555666", links: {}, getNodeById: () => null };
+  const outputs = { 7: ran("another"), [`${graph.id}:7`]: ran("own") };
+  assert.deepEqual(await cacheReads({ graph, outputs }), ownRun);
+});
+
+test("a cached run records what a recovered token's run read", async () => {
+  const { extension, node } = await open("Orion4D_FXMax_Clarity", { outputs: { 7: ran("own") } });
+  assert.equal(node.__o4dPreviewToken, "own");
+  const nodeType = { prototype: {} };
+  await extension.beforeRegisterNodeDef(nodeType, { name: "Orion4D_FXMax_Clarity" });
+  nodeType.prototype.onExecuted.call(node, ran("own"));
+  assert.equal(node.__o4dPreviewSources?.token, "own");
+});
+
 test("an executed node keeps the token of its run", async () => {
   const { extension } = await open("Orion4D_FXMax_Clarity");
   const nodeType = { prototype: {} };

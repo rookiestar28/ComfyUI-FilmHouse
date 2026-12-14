@@ -4,7 +4,7 @@ import {
   APP_TOKENS, CURVE_CHANNELS, accessibleName, appLayout, clamp, clampNotice, createNoticeBoard, editedCurvesJson,
   editorCurves, emptyState, extractFirstVideoFrame, formatNumeric, loadPreviewFrame, maskFromPixels,
   normalizeCurvePoints, normalizeSettings, numericSpec, previewCacheRoot, previewScale, previewStatusUrl,
-  previewToken, rangeLabel, rejectNotice, typeSchema,
+  previewToken, rangeLabel, rejectNotice, storedPreviewToken, typeSchema,
   createExactQueue, exactRefusal, previewRenderUrl, scaleLabel, sourceIdentity,
   detailView, tilePlacement, visibleRegion, actualZoom, zoomLimits, zoomPercent,
   resolutionLabel, resolveEdit, presetFallbackNotice, presetLabel, resolvePreviewSource, serverUrl, stepValue,
@@ -1632,11 +1632,18 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const stamp = Date.now();
     const source = resolvePreviewSource(node, previewGraph, "image");
     const maskSource = resolvePreviewSource(node, previewGraph, "mask");
+    const inRootGraph = !node.graph || node.graph === app.graph;
+    // Guard: the frontend rebuilds a workflow's nodes when its tab is opened again, so a token kept only on the node
+    // is lost. Without this read the node-id route serves the latest run of that id, which can be another
+    // workflow's frame, under this node's label. The store is the frontend's, per workflow.
+    if (!node.__o4dPreviewToken) {
+      const stored = storedPreviewToken(app.nodeOutputs, node.id, inRootGraph ? null : node.graph.id);
+      if (stored) node.__o4dPreviewToken = stored;
+    }
     // One root for the frame and its mask, so the two never come from different runs.
     const isStored = (url) => fetchJSON(`${url}?t=${stamp}`).then(() => true, () => false);
     let root = null;
     const cacheRoot = () => {
-      const inRootGraph = !node.graph || node.graph === app.graph;
       return (root ??= previewCacheRoot(BACKEND_BASE, node.id, node.__o4dPreviewToken, isStored, inRootGraph));
     };
     const cacheUrl = async (kind) => {
@@ -1918,8 +1925,9 @@ app.registerExtension({
     nodeType.prototype.onExecuted = function (output) {
       onExecuted?.apply(this, arguments);
       const token = previewToken(output);
-      // The same token again is a cached run: what that run read was recorded then.
-      if (!token || token === this.__o4dPreviewToken) return;
+      // The same token again is a cached run: what that run read was recorded then. A token taken back from the
+      // frontend's store has no record yet, and a cached run reads what that run read, so it records it.
+      if (!token || (token === this.__o4dPreviewToken && this.__o4dPreviewSources?.token === token)) return;
       this.__o4dPreviewToken = token;
       const identity = (name) => sourceIdentity(resolvePreviewSource(this, previewGraph, name));
       this.__o4dPreviewSources = { token, image: identity("image"), mask: identity("mask") };
