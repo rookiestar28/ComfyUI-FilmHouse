@@ -7,7 +7,7 @@ import {
   previewToken, rangeLabel, rejectNotice, typeSchema,
   createExactQueue, exactRefusal, previewRenderUrl, scaleLabel, sourceIdentity,
   detailView, tilePlacement, visibleRegion, actualZoom, zoomLimits, zoomPercent,
-  resolutionLabel, resolveEdit, presetLabel, resolvePreviewSource, serverUrl, stepValue,
+  resolutionLabel, resolveEdit, presetFallbackNotice, presetLabel, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
 import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
 

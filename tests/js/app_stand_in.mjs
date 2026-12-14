@@ -79,9 +79,23 @@ export async function loadModules(web = new URL("../../web/", import.meta.url)) 
   return { core: await import(coreUrl), preview: await import(moduleUrl(preview)), read };
 }
 
+// The APP's source without its import statements, and the names it takes from the package's own modules.
+export function splitImports(text) {
+  const lines = text.replace(/\r\n/g, "\n");
+  const lists = [...lines.matchAll(/^import\s+\{([^}]*)\}\s+from\s+"\.\/[^"]+";/gm)];
+  return {
+    imported: new Set(lists.flatMap(([, list]) => list.split(",").map((name) => name.trim()).filter(Boolean))),
+    source: lines.replace(/^import\s[\s\S]*?from\s+"[^"]+";\n/gm, ""),
+  };
+}
+
 export async function loadApp(web = new URL("../../web/", import.meta.url)) {
   const { core, preview, read } = await loadModules(web);
-  const source = (await read("orion4d_fxmax.js")).replace(/\r\n/g, "\n").replace(/^import\s[\s\S]*?from\s+"[^"]+";\n/gm, "");
+  const { imported, source } = splitImports(await read("orion4d_fxmax.js"));
+  // Bind only what the APP imports from the two cores. Handing it every export lets a missing import pass every
+  // test here and throw only in the browser: that lost the missing-preset notice, and the APP then replaced a
+  // preset without saying so.
+  const bound = Object.fromEntries(Object.entries({ ...core, ...preview }).filter(([name]) => imported.has(name)));
 
   async function open(comfyClass, options = {}) {
     const { cachedFrame = true, preset = "Soft Portrait", raw = "", token, stored = true } = options;
@@ -145,7 +159,7 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
     // The frontend's API client, as far as the APP uses it: every route gets the prefix and /api.
     const apiURL = (route) => `${apiBase}${route.startsWith("/api") ? "" : "/api"}${route}`;
     const names = {
-      ...core, ...preview, document, window, Image, ImageData, fetch: options.fetch ?? fetch,
+      ...bound, document, window, Image, ImageData, fetch: options.fetch ?? fetch,
       api: { api_base: apiBase, apiURL, fetchApi: (route, init) => (options.fetch ?? fetch)(apiURL(route), init) },
       app: {
         canvas: {}, graph: appGraph ?? { setDirtyCanvas() {}, change() {}, getNodeById: () => null, links: {} },

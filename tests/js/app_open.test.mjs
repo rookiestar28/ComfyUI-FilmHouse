@@ -3,9 +3,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { loadApp, SCHEMA, settle } from "./app_stand_in.mjs";
+import { loadApp, loadModules, SCHEMA, settle, splitImports } from "./app_stand_in.mjs";
 
 const { core, source, open } = await loadApp();
+
+// The tests below run only some paths; a name the APP forgot to import throws on the others, in the browser.
+test("every core export the APP uses is imported", async () => {
+  const modules = await loadModules();
+  const app = splitImports(await modules.read("orion4d_fxmax.js"));
+  const used = (name) => new RegExp(`(?<![\\w$])(?<!(?<!\\.)\\.)${name}(?![\\w$])`).test(app.source);
+  const declared = (name) => new RegExp(`(?:function|const|let|class)\\s+${name}(?![\\w$])`).test(app.source);
+  const exported = [...Object.keys(modules.core), ...Object.keys(modules.preview)];
+  assert.deepEqual(exported.filter((name) => used(name) && !declared(name) && !app.imported.has(name)), []);
+});
 
 const classes = [...source.matchAll(/^ {2}(Orion4D_FXMax\w*): \{ nodeType: "(\w+)" \}/gm)].map(([, name, type]) => [name, type]);
 
