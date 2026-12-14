@@ -24,12 +24,19 @@ const source = fs.readFileSync(request.module, "utf8");
 const url = (text) => "data:text/javascript;charset=utf-8," + encodeURIComponent(text);
 const preview = fs.readFileSync(request.preview, "utf8").replace('"./fxmax_ui_core.js"', JSON.stringify(url(source)));
 Promise.all([import(url(source)), import(url(preview))]).then(([core, math]) => {
-  const results = request.cases.map(([nodeType, raw]) => core.normalizeSettings(raw, nodeType));
+  const schema = JSON.parse(fs.readFileSync(request.schema, "utf8"));
+  const results = request.cases.map(([nodeType, raw]) => core.normalizeSettings(raw, nodeType, schema));
+  // What the APP edits: a field that repeats another has no control and no range of its own.
+  const types = Object.keys(schema.types);
+  const numbers = (type) => schema.types[type].fields.filter((f) => (f.kind === "float" || f.kind === "int") && !f.copy_of);
+  const specs = Object.fromEntries(types.map((type) => [type, Object.fromEntries(
+    numbers(type).map((f) => [f.key, core.numericSpec(schema, type, f.key)]))]));
+  const layouts = Object.fromEntries(types.map((type) => [type, core.appLayout(schema, type)]));
   const luts = (request.curves || []).map(([points, mode]) => {
     const curve = math.curveFunction(math.renderCurves({ rgb: points }).rgb, mode === "Smooth");
     return Array.from({ length: 256 }, (_, i) => curve(Math.fround(i / 255)));
   });
-  process.stdout.write(JSON.stringify({ specs: core.NUMERIC_SPECS, layouts: core.APP_LAYOUTS, results, luts }));
+  process.stdout.write(JSON.stringify({ specs, layouts, results, luts }));
 });
 """
 
@@ -41,6 +48,7 @@ def js(cases: list, curves: list | None = None) -> dict:
     request = {
         "module": str(web / "fxmax_ui_core.js"),
         "preview": str(web / "fxmax_preview_core.js"),
+        "schema": str(REPO_ROOT / "tests" / "schema_snapshot.json"),
         "cases": cases,
         "curves": curves or [],
     }

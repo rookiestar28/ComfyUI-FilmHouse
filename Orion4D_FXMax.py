@@ -48,44 +48,12 @@ from .utils import (
     merge_channels,
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
-from . import preset_store
-from .color_fx_common import GRAIN_TYPES
+from . import fxmax_schema, preset_store
 from .color_fx_torch import FRAME_AWARE_FX, TORCH_REGISTRY
 from .preset_store import safe_name as _safe_preset_name
 
 ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
-
-PIPELINES = ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"]
-MODE_COLORS = ["Luma", "RGB"]
-HIGH_PASS_BLEND = ["Overlay", "SoftLight"]
-YES_NO = ["No", "Yes"]
-CURVES_DEFAULT_JSON = json.dumps({"rgb": [[0.0, 0.0], [1.0, 1.0]], "r": [[0.0, 0.0], [1.0, 1.0]], "g": [[0.0, 0.0], [1.0, 1.0]], "b": [[0.0, 0.0], [1.0, 1.0]]})
-
-DEFAULT_SETTINGS: Dict[str, Any] = {
-    "pipeline": "Balanced",
-    "mode_color": "Luma",
-    "texture_strength": 0.20,
-    "texture_radius": 1.2,
-    "clarity_strength": 0.18,
-    "clarity_radius": 22.0,
-    "midtone_softness": 0.35,
-    "sharpen_amount": 0.75,
-    "sharpen_radius": 1.4,
-    "threshold": 0.005,
-    "smart_amount": 0.65,
-    "smart_radius": 1.8,
-    "reduce_noise": 0.15,
-    "fade_shadows": 0.15,
-    "fade_highlights": 0.15,
-    "highpass_amount": 0.20,
-    "highpass_radius": 2.4,
-    "highpass_blend": "SoftLight",
-    "highpass_opacity": 0.45,
-    "mask_blur": 0.0,
-    "mask_opacity": 1.0,
-    "invert_mask": "No",
-}
 
 NODE_TYPE_SPECS: Dict[str, Dict[str, str]] = {
     "sharpnessmax": {"folder": "Sharpness_SharpnessMax", "label": "SharpnessMax"},
@@ -111,67 +79,16 @@ COLOR_NODE_TYPE_SPECS: Dict[str, Dict[str, str]] = {
 }
 NODE_TYPE_SPECS.update(COLOR_NODE_TYPE_SPECS)
 
+# Every setting is declared in fxmax_schema.py. These are its views that the presets below are built from:
+# the sharpness defaults, and what each node type declares of its own.
+DEFAULT_SETTINGS: Dict[str, Any] = {f.key: f.default for f in fxmax_schema.FIELDS["sharpnessmax"]}
 TYPE_DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
-    "sharpnessmax": {},
-    "clarity": {
-        "mode_color": "Luma",
-        "clarity_strength": 0.35,
-        "clarity_radius": 24.0,
-        "midtone_softness": 0.35,
-    },
-    "texture": {
-        "mode_color": "Luma",
-        "texture_strength": 0.40,
-        "texture_radius": 2.0,
-    },
-    "smart_sharpen": {
-        "smart_amount": 1.20,
-        "smart_radius": 1.8,
-        "reduce_noise": 0.15,
-        "fade_shadows": 0.20,
-        "fade_highlights": 0.20,
-    },
-    "unsharp_mask": {
-        "mode_color": "Luma",
-        "sharpen_amount": 1.00,
-        "sharpen_radius": 2.0,
-        "threshold": 0.0,
-    },
-    "high_pass": {
-        "mode_color": "Luma",
-        "highpass_amount": 1.00,
-        "highpass_radius": 3.0,
-        "highpass_blend": "Overlay",
-        "highpass_opacity": 1.00,
-    },
-    "color_fx_channel_mixer": {"output_channel": "Red", "red_source": 100.0, "green_source": 0.0, "blue_source": 0.0, "constant": 0.0, "monochrome": False, "preserve_luminosity": False},
-    "color_fx_color_balance": {"adjust_type": "midtones", "cyan_red": 0.0, "magenta_green": 0.0, "yellow_blue": 0.0, "preserve_luminosity": True},
-    "color_fx_css_filters": {"blur": 0.0, "brightness": 100.0, "contrast": 100.0, "saturate": 100.0, "grayscale": 0.0, "sepia": 0.0, "hue_rotate": 0.0, "invert": 0.0},
-    "color_fx_dctl_tone_mapper": {"mode": "Filmic Soft", "exposure": 0.0, "contrast": 1.0, "pivot": 0.18, "highlight_rolloff": 0.65, "shadow_lift": 0.0, "black_floor": 0.0, "saturation": 1.0, "preserve_luminosity": False, "strength": 1.0, "clamp_output": True},
-    "color_fx_hsl": {"target": "Master", "hue": 0.0, "saturation": 0.0, "lightness": 0.0, "colorize": False, "colorize_hue": 0.0, "colorize_saturation": 25.0},
-    "color_fx_matrix_3x3": {"m00": 1.0, "m01": 0.0, "m02": 0.0, "m10": 0.0, "m11": 1.0, "m12": 0.0, "m20": 0.0, "m21": 0.0, "m22": 1.0, "offset_r": 0.0, "offset_g": 0.0, "offset_b": 0.0, "strength": 1.0, "preserve_luminosity": False, "clamp_output": True},
-    "color_fx_photo_filter": {"color_hex": "#EC8A3C", "density": 25.0, "preserve_luminosity": True},
-    "color_fx_vibrance": {"vibrance": 0.0, "saturation": 0.0, "protect_skin_tones": True, "strength": 1.0},
-    "color_fx_curves": {"all_curves_json": CURVES_DEFAULT_JSON, "curve_mode": "Smooth"},
-    "color_fx_film_grain": {
-        "grain_type": "poisson",
-        "grain_motion": "Per frame",
-        "grain_noise": "Legacy",
-        "grain_amount": 0.18,
-        "grain_size": 1.5,
-        "grain_softness": 0.20,
-        "grain_monochrome": False,
-        "grain_chroma": 0.22,
-        "saturation_mix": 0.22,
-        "adaptive_grain": 0.30,
-        "grain_shadow_boost": 0.65,
-        "grain_highlight_protect": 0.45,
-        "halation_strength": 0.0,
-        "vignette_strength": 0.0,
-        "chromatic_aberration": 0.0,
-        "lens_distortion": 0.0,
-        "grain_seed": 0.0,
-    },
+    node_type: {
+        f.key: f.default
+        for f in fields
+        if (f not in fxmax_schema.MASK_FIELDS if node_type.startswith("color_fx_") else f.fallback is not None)
+    }
+    for node_type, fields in fxmax_schema.FIELDS.items()
 }
 
 DEFAULT_PRESETS: Dict[str, Dict[str, Dict[str, Any]]] = {
@@ -299,7 +216,7 @@ DEFAULT_PRESETS: Dict[str, Dict[str, Dict[str, Any]]] = {
         "Desaturated Film": {**DEFAULT_SETTINGS, **TYPE_DEFAULT_SETTINGS["color_fx_vibrance"], "vibrance": -10.0, "saturation": -25.0},
     },
     "color_fx_curves": {
-        "Linear": {**DEFAULT_SETTINGS, **TYPE_DEFAULT_SETTINGS["color_fx_curves"], "curve_mode": "Linear"},
+        "Linear": {**DEFAULT_SETTINGS, **TYPE_DEFAULT_SETTINGS["color_fx_curves"], "curve_mode": "Smooth"},
         "Soft Contrast": {**DEFAULT_SETTINGS, **TYPE_DEFAULT_SETTINGS["color_fx_curves"], "curve_mode": "Smooth", "all_curves_json": json.dumps({"rgb": [[0.0, 0.0], [0.25, 0.20], [0.50, 0.50], [0.75, 0.82], [1.0, 1.0]], "r": [[0.0, 0.0], [1.0, 1.0]], "g": [[0.0, 0.0], [1.0, 1.0]], "b": [[0.0, 0.0], [1.0, 1.0]]})},
         "Matte Lift": {**DEFAULT_SETTINGS, **TYPE_DEFAULT_SETTINGS["color_fx_curves"], "curve_mode": "Smooth", "all_curves_json": json.dumps({"rgb": [[0.0, 0.08], [0.25, 0.23], [0.50, 0.50], [0.80, 0.78], [1.0, 0.96]], "r": [[0.0, 0.0], [1.0, 1.0]], "g": [[0.0, 0.0], [1.0, 1.0]], "b": [[0.0, 0.0], [1.0, 1.0]]})},
     },
@@ -377,10 +294,7 @@ MAX_PRESET_BODY = 64 * 1024
 log = logging.getLogger(__name__)
 
 # The settings measured in pixels: a render of a downscaled frame multiplies them by its scale.
-PIXEL_SETTINGS = frozenset({
-    "texture_radius", "clarity_radius", "sharpen_radius", "smart_radius", "highpass_radius", "mask_blur",
-    "blur", "grain_size", "grain_softness", "chromatic_aberration",
-})
+PIXEL_SETTINGS = fxmax_schema.PIXEL_SETTINGS
 
 # Guard: an exact preview render runs on these threads, never on the event loop, which would freeze the
 # whole server. A slot is free again only when its render thread ends, not when a request is dropped.
@@ -426,170 +340,12 @@ def _preset_names(node_type: str = "sharpnessmax") -> list[str]:
     return [entry.name for entry in _preset_index(node_type).values()]
 
 
-def _choice(value: Any, allowed: list[str] | tuple[str, ...], fallback: str) -> str:
-    value = str(value or fallback)
-    return value if value in allowed else fallback
-
-
-def _float(value: Any, fallback: float, min_value: float, max_value: float) -> float:
-    try:
-        value = float(value)
-    except Exception:
-        value = float(fallback)
-    return max(min_value, min(max_value, value))
-
-
-
-def _bool(value: Any, fallback: bool = False) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes", "on"}
-    return bool(value) if value is not None else bool(fallback)
-
-def _color_hex(value: Any, fallback: str = "#FFFFFF") -> str:
-    value = str(value or fallback).strip().upper()
-    if not value.startswith("#"):
-        value = "#" + value
-    return value if re.match(r"^#[0-9A-F]{6}$", value) else fallback
-
-
-
-def _curves_json(value: Any) -> str:
-    """Normalize Curves JSON for storage in presets/raw_settings."""
-    default = {"rgb": [[0.0, 0.0], [1.0, 1.0]], "r": [[0.0, 0.0], [1.0, 1.0]], "g": [[0.0, 0.0], [1.0, 1.0]], "b": [[0.0, 0.0], [1.0, 1.0]]}
-    if isinstance(value, dict):
-        data = value
-    else:
-        try:
-            data = json.loads(str(value or ""))
-        except Exception:
-            data = default
-    if not isinstance(data, dict):
-        data = default
-
-    def pts(key):
-        raw = data.get(key, default[key])
-        out = []
-        if isinstance(raw, (list, tuple)):
-            for p in raw:
-                try:
-                    if isinstance(p, dict):
-                        x = float(p.get("x", 0.0))
-                        y = float(p.get("y", 0.0))
-                    else:
-                        x = float(p[0])
-                        y = float(p[1])
-                    out.append([max(0.0, min(1.0, x)), max(0.0, min(1.0, y))])
-                except Exception:
-                    pass
-        if len(out) < 2:
-            out = default[key]
-        out.sort(key=lambda q: q[0])
-        return out
-
-    normalized = {"rgb": pts("rgb"), "r": pts("r"), "g": pts("g"), "b": pts("b")}
-    return json.dumps(normalized, separators=(",", ":"))
-
 def normalize_settings(raw: Optional[Dict[str, Any]] = None, node_type: str = "sharpnessmax") -> Dict[str, Any]:
-    key = _safe_node_type(node_type)
-    raw = raw or {}
-    merged = {**DEFAULT_SETTINGS, **TYPE_DEFAULT_SETTINGS.get(key, {}), **raw}
-
-    # Backward compatibility with older JSON/widget wording.
-    if "mode_color" not in raw and "luma_only" in raw:
-        merged["mode_color"] = "Luma" if raw.get("luma_only") == "Yes" else "RGB"
-
-    if key.startswith("color_fx_"):
-        if key == "color_fx_channel_mixer":
-            return {"output_channel": _choice(merged.get("output_channel"), ["Red", "Green", "Blue"], "Red"), "red_source": _float(merged.get("red_source"), 100.0, -200.0, 200.0), "green_source": _float(merged.get("green_source"), 0.0, -200.0, 200.0), "blue_source": _float(merged.get("blue_source"), 0.0, -200.0, 200.0), "constant": _float(merged.get("constant"), 0.0, -200.0, 200.0), "monochrome": _bool(merged.get("monochrome"), False), "preserve_luminosity": _bool(merged.get("preserve_luminosity"), False), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_color_balance":
-            return {"adjust_type": _choice(merged.get("adjust_type"), ["shadows", "midtones", "highlights"], "midtones"), "cyan_red": _float(merged.get("cyan_red"), 0.0, -100.0, 100.0), "magenta_green": _float(merged.get("magenta_green"), 0.0, -100.0, 100.0), "yellow_blue": _float(merged.get("yellow_blue"), 0.0, -100.0, 100.0), "preserve_luminosity": _bool(merged.get("preserve_luminosity"), True), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_css_filters":
-            return {"blur": _float(merged.get("blur"), 0.0, 0.0, 20.0), "brightness": _float(merged.get("brightness"), 100.0, 0.0, 300.0), "contrast": _float(merged.get("contrast"), 100.0, 0.0, 300.0), "saturate": _float(merged.get("saturate"), 100.0, 0.0, 300.0), "grayscale": _float(merged.get("grayscale"), 0.0, 0.0, 100.0), "sepia": _float(merged.get("sepia"), 0.0, 0.0, 100.0), "hue_rotate": _float(merged.get("hue_rotate"), 0.0, -180.0, 180.0), "invert": _float(merged.get("invert"), 0.0, 0.0, 100.0), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_dctl_tone_mapper":
-            return {"mode": _choice(merged.get("mode"), ["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"], "Filmic Soft"), "exposure": _float(merged.get("exposure"), 0.0, -5.0, 5.0), "contrast": _float(merged.get("contrast"), 1.0, 0.0, 3.0), "pivot": _float(merged.get("pivot"), 0.18, 0.01, 1.0), "highlight_rolloff": _float(merged.get("highlight_rolloff"), 0.65, 0.0, 2.0), "shadow_lift": _float(merged.get("shadow_lift"), 0.0, -1.0, 1.0), "black_floor": _float(merged.get("black_floor"), 0.0, 0.0, 0.25), "saturation": _float(merged.get("saturation"), 1.0, 0.0, 3.0), "preserve_luminosity": _bool(merged.get("preserve_luminosity"), False), "strength": _float(merged.get("strength"), 1.0, 0.0, 2.0), "clamp_output": _bool(merged.get("clamp_output"), True), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_hsl":
-            return {"target": _choice(merged.get("target"), ["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"], "Master"), "hue": _float(merged.get("hue"), 0.0, -180.0, 180.0), "saturation": _float(merged.get("saturation"), 0.0, -100.0, 100.0), "lightness": _float(merged.get("lightness"), 0.0, -100.0, 100.0), "colorize": _bool(merged.get("colorize"), False), "colorize_hue": _float(merged.get("colorize_hue"), 0.0, 0.0, 360.0), "colorize_saturation": _float(merged.get("colorize_saturation"), 25.0, 0.0, 100.0), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_matrix_3x3":
-            return {"m00": _float(merged.get("m00"), 1.0, -3.0, 3.0), "m01": _float(merged.get("m01"), 0.0, -3.0, 3.0), "m02": _float(merged.get("m02"), 0.0, -3.0, 3.0), "m10": _float(merged.get("m10"), 0.0, -3.0, 3.0), "m11": _float(merged.get("m11"), 1.0, -3.0, 3.0), "m12": _float(merged.get("m12"), 0.0, -3.0, 3.0), "m20": _float(merged.get("m20"), 0.0, -3.0, 3.0), "m21": _float(merged.get("m21"), 0.0, -3.0, 3.0), "m22": _float(merged.get("m22"), 1.0, -3.0, 3.0), "offset_r": _float(merged.get("offset_r"), 0.0, -1.0, 1.0), "offset_g": _float(merged.get("offset_g"), 0.0, -1.0, 1.0), "offset_b": _float(merged.get("offset_b"), 0.0, -1.0, 1.0), "strength": _float(merged.get("strength"), 1.0, 0.0, 2.0), "preserve_luminosity": _bool(merged.get("preserve_luminosity"), False), "clamp_output": _bool(merged.get("clamp_output"), True), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_photo_filter":
-            return {"color_hex": _color_hex(merged.get("color_hex"), "#EC8A3C"), "density": _float(merged.get("density"), 25.0, 0.0, 100.0), "preserve_luminosity": _bool(merged.get("preserve_luminosity"), True), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_vibrance":
-            return {"vibrance": _float(merged.get("vibrance"), 0.0, -100.0, 100.0), "saturation": _float(merged.get("saturation"), 0.0, -100.0, 100.0), "protect_skin_tones": _bool(merged.get("protect_skin_tones"), True), "strength": _float(merged.get("strength"), 1.0, 0.0, 2.0), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_curves":
-            return {"all_curves_json": _curves_json(merged.get("all_curves_json", CURVES_DEFAULT_JSON)), "curve_mode": _choice(merged.get("curve_mode"), ["Linear", "Smooth"], "Smooth"), "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0), "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0), "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No")}
-        if key == "color_fx_film_grain":
-            saturation_mix = _float(merged.get("saturation_mix", merged.get("grain_chroma")), 0.22, 0.0, 1.0)
-            return {
-                "grain_type": _choice(merged.get("grain_type"), GRAIN_TYPES, "poisson"),
-                "grain_motion": _choice(merged.get("grain_motion"), ["Per frame", "Static"], "Per frame"),
-                "grain_noise": _choice(merged.get("grain_noise"), ["Legacy", "Fast"], "Legacy"),
-                "grain_amount": _float(merged.get("grain_amount"), 0.18, 0.0, 1.0),
-                "grain_size": _float(merged.get("grain_size"), 1.5, 0.5, 16.0),
-                "grain_softness": _float(merged.get("grain_softness"), 0.20, 0.0, 3.0),
-                "grain_monochrome": _bool(merged.get("grain_monochrome"), False),
-                "grain_chroma": saturation_mix,
-                "saturation_mix": saturation_mix,
-                "adaptive_grain": _float(merged.get("adaptive_grain"), 0.30, 0.0, 2.0),
-                "grain_shadow_boost": _float(merged.get("grain_shadow_boost"), 0.65, 0.0, 2.0),
-                "grain_highlight_protect": _float(merged.get("grain_highlight_protect"), 0.45, 0.0, 1.0),
-                "halation_strength": _float(merged.get("halation_strength"), 0.0, 0.0, 1.0),
-                "vignette_strength": _float(merged.get("vignette_strength"), 0.0, 0.0, 1.0),
-                "chromatic_aberration": _float(merged.get("chromatic_aberration"), 0.0, 0.0, 5.0),
-                "lens_distortion": _float(merged.get("lens_distortion"), 0.0, -0.5, 0.5),
-                "grain_seed": _float(merged.get("grain_seed"), 0.0, 0.0, 999999.0),
-                "mask_blur": _float(merged.get("mask_blur"), 0.0, 0.0, 100.0),
-                "mask_opacity": _float(merged.get("mask_opacity"), 1.0, 0.0, 1.0),
-                "invert_mask": _choice(merged.get("invert_mask"), YES_NO, "No"),
-            }
-
-    return {
-        "pipeline": _choice(merged.get("pipeline"), PIPELINES, DEFAULT_SETTINGS["pipeline"]),
-        "mode_color": _choice(merged.get("mode_color"), MODE_COLORS, DEFAULT_SETTINGS["mode_color"]),
-        "texture_strength": _float(merged.get("texture_strength"), DEFAULT_SETTINGS["texture_strength"], -1.0, 1.0),
-        "texture_radius": _float(merged.get("texture_radius"), DEFAULT_SETTINGS["texture_radius"], 0.3, 10.0),
-        "clarity_strength": _float(merged.get("clarity_strength"), DEFAULT_SETTINGS["clarity_strength"], -1.0, 1.0),
-        "clarity_radius": _float(merged.get("clarity_radius"), DEFAULT_SETTINGS["clarity_radius"], 1.0, 200.0),
-        "midtone_softness": _float(merged.get("midtone_softness"), DEFAULT_SETTINGS["midtone_softness"], 0.05, 0.5),
-        "sharpen_amount": _float(merged.get("sharpen_amount"), DEFAULT_SETTINGS["sharpen_amount"], 0.0, 5.0),
-        "sharpen_radius": _float(merged.get("sharpen_radius"), DEFAULT_SETTINGS["sharpen_radius"], 0.0, 50.0),
-        "threshold": _float(merged.get("threshold"), DEFAULT_SETTINGS["threshold"], 0.0, 0.2),
-        "smart_amount": _float(merged.get("smart_amount"), DEFAULT_SETTINGS["smart_amount"], 0.0, 5.0),
-        "smart_radius": _float(merged.get("smart_radius"), DEFAULT_SETTINGS["smart_radius"], 0.0, 50.0),
-        "reduce_noise": _float(merged.get("reduce_noise"), DEFAULT_SETTINGS["reduce_noise"], 0.0, 1.0),
-        "fade_shadows": _float(merged.get("fade_shadows"), DEFAULT_SETTINGS["fade_shadows"], 0.0, 1.0),
-        "fade_highlights": _float(merged.get("fade_highlights"), DEFAULT_SETTINGS["fade_highlights"], 0.0, 1.0),
-        "highpass_amount": _float(merged.get("highpass_amount"), DEFAULT_SETTINGS["highpass_amount"], 0.0, 3.0),
-        "highpass_radius": _float(merged.get("highpass_radius"), DEFAULT_SETTINGS["highpass_radius"], 0.0, 100.0),
-        "highpass_blend": _choice(merged.get("highpass_blend"), HIGH_PASS_BLEND, DEFAULT_SETTINGS["highpass_blend"]),
-        "highpass_opacity": _float(merged.get("highpass_opacity"), DEFAULT_SETTINGS["highpass_opacity"], 0.0, 1.0),
-        "mask_blur": _float(merged.get("mask_blur"), DEFAULT_SETTINGS["mask_blur"], 0.0, 100.0),
-        "mask_opacity": _float(merged.get("mask_opacity"), DEFAULT_SETTINGS["mask_opacity"], 0.0, 1.0),
-        "invert_mask": _choice(merged.get("invert_mask"), YES_NO, DEFAULT_SETTINGS["invert_mask"]),
-    }
+    return fxmax_schema.normalize(raw, _safe_node_type(node_type))
 
 
-# The names the APP shows for the node types; a test holds them equal to APP_LAYOUTS in
-# web/fxmax_ui_core.js.
-NODE_TITLES = {
-    "sharpnessmax": "Sharpness",
-    "clarity": "Clarity",
-    "texture": "Texture",
-    "smart_sharpen": "Smart Sharpen",
-    "unsharp_mask": "Unsharp Mask",
-    "high_pass": "High Pass",
-    "color_fx_channel_mixer": "Channel Mixer",
-    "color_fx_color_balance": "Color Balance",
-    "color_fx_css_filters": "CSS Filters",
-    "color_fx_dctl_tone_mapper": "DCTL Tone Mapper",
-    "color_fx_hsl": "HSL",
-    "color_fx_matrix_3x3": "Matrix 3x3",
-    "color_fx_photo_filter": "Photo Filter",
-    "color_fx_vibrance": "Vibrance",
-    "color_fx_curves": "Curves",
-    "color_fx_film_grain": "Film Grain",
-}
+# The names the APP shows for the node types.
+NODE_TITLES = fxmax_schema.NODE_TITLES
 
 
 def _look_up(name: str, node_type: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -1029,6 +785,11 @@ def register_preview_routes() -> None:
         node_id = request.match_info.get("node_id", "")
         entry = _latest_entry(node_id)
         return web.json_response({"node_id": node_id, "available": _preview_kinds(entry), **_preview_size(entry)})
+
+    # The APP's copy of the settings definitions: static, and it takes no input.
+    @PromptServer.instance.routes.get("/orion4d_fxmax/schema")
+    async def get_orion4d_fxmax_schema(request):
+        return web.json_response(fxmax_schema.payload())
 
     @PromptServer.instance.routes.get("/orion4d_fxmax/presets/{node_type}")
     async def list_orion4d_presets_for_type(request):

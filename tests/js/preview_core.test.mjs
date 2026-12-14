@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { loadModules } from "./app_stand_in.mjs";
+import { loadModules, SCHEMA } from "./app_stand_in.mjs";
 
 const NEEDS_NOTHING = ["app", "api", "document", "window", "ImageData"];
 const before = NEEDS_NOTHING.filter((name) => name in globalThis);
@@ -26,9 +26,9 @@ test("the backend also loads each module on its own: no ComfyUI import, no DOM, 
 });
 
 test("a preview is new pixels of the same size; the input stays and alpha passes through", () => {
-  for (const type of Object.keys(core.DEFAULT_SETTINGS_BY_TYPE)) {
+  for (const type of Object.keys(SCHEMA.types)) {
     const input = image();
-    const got = preview.applyPreviewEffect(input, null, {}, type);
+    const got = preview.applyPreviewEffect(input, null, {}, type, { schema: SCHEMA });
     assert.deepEqual([got.width, got.height, got.data.length], [4, 2, 32], type);
     assert.notEqual(got.data, input.data);
     assert.deepEqual(input.data, image().data, `${type} changed its input`);
@@ -39,7 +39,7 @@ test("a preview is new pixels of the same size; the input stays and alpha passes
 // One row of gray pixels through a node type, as its red channel.
 const through = (values, settings, nodeType, mask = null) => {
   const data = Uint8ClampedArray.from(values.flatMap((v) => [v, v, v, 255]));
-  const got = preview.applyPreviewEffect({ data, width: values.length, height: 1 }, mask, settings, nodeType).data;
+  const got = preview.applyPreviewEffect({ data, width: values.length, height: 1 }, mask, settings, nodeType, { schema: SCHEMA }).data;
   return values.map((_, i) => got[i * 4]);
 };
 const curve = (points, mode) => ({ all_curves_json: JSON.stringify({ rgb: points }), curve_mode: mode });

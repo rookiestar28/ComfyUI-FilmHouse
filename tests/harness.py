@@ -25,6 +25,7 @@ PACKAGE_FILES = (
     "_host.py",
     "color_fx_common.py",
     "color_fx_torch.py",
+    "fxmax_schema.py",
     "preset_store.py",
     "utils.py",
 )
@@ -39,6 +40,7 @@ class LoadedPackage:
     fx: types.ModuleType
     fx_torch: types.ModuleType
     utils: types.ModuleType
+    schema: types.ModuleType
     routes: object | None
 
     def node_class(self, node_type: str) -> type:
@@ -123,6 +125,7 @@ def load_package(parent: Path, fake_server: bool = True) -> LoadedPackage:
         fx=sys.modules[f"{PACKAGE_NAME}.color_fx_common"],
         fx_torch=sys.modules[f"{PACKAGE_NAME}.color_fx_torch"],
         utils=sys.modules[f"{PACKAGE_NAME}.utils"],
+        schema=sys.modules[f"{PACKAGE_NAME}.fxmax_schema"],
         routes=routes,
     )
 

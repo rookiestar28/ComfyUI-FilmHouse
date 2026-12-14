@@ -1,10 +1,10 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import {
-  APP_LAYOUTS, APP_TOKENS, BLEND_MODES, DEFAULT_CURVES, DEFAULT_CURVES_JSON, GRAIN_TYPES, MODE_COLORS, PIPELINES,
-  accessibleName, clamp, clampNotice, cloneDefaultCurves, createNoticeBoard, curvesToJson, emptyState,
-  extractFirstVideoFrame, formatNumeric, loadPreviewFrame, maskFromPixels, normalizeCurvePoints, normalizeSettings, numericSpec,
-  parseCurvesPayload, previewCacheRoot, previewScale, previewStatusUrl, previewToken, rangeLabel, rejectNotice,
+  APP_TOKENS, CURVE_CHANNELS, accessibleName, appLayout, clamp, clampNotice, createNoticeBoard, editedCurvesJson,
+  editorCurves, emptyState, extractFirstVideoFrame, formatNumeric, loadPreviewFrame, maskFromPixels,
+  normalizeCurvePoints, normalizeSettings, numericSpec, previewCacheRoot, previewScale, previewStatusUrl,
+  previewToken, rangeLabel, rejectNotice, typeSchema,
   createExactQueue, exactRefusal, previewRenderUrl, scaleLabel, sourceIdentity,
   resolutionLabel, resolveEdit, presetLabel, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
@@ -12,11 +12,10 @@ import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
 
 const EXTENSION_NAME = "Orion4D.FXMax";
 const BACKEND_BASE = "/orion4d_fxmax";
-const CURVE_CHANNELS = ["rgb", "r", "g", "b"];
 const CURVE_LABELS = { rgb: "RGB", r: "Red", g: "Green", b: "Blue" };
 const CURVE_COLORS = { rgb: "rgba(255,220,0,1)", r: "rgba(255,80,80,1)", g: "rgba(80,230,80,1)", b: "rgba(80,130,255,1)" };
 
-// The sidebar, header name and icon of each node type are data: APP_LAYOUTS in fxmax_ui_core.js.
+// The sidebar, header name and icon of each node type come with the settings schema (fxmax_schema.py).
 const NODE_SPECS = {
   Orion4D_FXMax: { nodeType: "sharpnessmax" },
   Orion4D_FXMax_Clarity: { nodeType: "clarity" },
@@ -82,12 +81,13 @@ function hideRawSettingsWidget(node) {
   try { node.setDirtyCanvas?.(true, true); } catch (_) {}
 }
 
+// `settings` are normalized already: by the APP, or by the server for a preset it sent.
 function makeEmbeddedSettingsPayload(nodeType, presetName, settings) {
   return {
     version: 6,
     node_type: nodeType,
     preset: presetName || "",
-    settings: normalizeSettings(settings || {}, nodeType),
+    settings: settings || {},
   };
 }
 
@@ -104,7 +104,7 @@ function readEmbeddedSettings(node, nodeType) {
     return {
       node_type: payload.node_type || nodeType,
       preset: payload.preset || getWidgetValue(node, "preset", ""),
-      settings: normalizeSettings(settings, nodeType),
+      settings,
     };
   } catch (err) {
     console.warn("[Orion4D_FXMax] Invalid raw_settings JSON ignored:", err);
@@ -112,13 +112,13 @@ function readEmbeddedSettings(node, nodeType) {
   }
 }
 
-function stableSettingsString(settings, nodeType) {
-  const normalized = normalizeSettings(settings || {}, nodeType);
+function stableSettingsString(settings, nodeType, schema) {
+  const normalized = normalizeSettings(settings, nodeType, schema);
   return JSON.stringify(normalized, Object.keys(normalized).sort());
 }
 
-function settingsAreEqual(a, b, nodeType) {
-  return stableSettingsString(a || {}, nodeType) === stableSettingsString(b || {}, nodeType);
+function settingsAreEqual(a, b, nodeType, schema) {
+  return stableSettingsString(a, nodeType, schema) === stableSettingsString(b, nodeType, schema);
 }
 
 function ensureSelectOption(select, value) {
@@ -274,6 +274,19 @@ const BADGE_TITLES = {
   Exact: "Rendered by the server at preview size",
 };
 const EXACT_FAILURES = { 404: "Run again for exact preview", 429: "Server busy" };
+
+// The settings schema, asked for once per page load. A failed request is not kept: the next open asks again.
+let schemaRequest = null;
+function loadSchema() {
+  schemaRequest ??= fetchJSON(`${BACKEND_BASE}/schema?t=${Date.now()}`).then((schema) => {
+    if (!schema?.types?.sharpnessmax) throw new Error("the reply is not a settings schema");
+    return schema;
+  }).catch((error) => {
+    schemaRequest = null;
+    throw error;
+  });
+  return schemaRequest;
+}
 
 async function listPresets(nodeType = "sharpnessmax") {
   return await fetchJSON(`${BACKEND_BASE}/presets/${encodeURIComponent(nodeType)}?t=${Date.now()}`);
@@ -473,7 +486,7 @@ function createColorField(label, value, onInput, onAdjust, ariaLabel = label) {
   colorInput.type = "color";
   colorInput.className = "ppx-swatch";
   colorInput.setAttribute("aria-label", `${ariaLabel} picker`);
-  colorInput.value = /^#?[0-9a-fA-F]{6}$/.test(String(value || "")) ? "#" + String(value).replace("#", "") : "#EC8A3C";
+  colorInput.value = value; // normalized: always #RRGGBB
   const input = document.createElement("input");
   input.type = "text";
   input.className = "ppx-hex";
@@ -500,9 +513,11 @@ function createColorField(label, value, onInput, onAdjust, ariaLabel = label) {
 }
 
 
-function createCurvesEditor(value, getMode, onChange, onAdjust) {
+function createCurvesEditor(value, identity, getMode, onChange, onAdjust) {
   let active = "rgb";
-  let curves = parseCurvesPayload(value);
+  let stored = value;
+  let curves = editorCurves(value);
+  const edited = new Set(); // the channels the user changed
   let dragging = -1;
   const wrap = makeEl("div", "ppx-curves");
   const header = makeEl("div", "ppx-curves-head");
@@ -528,7 +543,7 @@ function createCurvesEditor(value, getMode, onChange, onAdjust) {
   let commitTimer = null;
   function emit(immediate = false) {
     draw();
-    const value = curvesToJson(curves);
+    const value = editedCurvesJson(stored, curves, edited);
     if (immediate) {
       clearTimeout(commitTimer);
       onChange(value);
@@ -551,7 +566,7 @@ function createCurvesEditor(value, getMode, onChange, onAdjust) {
     };
   }
   function hitTest(pos) {
-    const pts = curves[active] || DEFAULT_CURVES[active];
+    const pts = curves[active];
     for (let i = 0; i < pts.length; i++) {
       const p = pointToCanvas(pts[i]);
       if (Math.hypot(pos.x - p.x, pos.y - p.y) <= 12) return i;
@@ -591,7 +606,7 @@ function createCurvesEditor(value, getMode, onChange, onAdjust) {
     ctx.lineWidth = 2.5;
     ctx.shadowColor = color;
     ctx.shadowBlur = 6;
-    const mode = (typeof getMode === "function" ? getMode() : "Smooth") || "Smooth";
+    const mode = getMode();
     const sp = pts.map(pointToCanvas);
     ctx.beginPath();
     ctx.moveTo(sp[0].x, sp[0].y);
@@ -622,19 +637,23 @@ function createCurvesEditor(value, getMode, onChange, onAdjust) {
     }
   }
   function setFromJson(value) {
-    curves = parseCurvesPayload(value);
+    stored = value;
+    curves = editorCurves(value);
+    edited.clear();
     draw();
   }
 
   channel.addEventListener("change", () => { active = channel.value; dragging = -1; draw(); });
   resetChannel.addEventListener("click", (e) => {
     e.preventDefault();
-    curves[active] = [[0,0],[1,1]];
+    curves[active] = editorCurves(identity)[active];
+    edited.add(active);
     emit(true);
   });
   resetAll.addEventListener("click", (e) => {
     e.preventDefault();
-    curves = cloneDefaultCurves();
+    curves = editorCurves(identity);
+    for (const name of CURVE_CHANNELS) edited.add(name);
     emit(true);
   });
   canvas.addEventListener("mousedown", (e) => {
@@ -651,6 +670,7 @@ function createCurvesEditor(value, getMode, onChange, onAdjust) {
     pts.push([x, y]);
     pts.sort((a, b) => a[0] - b[0]);
     dragging = pts.findIndex(p => p[0] === x && p[1] === y);
+    edited.add(active);
     emit(true);
   });
   canvas.addEventListener("mousemove", (e) => {
@@ -664,6 +684,7 @@ function createCurvesEditor(value, getMode, onChange, onAdjust) {
       x = clamp(x, pts[dragging - 1][0] + 0.001, pts[dragging + 1][0] - 0.001);
     }
     pts[dragging] = [x, y];
+    edited.add(active);
     emit(false);
   });
   window.addEventListener("mouseup", () => {
@@ -677,6 +698,7 @@ function createCurvesEditor(value, getMode, onChange, onAdjust) {
     const pts = curves[active];
     if (hit > 0 && hit < pts.length - 1) {
       pts.splice(hit, 1);
+      edited.add(active);
       dragging = -1;
       emit(true);
     }
@@ -704,19 +726,52 @@ function forceComfyRefreshAfterPresetSave(node) {
   try { if (app.graph && typeof app.graph._version === "number") app.graph._version += 1; } catch (_) {}
 }
 
+function makeOverlay() {
+  const overlay = makeEl("div", "ppx-overlay");
+  for (const [name, value] of Object.entries(APP_TOKENS)) {
+    overlay.style.setProperty(`--ppx-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value);
+  }
+  return overlay;
+}
+
+// Without the schema the APP knows no setting, range or default, so it says why and shows no controls.
+function showSchemaError(error) {
+  document.querySelector(".ppx-overlay")?.remove();
+  injectStyles();
+  const overlay = makeOverlay();
+  const panel = makeEl("div", "ppx-panel");
+  const stage = makeEl("div", "ppx-stage");
+  const card = makeEl("div", "ppx-empty");
+  card.setAttribute("role", "alert");
+  const closeBtn = makeButton("ppx-secondary", "Close");
+  closeBtn.addEventListener("click", () => overlay.remove());
+  card.append(makeEl("h2", null, "Settings unavailable"),
+    makeEl("p", "ppx-empty-text", `The server did not send the settings definitions: ${String(error?.message || error)}`),
+    makeEl("p", "ppx-empty-note", "Check that ComfyUI is running, then open the APP again."), closeBtn);
+  stage.append(card);
+  panel.append(stage);
+  overlay.appendChild(panel);
+  document.body.appendChild(overlay);
+  closeBtn.focus?.();
+}
+
 async function openSharpnessApp(node, spec = getSpecForNode(node)) {
+  let schema;
+  try {
+    schema = await loadSchema();
+  } catch (error) {
+    showSchemaError(error);
+    return;
+  }
   const existing = document.querySelector(".ppx-overlay");
   if (existing) existing.remove();
 
   injectStyles();
 
   const nodeType = spec.nodeType || "sharpnessmax";
-  const layout = APP_LAYOUTS[nodeType];
+  const layout = appLayout(schema, nodeType);
   hideRawSettingsWidget(node);
-  const overlay = makeEl("div", "ppx-overlay");
-  for (const [name, value] of Object.entries(APP_TOKENS)) {
-    overlay.style.setProperty(`--ppx-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value);
-  }
+  const overlay = makeOverlay();
   const panel = makeEl("div", "ppx-panel");
   const header = makeEl("header", "ppx-header");
   const appIcon = icon(layout.icon, 20);
@@ -784,7 +839,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
 
-  let state = normalizeSettings({}, nodeType);
+  let state = normalizeSettings({}, nodeType, schema);
   let presetName = getWidgetValue(node, "preset", "Soft Portrait");
   let presets = [];
   let sources = null;
@@ -842,9 +897,11 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     app.graph?.setDirtyCanvas?.(true, true);
   }
 
+  const embedState = (name) => writeEmbeddedSettings(node, nodeType, name, normalizeSettings(state, nodeType, schema));
+
   function markSettingsChanged() {
     notices.clear();
-    writeEmbeddedSettings(node, nodeType, presetName, state);
+    embedState(presetName);
     setPresetDirty(true);
     schedulePreview();
   }
@@ -1010,7 +1067,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     if (adjusting) halfSize ??= halvePreview(sourceData, maskData);
     const input = adjusting ? halfSize : { image: sourceData, mask: maskData };
     const scale = sourceScale * (input.image.width / sourceData.width);
-    const canvasOf = putImageDataOnCanvas(applyPreviewEffect(input.image, input.mask, state, nodeType, { scale }));
+    const canvasOf = putImageDataOnCanvas(applyPreviewEffect(input.image, input.mask, state, nodeType, { schema, scale }));
     if (input.image === sourceData) return canvasOf;
     return stretched(canvasOf);
   }
@@ -1091,7 +1148,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
           c.colorInput.value = ("#" + String(state[c.key]).replace("#", "")).toUpperCase();
         }
       } else if (c.kind === "curves") {
-        c.editor?.setFromJson?.(state[c.key] || DEFAULT_CURVES_JSON);
+        c.editor?.setFromJson?.(state[c.key]);
       }
     }
   }
@@ -1103,7 +1160,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const set = (value) => { state[key] = value; markSettingsChanged(); };
     let built;
     if (kind === "number") {
-      built = createNumberField(label, key, numericSpec(nodeType, key), state[key], {
+      built = createNumberField(label, key, numericSpec(schema, nodeType, key), state[key], {
         name,
         ariaLabel,
         onCommit: (value, note) => {
@@ -1120,8 +1177,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     } else if (kind === "color") {
       built = createColorField(label, state[key], set, setAdjusting, ariaLabel);
     } else {
-      const mode = () => state.curve_mode || "Smooth";
-      const editor = createCurvesEditor(state[key] || DEFAULT_CURVES_JSON, mode, set, setAdjusting);
+      const mode = () => state.curve_mode;
+      const identity = typeSchema(schema, nodeType).fields.find((f) => f.key === key).default;
+      const editor = createCurvesEditor(state[key], identity, mode, set, setAdjusting);
       const wrap = makeEl("div", "ppx-curves-block");
       wrap.append(makeEl("span", "ppx-row-label", label), editor.wrap);
       built = { wrap, editor };
@@ -1158,13 +1216,13 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       const payload = await getPreset(nodeType, name);
       // A substitute goes under its own name, and the APP says which preset was missing.
       presetName = payload.fallback ? payload.substituted : payload.name || name;
-      state = normalizeSettings(payload.settings || {}, nodeType);
+      state = normalizeSettings(payload.settings, nodeType, schema);
       presetSelect.value = presetName;
       syncDeleteButton();
       node.__o4dFxMaxAppIsWritingPreset = true;
       setWidgetValue(node, "preset", presetName);
       node.__o4dFxMaxAppIsWritingPreset = false;
-      writeEmbeddedSettings(node, nodeType, presetName, state);
+      embedState(presetName);
       notices.clear();
       refreshControlsValues();
       setPresetDirty(false);
@@ -1256,7 +1314,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     presetName = payload.name;
     await refreshPresetList(payload.name);
     setWidgetValue(node, "preset", payload.name);
-    writeEmbeddedSettings(node, nodeType, payload.name, state);
+    embedState(payload.name);
     forceComfyRefreshAfterPresetSave(node);
     setPresetDirty(false);
     setStatus(`Preset saved: ${payload.name}. Queue the workflow to render with the updated JSON.`);
@@ -1524,7 +1582,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const embedded = readEmbeddedSettings(node, nodeType);
     if (embedded) {
       presetName = embedded.preset || presetName;
-      state = normalizeSettings(embedded.settings || {}, nodeType);
+      state = normalizeSettings(embedded.settings, nodeType, schema);
 
       if (presetName && !presets.includes(presetName)) presets.push(presetName);
       ensureSelectOption(presetSelect, presetName);
@@ -1543,7 +1601,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       try {
         const localPayload = await getPreset(nodeType, presetName);
         localMissing = Boolean(localPayload.fallback);
-        localMatchesEmbedded = !localMissing && settingsAreEqual(localPayload.settings || {}, state, nodeType);
+        localMatchesEmbedded = !localMissing && settingsAreEqual(localPayload.settings, state, nodeType, schema);
       } catch (_) {
         localMatchesEmbedded = false;
       }

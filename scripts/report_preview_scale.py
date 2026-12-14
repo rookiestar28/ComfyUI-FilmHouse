@@ -19,7 +19,6 @@ sys.dont_write_bytecode = True  # importing the test helpers must not add files 
 import fixtures
 import golden_cases
 import torch
-from export_parity_fixtures import PIXEL_SETTINGS
 from harness import load_package
 
 FIXTURE, MASK = "rgb_large", "mask_large"
@@ -49,7 +48,7 @@ def report(loaded) -> list[str]:
         full = node.apply(frame.clone(), preset, payload, mask=mask)["result"][0]
         for scale in SCALES:
             edge = round(max(frame.shape[1:3]) * scale)
-            scaled = {k: v * scale if k in PIXEL_SETTINGS else v for k, v in resolved.items()}
+            scaled = {k: v * scale if k in loaded.core.PIXEL_SETTINGS else v for k, v in resolved.items()}
             small = node.apply(
                 core._downscale_bhwc_for_preview(frame, edge),
                 *golden_cases.node_inputs(loaded, node_type, scaled),

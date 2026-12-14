@@ -2,6 +2,10 @@
 // app_open.test.mjs, and by app_urls.mjs for the host's path-prefix lane.
 import { readFile } from "node:fs/promises";
 
+// The schema the server sends, as scripts/export_schema.py wrote it; test_settings_schema.py holds it equal
+// to the module.
+export const SCHEMA = JSON.parse(await readFile(new URL("../schema_snapshot.json", import.meta.url), "utf8"));
+
 // A preset the stand-in server does not have: it answers with another one and says so.
 const GONE = { success: true, name: "Gone", fallback: true, substituted: "Soft Portrait", settings: {} };
 
@@ -83,6 +87,7 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
     const { cachedFrame = true, preset = "Soft Portrait", raw = "", token, stored = true } = options;
     // listed: the preset the server has. echoNames: it answers each preset request with the name asked.
     // fetch, and loadImage(url) -> loaded: a real server in place of the stand-in one.
+    // settings: what the server's preset reply holds.
     const { listed = "Soft Portrait", echoNames = false, apiBase = "", inputs = [], graph, appGraph, sources, size } = options;
     const saved = new Set([listed]);
     const calls = [];
@@ -118,13 +123,17 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       const method = init.method || "GET";
       requests.push(`${method} ${url}`);
       calls.push({ method, url, body: init.body ?? null });
+      // schemaReply(): the schema route's answer in place of the schema.
+      if (url.includes("/orion4d_fxmax/schema")) {
+        return options.schemaReply?.() ?? { ok: true, status: 200, json: async () => SCHEMA, text: async () => JSON.stringify(SCHEMA) };
+      }
       if (url.includes("/preview/") && !stored) return { ok: false, status: 404, text: async () => "Not found" };
       const asked = echoNames ? /\/preset\/[^/]+\/([^/?]+)/.exec(url)?.[1] : undefined;
       const name = asked === undefined ? listed : decodeURIComponent(asked);
       if (method === "POST") saved.add(name);
       if (method === "DELETE") saved.delete(name);
       const reply = url.includes("/preset/") && url.includes("/Gone?")
-        ? GONE : { success: true, name, presets: echoNames ? [...saved] : [listed], sources, settings: {} };
+        ? GONE : { success: true, name, presets: echoNames ? [...saved] : [listed], sources, settings: options.settings ?? {} };
       // render(body): the render route's answer in place of a picture.
       if (url.includes("/render/")) return options.render?.(init.body) ?? { ok: true, status: 200, blob: async () => new Blob(["png"]) };
       // size: what a status route says about the frame it stores.
@@ -167,7 +176,7 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
     await settle();
     const overlay = body.one("ppx-overlay");
     return {
-      body: document.body, overlay, window, node, requests, calls, images, extension, syncFromPreset, delays,
+      body: document.body, overlay, window, node, requests, calls, images, extension, openApp, syncFromPreset, delays,
       message: () => overlay.one("ppx-message").textContent,
     };
   }

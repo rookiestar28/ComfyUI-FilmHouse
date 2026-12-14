@@ -32,7 +32,7 @@ function statistics(input, preview, python, pixels) {
 }
 
 export async function compare(directory, applyPreviewEffect) {
-  const { cases } = JSON.parse(await readFile(join(directory, "manifest.json"), "utf8"));
+  const { cases, schema } = JSON.parse(await readFile(join(directory, "manifest.json"), "utf8"));
   const results = [];
   for (const entry of cases) {
     const { width, height, node_type: type, name, variant } = entry;
@@ -43,7 +43,7 @@ export async function compare(directory, applyPreviewEffect) {
     const data = new Uint8ClampedArray(pixels * 4).fill(255);
     for (let i = 0; i < pixels; i++) data.set([byte(rgb[i * 3]), byte(rgb[i * 3 + 1]), byte(rgb[i * 3 + 2])], i * 4);
     const input = Uint8ClampedArray.from(data);
-    const out = applyPreviewEffect({ data, width, height }, mask, entry.settings, type, { scale: entry.scale ?? 1 });
+    const out = applyPreviewEffect({ data, width, height }, mask, entry.settings, type, { schema, scale: entry.scale ?? 1 });
     if (out.width !== width || out.height !== height || out.data.length !== pixels * 4) {
       throw new Error(`${type} ${name}: the preview has another size`);
     }

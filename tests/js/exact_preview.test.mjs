@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { loadApp, loadModules, settle } from "./app_stand_in.mjs";
+import { loadApp, loadModules, SCHEMA, settle } from "./app_stand_in.mjs";
 
 const { core } = await loadModules();
 const { open } = await loadApp();
@@ -43,7 +43,7 @@ test("an unchanged source gets the exact render of the stored frame", async () =
   assert.equal(url, `/api/orion4d_fxmax/render/${TOKEN}`);
   const sent = JSON.parse(body);
   assert.equal(sent.node_type, "clarity");
-  assert.equal(sent.settings.clarity_radius, core.normalizeSettings({}, "clarity").clarity_radius);
+  assert.equal(sent.settings.clarity_radius, core.normalizeSettings({}, "clarity", SCHEMA).clarity_radius);
   assert.equal(app.badge(), "Exact 1:2");
   assert.equal(app.element.dataset.kind, "exact");
   assert.equal(app.element.getAttribute("aria-label"), "Exact 1:2: Rendered by the server at preview size");

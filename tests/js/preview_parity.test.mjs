@@ -6,17 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { loadModules } from "./app_stand_in.mjs";
+import { loadModules, SCHEMA } from "./app_stand_in.mjs";
 import { compare, report } from "./parity.mjs";
 
-const { core, preview } = await loadModules();
+const { preview } = await loadModules();
 const directory = process.env.FXMAX_PARITY_DIR;
 const skip = !directory && "FXMAX_PARITY_DIR is not set (scripts/export_parity_fixtures.py writes it)";
 const TOLERANCE = { max: 2, mean: 0.25 }; // 1/255 units
 
 test("every deterministic case is within the tolerance of the render", { skip }, async () => {
   const results = await compare(directory, preview.applyPreviewEffect);
-  assert.deepEqual(new Set(results.map((r) => r.node_type)), new Set(Object.keys(core.DEFAULT_SETTINGS_BY_TYPE)));
+  assert.deepEqual(new Set(results.map((r) => r.node_type)), new Set(Object.keys(SCHEMA.types)));
   console.log(report(results));
   await writeFile(join(directory, "report.json"), JSON.stringify(results, null, 1));
   const enforced = results.filter((r) => !r.stochastic);

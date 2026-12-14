@@ -16,6 +16,7 @@
 | Characterization goldens, all 16 node types | `test_goldens.py`, gate stage `goldens` | covered |
 | Settings, `raw_settings`, fingerprints, `IS_CHANGED`, preset names | `test_settings.py` | covered |
 | HTTP routes and preview cache | `test_routes.py` | covered with a fake `server` module |
+| Settings schema: normalized output unchanged (digests over 20,000 seeded payloads); Python and APP normalization alike on those and on every BMP code point's edge forms listed; snapshot, hash, layouts, pixel flags; the APP without a schema | `test_settings_schema.py`, `schema_snapshot.json`, `js/schema_app.test.mjs`; lanes H2 and H6 | covered; the lanes need a window |
 | Preview per execution: `ui` token, token routes, trimming with the node index, 8-bit entries, the limits; the APP's token, eviction and no-token fallbacks | `test_node_preview.py`, `test_routes.py`, `js/preview_token.test.mjs`, `js/app_open.test.mjs` | covered |
 | Path prefix: the APP's request and image URLs; no root-absolute request in `web/` | `js/host_compat.test.mjs`, lane H6 (`scripts/run_comfyui_e2e.py`) | covered against the fake host; the real host needs a window |
 | Preview core: the two modules import without ComfyUI or a DOM; pure preview functions | `js/preview_core.test.mjs` | covered |

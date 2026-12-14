@@ -3,175 +3,150 @@
 // ComfyUI imports every web/**/*.js file as an extension, and the node:test suite loads this file
 // from a data: URL, so it must keep having no imports and no side effects at load.
 
-export const PIPELINES = ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"];
-export const MODE_COLORS = ["Luma", "RGB"];
-export const BLEND_MODES = ["Overlay", "SoftLight"];
-export const DEFAULT_CURVES = { rgb: [[0,0],[1,1]], r: [[0,0],[1,1]], g: [[0,0],[1,1]], b: [[0,0],[1,1]] };
-export const DEFAULT_CURVES_JSON = JSON.stringify(DEFAULT_CURVES);
-export const GRAIN_TYPES = ["gaussian", "poisson", "perlin", "uniform", "laplacian"];
-export const GRAIN_MOTIONS = ["Per frame", "Static"];
-export const GRAIN_NOISES = ["Legacy", "Fast"];
+// ---------------------------------------------------------------- settings schema
+// The server's fxmax_schema.py is the only definition of settings: every default, range, choice and
+// control comes from the schema its route sends, which the functions below take as an argument.
 
-export const DEFAULT_SETTINGS = {
-  pipeline: "Balanced",
-  mode_color: "Luma",
-  texture_strength: 0.20,
-  texture_radius: 1.2,
-  clarity_strength: 0.18,
-  clarity_radius: 22.0,
-  midtone_softness: 0.35,
-  sharpen_amount: 0.75,
-  sharpen_radius: 1.4,
-  threshold: 0.005,
-  smart_amount: 0.65,
-  smart_radius: 1.8,
-  reduce_noise: 0.15,
-  fade_shadows: 0.15,
-  fade_highlights: 0.15,
-  highpass_amount: 0.20,
-  highpass_radius: 2.4,
-  highpass_blend: "SoftLight",
-  highpass_opacity: 0.45,
-  mask_blur: 0.0,
-  mask_opacity: 1.0,
-  invert_mask: "No",
-  output_channel: "Red", red_source: 100, green_source: 0, blue_source: 0, constant: 0, monochrome: false, preserve_luminosity: false,
-  adjust_type: "midtones", cyan_red: 0, magenta_green: 0, yellow_blue: 0,
-  blur: 0, brightness: 100, contrast: 100, saturate: 100, grayscale: 0, sepia: 0, hue_rotate: 0, invert: 0,
-  mode: "Filmic Soft", exposure: 0, pivot: 0.18, highlight_rolloff: 0.65, shadow_lift: 0, black_floor: 0, saturation: 0, strength: 1, clamp_output: true,
-  target: "Master", hue: 0, lightness: 0, colorize: false, colorize_hue: 0, colorize_saturation: 25,
-  m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0, m20: 0, m21: 0, m22: 1, offset_r: 0, offset_g: 0, offset_b: 0,
-  color_hex: "#EC8A3C", density: 25,
-  vibrance: 0, protect_skin_tones: true,
-  all_curves_json: DEFAULT_CURVES_JSON,
-  grain_type: "poisson", grain_motion: "Per frame", grain_noise: "Legacy", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0,
-};
-
-export const DEFAULT_SETTINGS_BY_TYPE = {
-  sharpnessmax: {},
-  clarity: { mode_color: "Luma", clarity_strength: 0.35, clarity_radius: 24.0, midtone_softness: 0.35 },
-  texture: { mode_color: "Luma", texture_strength: 0.40, texture_radius: 2.0 },
-  smart_sharpen: { smart_amount: 1.20, smart_radius: 1.8, reduce_noise: 0.15, fade_shadows: 0.20, fade_highlights: 0.20 },
-  unsharp_mask: { mode_color: "Luma", sharpen_amount: 1.00, sharpen_radius: 2.0, threshold: 0.0 },
-  high_pass: { mode_color: "Luma", highpass_amount: 1.00, highpass_radius: 3.0, highpass_blend: "Overlay", highpass_opacity: 1.00 },
-  color_fx_channel_mixer: { output_channel: "Red", red_source: 100, green_source: 0, blue_source: 0, constant: 0, monochrome: false, preserve_luminosity: false },
-  color_fx_color_balance: { adjust_type: "midtones", cyan_red: 0, magenta_green: 0, yellow_blue: 0, preserve_luminosity: true },
-  color_fx_css_filters: { blur: 0, brightness: 100, contrast: 100, saturate: 100, grayscale: 0, sepia: 0, hue_rotate: 0, invert: 0 },
-  color_fx_dctl_tone_mapper: { mode: "Filmic Soft", exposure: 0, contrast: 1, pivot: 0.18, highlight_rolloff: 0.65, shadow_lift: 0, black_floor: 0, saturation: 1, preserve_luminosity: false, strength: 1, clamp_output: true },
-  color_fx_hsl: { target: "Master", hue: 0, saturation: 0, lightness: 0, colorize: false, colorize_hue: 0, colorize_saturation: 25 },
-  color_fx_matrix_3x3: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0, m20: 0, m21: 0, m22: 1, offset_r: 0, offset_g: 0, offset_b: 0, strength: 1, preserve_luminosity: false, clamp_output: true },
-  color_fx_photo_filter: { color_hex: "#EC8A3C", density: 25, preserve_luminosity: true },
-  color_fx_vibrance: { vibrance: 0, saturation: 0, protect_skin_tones: true, strength: 1 },
-  color_fx_curves: { all_curves_json: DEFAULT_CURVES_JSON, curve_mode: "Smooth" },
-  color_fx_film_grain: { grain_type: "poisson", grain_motion: "Per frame", grain_noise: "Legacy", grain_amount: 0.18, grain_size: 1.5, grain_softness: 0.20, grain_monochrome: false, grain_chroma: 0.22, saturation_mix: 0.22, adaptive_grain: 0.30, grain_shadow_boost: 0.65, grain_highlight_protect: 0.45, halation_strength: 0, vignette_strength: 0, chromatic_aberration: 0, lens_distortion: 0, grain_seed: 0 },
-};
-
-// ---------------------------------------------------------------- numeric specs
-
-function range(min, max, step, integer = false) {
-  return Object.freeze({ min, max, step, integer });
+export function typeSchema(schema, nodeType) {
+  return schema.types[Object.hasOwn(schema.types, nodeType) ? nodeType : "sharpnessmax"];
 }
 
-const MASK_SPECS = {
-  mask_blur: range(0, 100, 0.1),
-  mask_opacity: range(0, 1, 0.01),
-};
+export function numericSpec(schema, nodeType, key) {
+  const field = typeSchema(schema, nodeType).fields.find((f) => f.key === key);
+  if (!field || (field.kind !== "float" && field.kind !== "int")) throw new Error(`No numeric spec for ${nodeType}.${key}`);
+  return { min: field.min, max: field.max, step: field.step, integer: field.kind === "int" };
+}
 
-const SHARPNESS_SPECS = {
-  texture_strength: range(-1, 1, 0.01),
-  texture_radius: range(0.3, 10, 0.1),
-  clarity_strength: range(-1, 1, 0.01),
-  clarity_radius: range(1, 200, 1),
-  midtone_softness: range(0.05, 0.5, 0.01),
-  sharpen_amount: range(0, 5, 0.05),
-  sharpen_radius: range(0, 50, 0.1),
-  threshold: range(0, 0.2, 0.005),
-  smart_amount: range(0, 5, 0.05),
-  smart_radius: range(0, 50, 0.1),
-  reduce_noise: range(0, 1, 0.01),
-  fade_shadows: range(0, 1, 0.01),
-  fade_highlights: range(0, 1, 0.01),
-  highpass_amount: range(0, 3, 0.05),
-  highpass_radius: range(0, 100, 0.1),
-  highpass_opacity: range(0, 1, 0.01),
-};
+const CONTROL_KINDS = { float: "number", int: "number", bool: "switch", choice: "select", color_hex: "color", curves_json: "curves" };
 
-const FILM_GRAIN_SPECS = {
-  grain_amount: range(0, 1, 0.01),
-  grain_size: range(0.5, 16, 0.1),
-  grain_softness: range(0, 3, 0.05),
-  saturation_mix: range(0, 1, 0.01),
-  adaptive_grain: range(0, 2, 0.01),
-  grain_shadow_boost: range(0, 2, 0.01),
-  grain_highlight_protect: range(0, 1, 0.01),
-  halation_strength: range(0, 1, 0.01),
-  vignette_strength: range(0, 1, 0.01),
-  chromatic_aberration: range(0, 5, 0.1),
-  lens_distortion: range(-0.5, 0.5, 0.01),
-  grain_seed: range(0, 999999, 1, true),
-};
-
-const MATRIX_CELL = range(-3, 3, 0.001);
-const MATRIX_OFFSET = range(-1, 1, 0.001);
-const PERCENT = range(0, 100, 1);
-const SIGNED_PERCENT = range(-100, 100, 1);
-const SOURCE = range(-200, 200, 1);
-const CSS_AMOUNT = range(0, 300, 1);
-const STRENGTH = range(0, 2, 0.01);
-
-// The same key has different ranges in different node types (contrast, saturation), so every
-// lookup is by node type and key.
-const COLOR_SPECS = {
-  color_fx_channel_mixer: { red_source: SOURCE, green_source: SOURCE, blue_source: SOURCE, constant: SOURCE },
-  color_fx_color_balance: { cyan_red: SIGNED_PERCENT, magenta_green: SIGNED_PERCENT, yellow_blue: SIGNED_PERCENT },
-  color_fx_css_filters: {
-    blur: range(0, 20, 0.1), brightness: CSS_AMOUNT, contrast: CSS_AMOUNT, saturate: CSS_AMOUNT,
-    grayscale: PERCENT, sepia: PERCENT, hue_rotate: range(-180, 180, 1), invert: PERCENT,
-  },
-  color_fx_dctl_tone_mapper: {
-    exposure: range(-5, 5, 0.01), contrast: range(0, 3, 0.01), pivot: range(0.01, 1, 0.001),
-    highlight_rolloff: range(0, 2, 0.01), shadow_lift: range(-1, 1, 0.01), black_floor: range(0, 0.25, 0.001),
-    saturation: range(0, 3, 0.01), strength: STRENGTH,
-  },
-  color_fx_hsl: {
-    hue: range(-180, 180, 1), saturation: SIGNED_PERCENT, lightness: SIGNED_PERCENT,
-    colorize_hue: range(0, 360, 1), colorize_saturation: PERCENT,
-  },
-  color_fx_matrix_3x3: {
-    m00: MATRIX_CELL, m01: MATRIX_CELL, m02: MATRIX_CELL,
-    m10: MATRIX_CELL, m11: MATRIX_CELL, m12: MATRIX_CELL,
-    m20: MATRIX_CELL, m21: MATRIX_CELL, m22: MATRIX_CELL,
-    offset_r: MATRIX_OFFSET, offset_g: MATRIX_OFFSET, offset_b: MATRIX_OFFSET, strength: STRENGTH,
-  },
-  color_fx_photo_filter: { density: PERCENT },
-  color_fx_vibrance: { vibrance: SIGNED_PERCENT, saturation: SIGNED_PERCENT, strength: STRENGTH },
-  color_fx_curves: {},
-  color_fx_film_grain: FILM_GRAIN_SPECS,
-};
-
-const SHARPNESS_TYPES = ["sharpnessmax", "clarity", "texture", "smart_sharpen", "unsharp_mask", "high_pass"];
-
-export const NUMERIC_SPECS = Object.freeze(Object.fromEntries([
-  ...SHARPNESS_TYPES.map((nodeType) => [nodeType, Object.freeze({ ...SHARPNESS_SPECS, ...MASK_SPECS })]),
-  ...Object.entries(COLOR_SPECS).map(([nodeType, specs]) => [nodeType, Object.freeze({ ...specs, ...MASK_SPECS })]),
-]));
-
-export function numericSpec(nodeType, key) {
-  const spec = (NUMERIC_SPECS[nodeType] || NUMERIC_SPECS.sharpnessmax)[key];
-  if (!spec) throw new Error(`No numeric spec for ${nodeType}.${key}`);
-  return spec;
+// The APP sidebar of one node type, in the order it is shown. Each control's `label` is the visible
+// text; `name`, when the label is shortened by its section title, is the full one the notices use.
+export function appLayout(schema, nodeType) {
+  const type = typeSchema(schema, nodeType);
+  const fields = new Map(type.fields.map((f) => [f.key, f]));
+  const control = (key) => {
+    const { kind, label, name, choices, option_labels: labels } = fields.get(key);
+    const options = choices?.map((value, i) => [value, labels?.[i] ?? value]);
+    return { kind: CONTROL_KINDS[kind], key, label, ...(name ? { name } : {}), ...(options ? { options } : {}) };
+  };
+  return {
+    appName: type.title, category: type.category, icon: type.icon,
+    sections: type.sections.map(({ id, title, open, keys }) => ({ id, title, open, controls: keys.map(control) })),
+  };
 }
 
 // ---------------------------------------------------------------- settings normalization
+// The same conversions as fxmax_schema.py, so the APP shows and writes what the render reads. They copy
+// Python's rules, the odd ones included: "nan" reads as the maximum, [] and {} as false.
 
 export function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-export function cloneDefaultCurves() {
-  return JSON.parse(JSON.stringify(DEFAULT_CURVES));
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+// What Python removes around text; String.trim() differs from both. float() keeps the four separators
+// \x1c to \x1f, which str.strip() removes.
+const SPACES = "\\t-\\r\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const edges = (spaces) => new RegExp(`^[${spaces}]+|[${spaces}]+$`, "g");
+const FLOAT_EDGES = edges(SPACES);
+const STRIP_EDGES = edges(`${SPACES}\\x1c-\\x1f`);
+const pyStrip = (text) => text.replace(STRIP_EDGES, "");
+
+// What Python's float() reads from text: digits may be grouped by single underscores.
+const DIGITS = "\\d(?:_?\\d)*";
+const PY_FLOAT = new RegExp(
+  `^[+-]?(?:(?:${DIGITS}(?:\\.(?:${DIGITS})?)?|\\.${DIGITS})(?:e[+-]?${DIGITS})?|inf(?:inity)?|nan)$`, "i");
+
+// float() reads the decimal digits of every script. Unicode lays them out in runs of ten from zero.
+function asciiDigit(char) {
+  const point = char.codePointAt(0);
+  let start = point;
+  while (/\p{Nd}/u.test(String.fromCodePoint(start - 1))) start -= 1;
+  return String((point - start) % 10);
 }
 
+// float(value), or undefined where Python raises.
+function pyFloat(value) {
+  if (typeof value === "number") return value;
+  if (typeof value === "boolean") return Number(value);
+  if (typeof value !== "string") return undefined;
+  const text = value.replace(FLOAT_EDGES, "").replace(/\p{Nd}/gu, asciiDigit);
+  if (!PY_FLOAT.test(text)) return undefined;
+  const plain = text.replace(/_/g, "").toLowerCase();
+  if (plain.endsWith("nan")) return NaN;
+  if (plain.includes("inf")) return plain.startsWith("-") ? -Infinity : Infinity;
+  return Number(plain);
+}
+
+// Python's max(low, min(high, value)), which gives the maximum for NaN.
+const pyClamp = (value, low, high) => (Number.isNaN(value) ? high : clamp(value, low, high));
+
+function pyBool(value, fallback) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") return ["1", "true", "yes", "on"].includes(pyStrip(value).toLowerCase());
+  if (value === null || value === undefined) return fallback;
+  if (typeof value === "number") return value !== 0;
+  return Object.keys(value).length > 0;
+}
+
+function pyColorHex(value, fallback) {
+  const given = typeof value === "string" ? value : Number.isInteger(value) && value !== 0 ? String(value) : "";
+  let text = pyStrip(given || fallback).toUpperCase();
+  if (!text.startsWith("#")) text = `#${text}`;
+  return /^#[0-9A-F]{6}$/.test(text) ? text : fallback;
+}
+
+// The curves the render reads (_to_curves_json). No end points are added: that is the editor's doing.
+export function renderCurves(value) {
+  const line = () => [[0, 0], [1, 1]];
+  let data = value;
+  if (typeof value === "string") {
+    try { data = JSON.parse(value); } catch (_) { data = null; }
+  }
+  if (!isObject(data)) data = {};
+  return Object.fromEntries(["rgb", "r", "g", "b"].map((key) => {
+    const points = [];
+    for (const p of Array.isArray(data[key]) ? data[key] : []) {
+      let x, y;
+      if (isObject(p)) [x, y] = [pyFloat(Object.hasOwn(p, "x") ? p.x : 0), pyFloat(Object.hasOwn(p, "y") ? p.y : 0)];
+      else if (Array.isArray(p) || typeof p === "string") [x, y] = [pyFloat(p[0]), pyFloat(p[1])];
+      if (x !== undefined && y !== undefined) points.push([pyClamp(x, 0, 1), pyClamp(y, 0, 1)]);
+    }
+    return [key, points.length < 2 ? line() : points.sort((a, b) => a[0] - b[0])];
+  }));
+}
+
+function convert(field, value, fallback) {
+  if (field.kind === "choice") return typeof value === "string" && field.choices.includes(value) ? value : fallback;
+  if (field.kind === "bool") return pyBool(value, fallback);
+  if (field.kind === "color_hex") return pyColorHex(value, fallback);
+  if (field.kind === "curves_json") return JSON.stringify(renderCurves(value));
+  return pyClamp(pyFloat(value) ?? fallback, field.min, field.max);
+}
+
+/** Every key of the node type and no other, as fxmax_schema.normalize gives them. */
+export function normalizeSettings(raw, nodeType, schema) {
+  const source = raw || {};
+  const has = (key) => Object.hasOwn(source, key) && source[key] !== undefined;
+  const { fields } = typeSchema(schema, nodeType);
+  const out = {};
+  for (const field of fields) {
+    const { key, alias } = field;
+    let value = field.default;
+    if (has(key)) value = source[key];
+    else if (alias && has(alias.key)) value = source[alias.key] === alias.equals ? alias.then : alias.otherwise;
+    out[key] = convert(field, value, field.fallback ?? field.default);
+  }
+  for (const field of fields) if (field.copy_of) out[field.key] = out[field.copy_of];
+  return out;
+}
+
+// ---------------------------------------------------------------- curve editor
+
+export const CURVE_CHANNELS = ["rgb", "r", "g", "b"];
+
+// A channel as the editor draws and drags it: sorted, one point per x, and reaching both edges.
 export function normalizeCurvePoints(points) {
   let out = [];
   if (Array.isArray(points)) {
@@ -194,20 +169,17 @@ export function normalizeCurvePoints(points) {
   return dedup;
 }
 
-export function parseCurvesPayload(value) {
-  let data = null;
-  if (typeof value === "string") {
-    try { data = JSON.parse(value); } catch (_) { data = null; }
-  } else if (value && typeof value === "object") {
-    data = value;
-  }
-  if (!data || typeof data !== "object") data = cloneDefaultCurves();
-  return {
-    rgb: normalizeCurvePoints(data.rgb || data.RGB || DEFAULT_CURVES.rgb),
-    r: normalizeCurvePoints(data.r || data.red || DEFAULT_CURVES.r),
-    g: normalizeCurvePoints(data.g || data.green || DEFAULT_CURVES.g),
-    b: normalizeCurvePoints(data.b || data.blue || DEFAULT_CURVES.b),
-  };
+export function editorCurves(value) {
+  const stored = renderCurves(value);
+  return Object.fromEntries(CURVE_CHANNELS.map((key) => [key, normalizeCurvePoints(stored[key])]));
+}
+
+// What the editor writes: a channel the user never changed keeps its stored points, so editing one
+// channel does not add end points to the others.
+export function editedCurvesJson(stored, curves, edited) {
+  const original = renderCurves(stored);
+  return JSON.stringify(Object.fromEntries(CURVE_CHANNELS.map(
+    (key) => [key, edited.has(key) ? normalizeCurvePoints(curves[key]) : original[key]])));
 }
 
 // Despite the name the result is uniform in [-0.5, 0.5]: the last XOR leaves a signed integer.
@@ -251,58 +223,6 @@ export function filmPreviewNoise(x, y, channel, seed, type, luma = 0.5) {
     return grainNoise(x, y, channel, seed) * shot;
   }
   return grainNoise(x, y, channel, seed);
-}
-
-export function curvesToJson(curves) {
-  const c = parseCurvesPayload(curves);
-  return JSON.stringify(c);
-}
-
-const STORED_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
-
-// What Python's float() accepts from a settings payload, without "NaN" and "Infinity". Number()
-// alone turns null and "" into 0, where the render path uses the default.
-function storedNumber(value) {
-  if (typeof value === "number") return value;
-  if (typeof value === "boolean") return Number(value);
-  if (typeof value === "string" && STORED_NUMBER.test(value.trim())) return Number(value.trim());
-  return NaN;
-}
-
-export function normalizeSettings(raw = {}, nodeType = "sharpnessmax") {
-  const typeDefaults = DEFAULT_SETTINGS_BY_TYPE[nodeType] || {};
-  const s = { ...DEFAULT_SETTINGS, ...typeDefaults, ...raw };
-  const boolKeys = ["monochrome", "preserve_luminosity", "colorize", "protect_skin_tones", "clamp_output", "grain_monochrome"];
-  for (const key of boolKeys) {
-    if (key in s) {
-      if (typeof s[key] === "string") s[key] = ["true", "1", "yes", "on"].includes(s[key].trim().toLowerCase());
-      else s[key] = Boolean(s[key]);
-    }
-  }
-  if (!raw.mode_color && raw.luma_only) s.mode_color = raw.luma_only === "Yes" ? "Luma" : "RGB";
-  if (!PIPELINES.includes(s.pipeline)) s.pipeline = DEFAULT_SETTINGS.pipeline;
-  if (!MODE_COLORS.includes(s.mode_color)) s.mode_color = DEFAULT_SETTINGS.mode_color;
-  if (!BLEND_MODES.includes(s.highpass_blend)) s.highpass_blend = DEFAULT_SETTINGS.highpass_blend;
-  s.invert_mask = s.invert_mask === "Yes" ? "Yes" : "No";
-  // Python falls back to the type default for Color FX types and to the global default otherwise.
-  const fallback = nodeType.startsWith("color_fx_") ? { ...DEFAULT_SETTINGS, ...typeDefaults } : DEFAULT_SETTINGS;
-  for (const key of Object.keys(DEFAULT_SETTINGS)) {
-    if (typeof DEFAULT_SETTINGS[key] !== "number") continue;
-    const value = storedNumber(s[key]);
-    s[key] = Number.isFinite(value) ? value : fallback[key];
-  }
-  // Sharpness, mask and grain ranges apply to every type; Color FX ranges only to their own type.
-  const specs = { ...SHARPNESS_SPECS, ...MASK_SPECS, ...FILM_GRAIN_SPECS, ...(NUMERIC_SPECS[nodeType] || {}) };
-  for (const [key, spec] of Object.entries(specs)) s[key] = clamp(s[key], spec.min, spec.max);
-  s.all_curves_json = curvesToJson(s.all_curves_json || DEFAULT_CURVES_JSON);
-  s.curve_mode = (s.curve_mode === "Linear" ? "Linear" : "Smooth");
-  if (!GRAIN_TYPES.includes(s.grain_type)) s.grain_type = "poisson";
-  if (!GRAIN_MOTIONS.includes(s.grain_motion)) s.grain_motion = "Per frame";
-  if (!GRAIN_NOISES.includes(s.grain_noise)) s.grain_noise = "Legacy";
-  s.grain_chroma = clamp(s.grain_chroma, 0, 1);
-  if (raw.saturation_mix === undefined && raw.grain_chroma !== undefined) s.saturation_mix = s.grain_chroma;
-  s.grain_chroma = s.saturation_mix;
-  return s;
 }
 
 // ---------------------------------------------------------------- numeric field helpers
@@ -730,147 +650,6 @@ export const APP_TOKENS = Object.freeze({
   modified: "#f2b14c", modifiedBorder: "#b07a2a", approximateBorder: "#5c4521", ok: "#5fcf8a",
   invalid: "#ff6b6b", invalidText: "#ff8a8a", invalidRing: "rgba(255,107,107,.22)",
   primary: "#e9edf5", primaryText: "#0f1218",
-});
-
-// Each control: `label` is the visible text; `name`, when the label is shortened by its section title,
-// is the full one that the clamp and reject notices use.
-const control = (kind, key, label, name, options) => ({
-  kind, key, label, ...(name ? { name } : {}), ...(options ? { options } : {}),
-});
-const number = (key, label, name) => control("number", key, label, name);
-const toggle = (key, label, name) => control("switch", key, label, name);
-const select = (key, label, options, name) =>
-  control("select", key, label, name, options.map((option) => (Array.isArray(option) ? option : [option, option])));
-const section = (id, title, controls, open = true) => ({ id, title, open, controls });
-
-const MASK = section("mask", "Mask", [
-  select("invert_mask", "Mask", [["No", "Normal"], ["Yes", "Inverted"]]),
-  number("mask_blur", "Blur", "Mask blur"),
-  number("mask_opacity", "Opacity", "Mask opacity"),
-], false);
-
-const COLOR_MODE = select("mode_color", "Color mode",
-  MODE_COLORS.map((value) => [value, value === "Luma" ? "Luma / luminance" : "RGB / color"]));
-const GENERAL = section("general", "General", [COLOR_MODE]);
-const TEXTURE = section("texture", "Texture", [
-  number("texture_strength", "Strength", "Texture"),
-  number("texture_radius", "Radius", "Texture radius"),
-]);
-const CLARITY = section("clarity", "Clarity", [
-  number("clarity_strength", "Strength", "Clarity"),
-  number("clarity_radius", "Radius", "Clarity radius"),
-  number("midtone_softness", "Midtone softness"),
-]);
-const UNSHARP = section("unsharp", "Unsharp mask", [
-  number("sharpen_amount", "Amount", "Sharpen"),
-  number("sharpen_radius", "Radius", "Sharpen radius"),
-  number("threshold", "Threshold"),
-]);
-const SMART = section("smart", "Smart sharpen", [
-  number("smart_amount", "Amount", "Smart amount"),
-  number("smart_radius", "Radius", "Smart radius"),
-  number("reduce_noise", "Reduce noise"),
-  number("fade_shadows", "Fade shadows"),
-  number("fade_highlights", "Fade highlights"),
-]);
-const HIGH_PASS = section("highpass", "High pass", [
-  number("highpass_amount", "Amount", "High pass"),
-  number("highpass_radius", "Radius", "High pass radius"),
-  select("highpass_blend", "Blend", BLEND_MODES, "High pass blend"),
-  number("highpass_opacity", "Opacity", "High pass opacity"),
-]);
-
-const layout = (appName, category, sections, icon = "star") => ({ appName, category, icon, sections: [...sections, MASK] });
-const color = (appName, category, sections) => layout(appName, `Color · ${category}`, sections, "film");
-
-// The APP sidebar of every node type, in the order it is shown.
-export const APP_LAYOUTS = Object.freeze({
-  sharpnessmax: layout("Sharpness", "Detail · Texture, Clarity, Unsharp mask", [
-    section("general", "General", [select("pipeline", "Pipeline", PIPELINES), COLOR_MODE]),
-    TEXTURE, CLARITY, UNSHARP, SMART, HIGH_PASS,
-  ]),
-  clarity: layout("Clarity", "Detail · Local contrast", [GENERAL, CLARITY]),
-  texture: layout("Texture", "Detail · Fine detail", [GENERAL, TEXTURE]),
-  smart_sharpen: layout("Smart Sharpen", "Detail · Edge-aware sharpening", [SMART]),
-  unsharp_mask: layout("Unsharp Mask", "Detail · Sharpening", [GENERAL, UNSHARP]),
-  high_pass: layout("High Pass", "Detail · High pass sharpening", [GENERAL, HIGH_PASS]),
-  color_fx_channel_mixer: color("Channel Mixer", "Channel mixing", [section("channel_mixer", "Channel mixer", [
-    select("output_channel", "Output channel", ["Red", "Green", "Blue"]),
-    number("red_source", "Red source"), number("green_source", "Green source"), number("blue_source", "Blue source"),
-    number("constant", "Constant"),
-    toggle("monochrome", "Monochrome"), toggle("preserve_luminosity", "Preserve luminosity"),
-  ])]),
-  color_fx_color_balance: color("Color Balance", "Tone ranges", [section("color_balance", "Color balance", [
-    select("adjust_type", "Tone range", ["shadows", "midtones", "highlights"]),
-    number("cyan_red", "Cyan / Red"), number("magenta_green", "Magenta / Green"), number("yellow_blue", "Yellow / Blue"),
-    toggle("preserve_luminosity", "Preserve luminosity"),
-  ])]),
-  color_fx_css_filters: color("CSS Filters", "Filter effects", [section("css_filters", "CSS filters", [
-    number("blur", "Blur"), number("brightness", "Brightness"), number("contrast", "Contrast"),
-    number("saturate", "Saturate"), number("grayscale", "Grayscale"), number("sepia", "Sepia"),
-    number("hue_rotate", "Hue rotate"), number("invert", "Invert"),
-  ])]),
-  color_fx_dctl_tone_mapper: color("DCTL Tone Mapper", "Tone mapping", [
-    section("tone", "Tone", [
-      select("mode", "Mode", ["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"]),
-      number("exposure", "Exposure"), number("contrast", "Contrast"), number("pivot", "Pivot"),
-      number("highlight_rolloff", "Highlight rolloff"), number("shadow_lift", "Shadow lift"),
-      number("black_floor", "Black floor"),
-    ]),
-    section("color", "Color", [number("saturation", "Saturation"), number("strength", "Strength")]),
-  ]),
-  color_fx_hsl: color("HSL", "Hue, saturation, lightness", [
-    section("adjust", "Adjust", [
-      select("target", "Target", ["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]),
-      number("hue", "Hue"), number("saturation", "Saturation"), number("lightness", "Lightness"),
-    ]),
-    section("colorize", "Colorize", [
-      toggle("colorize", "Colorize"),
-      number("colorize_hue", "Hue", "Colorize hue"),
-      number("colorize_saturation", "Saturation", "Colorize saturation"),
-    ]),
-  ]),
-  color_fx_matrix_3x3: color("Matrix 3x3", "Matrix transform", [
-    section("matrix", "Matrix", ["m00", "m01", "m02", "m10", "m11", "m12", "m20", "m21", "m22"].map((key) => number(key, key))),
-    section("offset", "Offset and strength", [
-      number("offset_r", "Offset R"), number("offset_g", "Offset G"), number("offset_b", "Offset B"),
-      number("strength", "Strength"),
-    ]),
-  ]),
-  color_fx_photo_filter: color("Photo Filter", "Tint", [section("photo_filter", "Photo filter", [
-    control("color", "color_hex", "Filter color"), number("density", "Density"),
-    toggle("preserve_luminosity", "Preserve luminosity"),
-  ])]),
-  color_fx_vibrance: color("Vibrance", "Saturation", [section("vibrance", "Vibrance", [
-    number("vibrance", "Vibrance"), number("saturation", "Saturation"),
-    toggle("protect_skin_tones", "Protect skin tones"), number("strength", "Strength"),
-  ])]),
-  color_fx_curves: color("Curves", "Tone curves", [section("curves", "Curves", [
-    select("curve_mode", "Curve mode", ["Linear", "Smooth"]),
-    control("curves", "all_curves_json", "Curve editor"),
-  ])]),
-  color_fx_film_grain: color("Film Grain", "Film emulation", [
-    section("grain", "Grain", [
-      select("grain_type", "Grain type", GRAIN_TYPES),
-      select("grain_motion", "Motion", GRAIN_MOTIONS),
-      select("grain_noise", "Noise", GRAIN_NOISES),
-      number("grain_amount", "Amount", "Grain amount"),
-      number("grain_size", "Size", "Grain size"),
-      number("grain_softness", "Softness", "Grain softness"),
-      toggle("grain_monochrome", "Monochrome", "Monochrome grain"),
-      number("saturation_mix", "Saturation mix"),
-    ]),
-    section("tone_response", "Tone response", [
-      number("adaptive_grain", "Adaptive grain"),
-      number("grain_shadow_boost", "Shadow boost"),
-      number("grain_highlight_protect", "Highlight protect"),
-    ]),
-    section("optics", "Optics", [
-      number("halation_strength", "Halation"), number("vignette_strength", "Vignette"),
-      number("chromatic_aberration", "Chromatic aberration"), number("lens_distortion", "Lens distortion"),
-    ]),
-    section("seed", "Seed", [number("grain_seed", "Seed")]),
-  ]),
 });
 
 // The accessible name of a control: its full name, which must contain the visible label (WCAG 2.5.3).

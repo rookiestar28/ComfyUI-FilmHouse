@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { SCHEMA } from "./app_stand_in.mjs";
+
 const read = (name) => readFile(new URL(`../../web/${name}`, import.meta.url), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("fxmax_ui_core.js"))}`);
 const app = await read("orion4d_fxmax.js");
@@ -30,7 +32,7 @@ function mount(value, nodeType = "sharpnessmax", key = "sharpen_radius", names =
   const commits = [];
   const notices = [];
   const tones = [];
-  const field = createNumberField("Radius", key, core.numericSpec(nodeType, key), value, {
+  const field = createNumberField("Radius", key, core.numericSpec(SCHEMA, nodeType, key), value, {
     onCommit: (next, notice) => commits.push([next, notice]),
     onNotice: (notice, tone) => { notices.push(notice); tones.push(tone); },
     ...names,

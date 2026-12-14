@@ -245,6 +245,7 @@ def used_urls(**changes) -> dict:
     base = "/comfy/api/orion4d_fxmax"
     used = {
         "requests": [
+            {"method": "GET", "url": f"{base}/schema", "status": 200},
             *[{"method": m, "url": f"{base}/preset/clarity/Mine", "status": 200} for m in ("GET", "POST", "DELETE")],
             {"method": "POST", "url": f"{base}/render/abc", "status": 200},
         ],
@@ -268,6 +269,7 @@ def test_h6_accepts_urls_under_the_prefix():
         ({"requests": [{"method": "GET", "url": "/orion4d_fxmax/presets/clarity", "status": 404}]}, "has no prefix"),
         ({"requests": []}, "the APP sent no DELETE or GET or POST"),
         ({"requests": []}, "the APP asked for no exact preview"),
+        ({"requests": []}, "the APP asked for no settings schema"),
         ({"images": [{"url": "/comfy/api/view?x", "status": 404, "image": False}]}, "answered 404, not an image"),
         ({"images": []}, "did not show the run's preview.*did not show the input image"),
     ],

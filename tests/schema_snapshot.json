@@ -1,0 +1,405 @@
+{
+ "version": 1,
+ "types": {
+  "sharpnessmax": {
+   "title": "Sharpness", "category": "Detail · Texture, Clarity, Unsharp mask", "icon": "star",
+   "sections": [
+    {"id": "general", "title": "General", "open": true, "keys": ["pipeline", "mode_color"]},
+    {"id": "texture", "title": "Texture", "open": true, "keys": ["texture_strength", "texture_radius"]},
+    {"id": "clarity", "title": "Clarity", "open": true, "keys": ["clarity_strength", "clarity_radius", "midtone_softness"]},
+    {"id": "unsharp", "title": "Unsharp mask", "open": true, "keys": ["sharpen_amount", "sharpen_radius", "threshold"]},
+    {"id": "smart", "title": "Smart sharpen", "open": true, "keys": ["smart_amount", "smart_radius", "reduce_noise", "fade_shadows", "fade_highlights"]},
+    {"id": "highpass", "title": "High pass", "open": true, "keys": ["highpass_amount", "highpass_radius", "highpass_blend", "highpass_opacity"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "pipeline", "kind": "choice", "default": "Balanced", "choices": ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"], "label": "Pipeline"},
+    {"key": "mode_color", "kind": "choice", "default": "Luma", "choices": ["Luma", "RGB"], "option_labels": ["Luma / luminance", "RGB / color"], "label": "Color mode", "alias": {"key": "luma_only", "equals": "Yes", "then": "Luma", "otherwise": "RGB"}},
+    {"key": "texture_strength", "kind": "float", "default": 0.2, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Texture"},
+    {"key": "texture_radius", "kind": "float", "default": 1.2, "min": 0.3, "max": 10.0, "step": 0.1, "label": "Radius", "name": "Texture radius", "pixel": true},
+    {"key": "clarity_strength", "kind": "float", "default": 0.18, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Clarity"},
+    {"key": "clarity_radius", "kind": "float", "default": 22.0, "min": 1.0, "max": 200.0, "step": 1, "label": "Radius", "name": "Clarity radius", "pixel": true},
+    {"key": "midtone_softness", "kind": "float", "default": 0.35, "min": 0.05, "max": 0.5, "step": 0.01, "label": "Midtone softness"},
+    {"key": "sharpen_amount", "kind": "float", "default": 0.75, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Sharpen"},
+    {"key": "sharpen_radius", "kind": "float", "default": 1.4, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Sharpen radius", "pixel": true},
+    {"key": "threshold", "kind": "float", "default": 0.005, "min": 0.0, "max": 0.2, "step": 0.005, "label": "Threshold"},
+    {"key": "smart_amount", "kind": "float", "default": 0.65, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Smart amount"},
+    {"key": "smart_radius", "kind": "float", "default": 1.8, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Smart radius", "pixel": true},
+    {"key": "reduce_noise", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Reduce noise"},
+    {"key": "fade_shadows", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade shadows"},
+    {"key": "fade_highlights", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade highlights"},
+    {"key": "highpass_amount", "kind": "float", "default": 0.2, "min": 0.0, "max": 3.0, "step": 0.05, "label": "Amount", "name": "High pass"},
+    {"key": "highpass_radius", "kind": "float", "default": 2.4, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Radius", "name": "High pass radius", "pixel": true},
+    {"key": "highpass_blend", "kind": "choice", "default": "SoftLight", "choices": ["Overlay", "SoftLight"], "label": "Blend", "name": "High pass blend"},
+    {"key": "highpass_opacity", "kind": "float", "default": 0.45, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "High pass opacity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "clarity": {
+   "title": "Clarity", "category": "Detail · Local contrast", "icon": "star",
+   "sections": [
+    {"id": "general", "title": "General", "open": true, "keys": ["mode_color"]},
+    {"id": "clarity", "title": "Clarity", "open": true, "keys": ["clarity_strength", "clarity_radius", "midtone_softness"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "pipeline", "kind": "choice", "default": "Balanced", "choices": ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"], "label": "Pipeline"},
+    {"key": "mode_color", "kind": "choice", "default": "Luma", "choices": ["Luma", "RGB"], "option_labels": ["Luma / luminance", "RGB / color"], "label": "Color mode", "fallback": "Luma", "alias": {"key": "luma_only", "equals": "Yes", "then": "Luma", "otherwise": "RGB"}},
+    {"key": "texture_strength", "kind": "float", "default": 0.2, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Texture"},
+    {"key": "texture_radius", "kind": "float", "default": 1.2, "min": 0.3, "max": 10.0, "step": 0.1, "label": "Radius", "name": "Texture radius", "pixel": true},
+    {"key": "clarity_strength", "kind": "float", "default": 0.35, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Clarity", "fallback": 0.18},
+    {"key": "clarity_radius", "kind": "float", "default": 24.0, "min": 1.0, "max": 200.0, "step": 1, "label": "Radius", "name": "Clarity radius", "pixel": true, "fallback": 22.0},
+    {"key": "midtone_softness", "kind": "float", "default": 0.35, "min": 0.05, "max": 0.5, "step": 0.01, "label": "Midtone softness", "fallback": 0.35},
+    {"key": "sharpen_amount", "kind": "float", "default": 0.75, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Sharpen"},
+    {"key": "sharpen_radius", "kind": "float", "default": 1.4, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Sharpen radius", "pixel": true},
+    {"key": "threshold", "kind": "float", "default": 0.005, "min": 0.0, "max": 0.2, "step": 0.005, "label": "Threshold"},
+    {"key": "smart_amount", "kind": "float", "default": 0.65, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Smart amount"},
+    {"key": "smart_radius", "kind": "float", "default": 1.8, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Smart radius", "pixel": true},
+    {"key": "reduce_noise", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Reduce noise"},
+    {"key": "fade_shadows", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade shadows"},
+    {"key": "fade_highlights", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade highlights"},
+    {"key": "highpass_amount", "kind": "float", "default": 0.2, "min": 0.0, "max": 3.0, "step": 0.05, "label": "Amount", "name": "High pass"},
+    {"key": "highpass_radius", "kind": "float", "default": 2.4, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Radius", "name": "High pass radius", "pixel": true},
+    {"key": "highpass_blend", "kind": "choice", "default": "SoftLight", "choices": ["Overlay", "SoftLight"], "label": "Blend", "name": "High pass blend"},
+    {"key": "highpass_opacity", "kind": "float", "default": 0.45, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "High pass opacity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "texture": {
+   "title": "Texture", "category": "Detail · Fine detail", "icon": "star",
+   "sections": [
+    {"id": "general", "title": "General", "open": true, "keys": ["mode_color"]},
+    {"id": "texture", "title": "Texture", "open": true, "keys": ["texture_strength", "texture_radius"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "pipeline", "kind": "choice", "default": "Balanced", "choices": ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"], "label": "Pipeline"},
+    {"key": "mode_color", "kind": "choice", "default": "Luma", "choices": ["Luma", "RGB"], "option_labels": ["Luma / luminance", "RGB / color"], "label": "Color mode", "fallback": "Luma", "alias": {"key": "luma_only", "equals": "Yes", "then": "Luma", "otherwise": "RGB"}},
+    {"key": "texture_strength", "kind": "float", "default": 0.4, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Texture", "fallback": 0.2},
+    {"key": "texture_radius", "kind": "float", "default": 2.0, "min": 0.3, "max": 10.0, "step": 0.1, "label": "Radius", "name": "Texture radius", "pixel": true, "fallback": 1.2},
+    {"key": "clarity_strength", "kind": "float", "default": 0.18, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Clarity"},
+    {"key": "clarity_radius", "kind": "float", "default": 22.0, "min": 1.0, "max": 200.0, "step": 1, "label": "Radius", "name": "Clarity radius", "pixel": true},
+    {"key": "midtone_softness", "kind": "float", "default": 0.35, "min": 0.05, "max": 0.5, "step": 0.01, "label": "Midtone softness"},
+    {"key": "sharpen_amount", "kind": "float", "default": 0.75, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Sharpen"},
+    {"key": "sharpen_radius", "kind": "float", "default": 1.4, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Sharpen radius", "pixel": true},
+    {"key": "threshold", "kind": "float", "default": 0.005, "min": 0.0, "max": 0.2, "step": 0.005, "label": "Threshold"},
+    {"key": "smart_amount", "kind": "float", "default": 0.65, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Smart amount"},
+    {"key": "smart_radius", "kind": "float", "default": 1.8, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Smart radius", "pixel": true},
+    {"key": "reduce_noise", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Reduce noise"},
+    {"key": "fade_shadows", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade shadows"},
+    {"key": "fade_highlights", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade highlights"},
+    {"key": "highpass_amount", "kind": "float", "default": 0.2, "min": 0.0, "max": 3.0, "step": 0.05, "label": "Amount", "name": "High pass"},
+    {"key": "highpass_radius", "kind": "float", "default": 2.4, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Radius", "name": "High pass radius", "pixel": true},
+    {"key": "highpass_blend", "kind": "choice", "default": "SoftLight", "choices": ["Overlay", "SoftLight"], "label": "Blend", "name": "High pass blend"},
+    {"key": "highpass_opacity", "kind": "float", "default": 0.45, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "High pass opacity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "smart_sharpen": {
+   "title": "Smart Sharpen", "category": "Detail · Edge-aware sharpening", "icon": "star",
+   "sections": [
+    {"id": "smart", "title": "Smart sharpen", "open": true, "keys": ["smart_amount", "smart_radius", "reduce_noise", "fade_shadows", "fade_highlights"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "pipeline", "kind": "choice", "default": "Balanced", "choices": ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"], "label": "Pipeline"},
+    {"key": "mode_color", "kind": "choice", "default": "Luma", "choices": ["Luma", "RGB"], "option_labels": ["Luma / luminance", "RGB / color"], "label": "Color mode", "alias": {"key": "luma_only", "equals": "Yes", "then": "Luma", "otherwise": "RGB"}},
+    {"key": "texture_strength", "kind": "float", "default": 0.2, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Texture"},
+    {"key": "texture_radius", "kind": "float", "default": 1.2, "min": 0.3, "max": 10.0, "step": 0.1, "label": "Radius", "name": "Texture radius", "pixel": true},
+    {"key": "clarity_strength", "kind": "float", "default": 0.18, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Clarity"},
+    {"key": "clarity_radius", "kind": "float", "default": 22.0, "min": 1.0, "max": 200.0, "step": 1, "label": "Radius", "name": "Clarity radius", "pixel": true},
+    {"key": "midtone_softness", "kind": "float", "default": 0.35, "min": 0.05, "max": 0.5, "step": 0.01, "label": "Midtone softness"},
+    {"key": "sharpen_amount", "kind": "float", "default": 0.75, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Sharpen"},
+    {"key": "sharpen_radius", "kind": "float", "default": 1.4, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Sharpen radius", "pixel": true},
+    {"key": "threshold", "kind": "float", "default": 0.005, "min": 0.0, "max": 0.2, "step": 0.005, "label": "Threshold"},
+    {"key": "smart_amount", "kind": "float", "default": 1.2, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Smart amount", "fallback": 0.65},
+    {"key": "smart_radius", "kind": "float", "default": 1.8, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Smart radius", "pixel": true, "fallback": 1.8},
+    {"key": "reduce_noise", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Reduce noise", "fallback": 0.15},
+    {"key": "fade_shadows", "kind": "float", "default": 0.2, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade shadows", "fallback": 0.15},
+    {"key": "fade_highlights", "kind": "float", "default": 0.2, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade highlights", "fallback": 0.15},
+    {"key": "highpass_amount", "kind": "float", "default": 0.2, "min": 0.0, "max": 3.0, "step": 0.05, "label": "Amount", "name": "High pass"},
+    {"key": "highpass_radius", "kind": "float", "default": 2.4, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Radius", "name": "High pass radius", "pixel": true},
+    {"key": "highpass_blend", "kind": "choice", "default": "SoftLight", "choices": ["Overlay", "SoftLight"], "label": "Blend", "name": "High pass blend"},
+    {"key": "highpass_opacity", "kind": "float", "default": 0.45, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "High pass opacity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "unsharp_mask": {
+   "title": "Unsharp Mask", "category": "Detail · Sharpening", "icon": "star",
+   "sections": [
+    {"id": "general", "title": "General", "open": true, "keys": ["mode_color"]},
+    {"id": "unsharp", "title": "Unsharp mask", "open": true, "keys": ["sharpen_amount", "sharpen_radius", "threshold"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "pipeline", "kind": "choice", "default": "Balanced", "choices": ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"], "label": "Pipeline"},
+    {"key": "mode_color", "kind": "choice", "default": "Luma", "choices": ["Luma", "RGB"], "option_labels": ["Luma / luminance", "RGB / color"], "label": "Color mode", "fallback": "Luma", "alias": {"key": "luma_only", "equals": "Yes", "then": "Luma", "otherwise": "RGB"}},
+    {"key": "texture_strength", "kind": "float", "default": 0.2, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Texture"},
+    {"key": "texture_radius", "kind": "float", "default": 1.2, "min": 0.3, "max": 10.0, "step": 0.1, "label": "Radius", "name": "Texture radius", "pixel": true},
+    {"key": "clarity_strength", "kind": "float", "default": 0.18, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Clarity"},
+    {"key": "clarity_radius", "kind": "float", "default": 22.0, "min": 1.0, "max": 200.0, "step": 1, "label": "Radius", "name": "Clarity radius", "pixel": true},
+    {"key": "midtone_softness", "kind": "float", "default": 0.35, "min": 0.05, "max": 0.5, "step": 0.01, "label": "Midtone softness"},
+    {"key": "sharpen_amount", "kind": "float", "default": 1.0, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Sharpen", "fallback": 0.75},
+    {"key": "sharpen_radius", "kind": "float", "default": 2.0, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Sharpen radius", "pixel": true, "fallback": 1.4},
+    {"key": "threshold", "kind": "float", "default": 0.0, "min": 0.0, "max": 0.2, "step": 0.005, "label": "Threshold", "fallback": 0.005},
+    {"key": "smart_amount", "kind": "float", "default": 0.65, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Smart amount"},
+    {"key": "smart_radius", "kind": "float", "default": 1.8, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Smart radius", "pixel": true},
+    {"key": "reduce_noise", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Reduce noise"},
+    {"key": "fade_shadows", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade shadows"},
+    {"key": "fade_highlights", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade highlights"},
+    {"key": "highpass_amount", "kind": "float", "default": 0.2, "min": 0.0, "max": 3.0, "step": 0.05, "label": "Amount", "name": "High pass"},
+    {"key": "highpass_radius", "kind": "float", "default": 2.4, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Radius", "name": "High pass radius", "pixel": true},
+    {"key": "highpass_blend", "kind": "choice", "default": "SoftLight", "choices": ["Overlay", "SoftLight"], "label": "Blend", "name": "High pass blend"},
+    {"key": "highpass_opacity", "kind": "float", "default": 0.45, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "High pass opacity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "high_pass": {
+   "title": "High Pass", "category": "Detail · High pass sharpening", "icon": "star",
+   "sections": [
+    {"id": "general", "title": "General", "open": true, "keys": ["mode_color"]},
+    {"id": "highpass", "title": "High pass", "open": true, "keys": ["highpass_amount", "highpass_radius", "highpass_blend", "highpass_opacity"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "pipeline", "kind": "choice", "default": "Balanced", "choices": ["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"], "label": "Pipeline"},
+    {"key": "mode_color", "kind": "choice", "default": "Luma", "choices": ["Luma", "RGB"], "option_labels": ["Luma / luminance", "RGB / color"], "label": "Color mode", "fallback": "Luma", "alias": {"key": "luma_only", "equals": "Yes", "then": "Luma", "otherwise": "RGB"}},
+    {"key": "texture_strength", "kind": "float", "default": 0.2, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Texture"},
+    {"key": "texture_radius", "kind": "float", "default": 1.2, "min": 0.3, "max": 10.0, "step": 0.1, "label": "Radius", "name": "Texture radius", "pixel": true},
+    {"key": "clarity_strength", "kind": "float", "default": 0.18, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Strength", "name": "Clarity"},
+    {"key": "clarity_radius", "kind": "float", "default": 22.0, "min": 1.0, "max": 200.0, "step": 1, "label": "Radius", "name": "Clarity radius", "pixel": true},
+    {"key": "midtone_softness", "kind": "float", "default": 0.35, "min": 0.05, "max": 0.5, "step": 0.01, "label": "Midtone softness"},
+    {"key": "sharpen_amount", "kind": "float", "default": 0.75, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Sharpen"},
+    {"key": "sharpen_radius", "kind": "float", "default": 1.4, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Sharpen radius", "pixel": true},
+    {"key": "threshold", "kind": "float", "default": 0.005, "min": 0.0, "max": 0.2, "step": 0.005, "label": "Threshold"},
+    {"key": "smart_amount", "kind": "float", "default": 0.65, "min": 0.0, "max": 5.0, "step": 0.05, "label": "Amount", "name": "Smart amount"},
+    {"key": "smart_radius", "kind": "float", "default": 1.8, "min": 0.0, "max": 50.0, "step": 0.1, "label": "Radius", "name": "Smart radius", "pixel": true},
+    {"key": "reduce_noise", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Reduce noise"},
+    {"key": "fade_shadows", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade shadows"},
+    {"key": "fade_highlights", "kind": "float", "default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Fade highlights"},
+    {"key": "highpass_amount", "kind": "float", "default": 1.0, "min": 0.0, "max": 3.0, "step": 0.05, "label": "Amount", "name": "High pass", "fallback": 0.2},
+    {"key": "highpass_radius", "kind": "float", "default": 3.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Radius", "name": "High pass radius", "pixel": true, "fallback": 2.4},
+    {"key": "highpass_blend", "kind": "choice", "default": "Overlay", "choices": ["Overlay", "SoftLight"], "label": "Blend", "name": "High pass blend", "fallback": "SoftLight"},
+    {"key": "highpass_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "High pass opacity", "fallback": 0.45},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_channel_mixer": {
+   "title": "Channel Mixer", "category": "Color · Channel mixing", "icon": "film",
+   "sections": [
+    {"id": "channel_mixer", "title": "Channel mixer", "open": true, "keys": ["output_channel", "red_source", "green_source", "blue_source", "constant", "monochrome", "preserve_luminosity"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "output_channel", "kind": "choice", "default": "Red", "choices": ["Red", "Green", "Blue"], "label": "Output channel"},
+    {"key": "red_source", "kind": "float", "default": 100.0, "min": -200.0, "max": 200.0, "step": 1, "label": "Red source"},
+    {"key": "green_source", "kind": "float", "default": 0.0, "min": -200.0, "max": 200.0, "step": 1, "label": "Green source"},
+    {"key": "blue_source", "kind": "float", "default": 0.0, "min": -200.0, "max": 200.0, "step": 1, "label": "Blue source"},
+    {"key": "constant", "kind": "float", "default": 0.0, "min": -200.0, "max": 200.0, "step": 1, "label": "Constant"},
+    {"key": "monochrome", "kind": "bool", "default": false, "label": "Monochrome"},
+    {"key": "preserve_luminosity", "kind": "bool", "default": false, "label": "Preserve luminosity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_color_balance": {
+   "title": "Color Balance", "category": "Color · Tone ranges", "icon": "film",
+   "sections": [
+    {"id": "color_balance", "title": "Color balance", "open": true, "keys": ["adjust_type", "cyan_red", "magenta_green", "yellow_blue", "preserve_luminosity"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "adjust_type", "kind": "choice", "default": "midtones", "choices": ["shadows", "midtones", "highlights"], "label": "Tone range"},
+    {"key": "cyan_red", "kind": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 1, "label": "Cyan / Red"},
+    {"key": "magenta_green", "kind": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 1, "label": "Magenta / Green"},
+    {"key": "yellow_blue", "kind": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 1, "label": "Yellow / Blue"},
+    {"key": "preserve_luminosity", "kind": "bool", "default": true, "label": "Preserve luminosity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_css_filters": {
+   "title": "CSS Filters", "category": "Color · Filter effects", "icon": "film",
+   "sections": [
+    {"id": "css_filters", "title": "CSS filters", "open": true, "keys": ["blur", "brightness", "contrast", "saturate", "grayscale", "sepia", "hue_rotate", "invert"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 20.0, "step": 0.1, "label": "Blur", "pixel": true},
+    {"key": "brightness", "kind": "float", "default": 100.0, "min": 0.0, "max": 300.0, "step": 1, "label": "Brightness"},
+    {"key": "contrast", "kind": "float", "default": 100.0, "min": 0.0, "max": 300.0, "step": 1, "label": "Contrast"},
+    {"key": "saturate", "kind": "float", "default": 100.0, "min": 0.0, "max": 300.0, "step": 1, "label": "Saturate"},
+    {"key": "grayscale", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 1, "label": "Grayscale"},
+    {"key": "sepia", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 1, "label": "Sepia"},
+    {"key": "hue_rotate", "kind": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 1, "label": "Hue rotate"},
+    {"key": "invert", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 1, "label": "Invert"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_dctl_tone_mapper": {
+   "title": "DCTL Tone Mapper", "category": "Color · Tone mapping", "icon": "film",
+   "sections": [
+    {"id": "tone", "title": "Tone", "open": true, "keys": ["mode", "exposure", "contrast", "pivot", "highlight_rolloff", "shadow_lift", "black_floor"]},
+    {"id": "color", "title": "Color", "open": true, "keys": ["saturation", "strength"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "mode", "kind": "choice", "default": "Filmic Soft", "choices": ["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"], "label": "Mode"},
+    {"key": "exposure", "kind": "float", "default": 0.0, "min": -5.0, "max": 5.0, "step": 0.01, "label": "Exposure"},
+    {"key": "contrast", "kind": "float", "default": 1.0, "min": 0.0, "max": 3.0, "step": 0.01, "label": "Contrast"},
+    {"key": "pivot", "kind": "float", "default": 0.18, "min": 0.01, "max": 1.0, "step": 0.001, "label": "Pivot"},
+    {"key": "highlight_rolloff", "kind": "float", "default": 0.65, "min": 0.0, "max": 2.0, "step": 0.01, "label": "Highlight rolloff"},
+    {"key": "shadow_lift", "kind": "float", "default": 0.0, "min": -1.0, "max": 1.0, "step": 0.01, "label": "Shadow lift"},
+    {"key": "black_floor", "kind": "float", "default": 0.0, "min": 0.0, "max": 0.25, "step": 0.001, "label": "Black floor"},
+    {"key": "saturation", "kind": "float", "default": 1.0, "min": 0.0, "max": 3.0, "step": 0.01, "label": "Saturation"},
+    {"key": "preserve_luminosity", "kind": "bool", "default": false},
+    {"key": "strength", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.01, "label": "Strength"},
+    {"key": "clamp_output", "kind": "bool", "default": true},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_hsl": {
+   "title": "HSL", "category": "Color · Hue, saturation, lightness", "icon": "film",
+   "sections": [
+    {"id": "adjust", "title": "Adjust", "open": true, "keys": ["target", "hue", "saturation", "lightness"]},
+    {"id": "colorize", "title": "Colorize", "open": true, "keys": ["colorize", "colorize_hue", "colorize_saturation"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "target", "kind": "choice", "default": "Master", "choices": ["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"], "label": "Target"},
+    {"key": "hue", "kind": "float", "default": 0.0, "min": -180.0, "max": 180.0, "step": 1, "label": "Hue"},
+    {"key": "saturation", "kind": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 1, "label": "Saturation"},
+    {"key": "lightness", "kind": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 1, "label": "Lightness"},
+    {"key": "colorize", "kind": "bool", "default": false, "label": "Colorize"},
+    {"key": "colorize_hue", "kind": "float", "default": 0.0, "min": 0.0, "max": 360.0, "step": 1, "label": "Hue", "name": "Colorize hue"},
+    {"key": "colorize_saturation", "kind": "float", "default": 25.0, "min": 0.0, "max": 100.0, "step": 1, "label": "Saturation", "name": "Colorize saturation"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_matrix_3x3": {
+   "title": "Matrix 3x3", "category": "Color · Matrix transform", "icon": "film",
+   "sections": [
+    {"id": "matrix", "title": "Matrix", "open": true, "keys": ["m00", "m01", "m02", "m10", "m11", "m12", "m20", "m21", "m22"]},
+    {"id": "offset", "title": "Offset and strength", "open": true, "keys": ["offset_r", "offset_g", "offset_b", "strength"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "m00", "kind": "float", "default": 1.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m00"},
+    {"key": "m01", "kind": "float", "default": 0.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m01"},
+    {"key": "m02", "kind": "float", "default": 0.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m02"},
+    {"key": "m10", "kind": "float", "default": 0.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m10"},
+    {"key": "m11", "kind": "float", "default": 1.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m11"},
+    {"key": "m12", "kind": "float", "default": 0.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m12"},
+    {"key": "m20", "kind": "float", "default": 0.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m20"},
+    {"key": "m21", "kind": "float", "default": 0.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m21"},
+    {"key": "m22", "kind": "float", "default": 1.0, "min": -3.0, "max": 3.0, "step": 0.001, "label": "m22"},
+    {"key": "offset_r", "kind": "float", "default": 0.0, "min": -1.0, "max": 1.0, "step": 0.001, "label": "Offset R"},
+    {"key": "offset_g", "kind": "float", "default": 0.0, "min": -1.0, "max": 1.0, "step": 0.001, "label": "Offset G"},
+    {"key": "offset_b", "kind": "float", "default": 0.0, "min": -1.0, "max": 1.0, "step": 0.001, "label": "Offset B"},
+    {"key": "strength", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.01, "label": "Strength"},
+    {"key": "preserve_luminosity", "kind": "bool", "default": false},
+    {"key": "clamp_output", "kind": "bool", "default": true},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_photo_filter": {
+   "title": "Photo Filter", "category": "Color · Tint", "icon": "film",
+   "sections": [
+    {"id": "photo_filter", "title": "Photo filter", "open": true, "keys": ["color_hex", "density", "preserve_luminosity"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "color_hex", "kind": "color_hex", "default": "#EC8A3C", "label": "Filter color"},
+    {"key": "density", "kind": "float", "default": 25.0, "min": 0.0, "max": 100.0, "step": 1, "label": "Density"},
+    {"key": "preserve_luminosity", "kind": "bool", "default": true, "label": "Preserve luminosity"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_vibrance": {
+   "title": "Vibrance", "category": "Color · Saturation", "icon": "film",
+   "sections": [
+    {"id": "vibrance", "title": "Vibrance", "open": true, "keys": ["vibrance", "saturation", "protect_skin_tones", "strength"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "vibrance", "kind": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 1, "label": "Vibrance"},
+    {"key": "saturation", "kind": "float", "default": 0.0, "min": -100.0, "max": 100.0, "step": 1, "label": "Saturation"},
+    {"key": "protect_skin_tones", "kind": "bool", "default": true, "label": "Protect skin tones"},
+    {"key": "strength", "kind": "float", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.01, "label": "Strength"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_curves": {
+   "title": "Curves", "category": "Color · Tone curves", "icon": "film",
+   "sections": [
+    {"id": "curves", "title": "Curves", "open": true, "keys": ["curve_mode", "all_curves_json"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "all_curves_json", "kind": "curves_json", "default": "{\"rgb\": [[0.0, 0.0], [1.0, 1.0]], \"r\": [[0.0, 0.0], [1.0, 1.0]], \"g\": [[0.0, 0.0], [1.0, 1.0]], \"b\": [[0.0, 0.0], [1.0, 1.0]]}", "label": "Curve editor"},
+    {"key": "curve_mode", "kind": "choice", "default": "Smooth", "choices": ["Linear", "Smooth"], "label": "Curve mode"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  },
+  "color_fx_film_grain": {
+   "title": "Film Grain", "category": "Color · Film emulation", "icon": "film",
+   "sections": [
+    {"id": "grain", "title": "Grain", "open": true, "keys": ["grain_type", "grain_motion", "grain_noise", "grain_amount", "grain_size", "grain_softness", "grain_monochrome", "saturation_mix"]},
+    {"id": "tone_response", "title": "Tone response", "open": true, "keys": ["adaptive_grain", "grain_shadow_boost", "grain_highlight_protect"]},
+    {"id": "optics", "title": "Optics", "open": true, "keys": ["halation_strength", "vignette_strength", "chromatic_aberration", "lens_distortion"]},
+    {"id": "seed", "title": "Seed", "open": true, "keys": ["grain_seed"]},
+    {"id": "mask", "title": "Mask", "open": false, "keys": ["invert_mask", "mask_blur", "mask_opacity"]}
+   ],
+   "fields": [
+    {"key": "grain_type", "kind": "choice", "default": "poisson", "choices": ["gaussian", "poisson", "perlin", "uniform", "laplacian"], "label": "Grain type"},
+    {"key": "grain_motion", "kind": "choice", "default": "Per frame", "choices": ["Per frame", "Static"], "label": "Motion"},
+    {"key": "grain_noise", "kind": "choice", "default": "Legacy", "choices": ["Legacy", "Fast"], "label": "Noise"},
+    {"key": "grain_amount", "kind": "float", "default": 0.18, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Amount", "name": "Grain amount"},
+    {"key": "grain_size", "kind": "float", "default": 1.5, "min": 0.5, "max": 16.0, "step": 0.1, "label": "Size", "name": "Grain size", "pixel": true},
+    {"key": "grain_softness", "kind": "float", "default": 0.2, "min": 0.0, "max": 3.0, "step": 0.05, "label": "Softness", "name": "Grain softness", "pixel": true},
+    {"key": "grain_monochrome", "kind": "bool", "default": false, "label": "Monochrome", "name": "Monochrome grain"},
+    {"key": "grain_chroma", "kind": "float", "default": 0.22, "min": 0.0, "max": 1.0, "copy_of": "saturation_mix"},
+    {"key": "saturation_mix", "kind": "float", "default": 0.22, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Saturation mix"},
+    {"key": "adaptive_grain", "kind": "float", "default": 0.3, "min": 0.0, "max": 2.0, "step": 0.01, "label": "Adaptive grain"},
+    {"key": "grain_shadow_boost", "kind": "float", "default": 0.65, "min": 0.0, "max": 2.0, "step": 0.01, "label": "Shadow boost"},
+    {"key": "grain_highlight_protect", "kind": "float", "default": 0.45, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Highlight protect"},
+    {"key": "halation_strength", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Halation"},
+    {"key": "vignette_strength", "kind": "float", "default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Vignette"},
+    {"key": "chromatic_aberration", "kind": "float", "default": 0.0, "min": 0.0, "max": 5.0, "step": 0.1, "label": "Chromatic aberration", "pixel": true},
+    {"key": "lens_distortion", "kind": "float", "default": 0.0, "min": -0.5, "max": 0.5, "step": 0.01, "label": "Lens distortion"},
+    {"key": "grain_seed", "kind": "int", "default": 0.0, "min": 0.0, "max": 999999.0, "step": 1, "label": "Seed"},
+    {"key": "mask_blur", "kind": "float", "default": 0.0, "min": 0.0, "max": 100.0, "step": 0.1, "label": "Blur", "name": "Mask blur", "pixel": true},
+    {"key": "mask_opacity", "kind": "float", "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "label": "Opacity", "name": "Mask opacity"},
+    {"key": "invert_mask", "kind": "choice", "default": "No", "choices": ["No", "Yes"], "option_labels": ["Normal", "Inverted"], "label": "Mask"}
+   ]
+  }
+ }
+}

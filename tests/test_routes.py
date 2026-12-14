@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 
 import fixtures
 import golden_cases
@@ -27,6 +28,16 @@ def call(loaded, scenario):
     return asyncio.run(run())
 
 
+def test_the_schema_route_sends_the_schema(loaded):
+    async def scenario(client):
+        response = await client.get(f"{BASE}/schema")
+        return response.status, await response.json()
+
+    status, body = call(loaded, scenario)
+    assert status == 200
+    assert body == json.loads(json.dumps(loaded.schema.payload()))
+
+
 def test_route_table_is_complete(loaded):
     registered = {(route.method, route.path) for route in loaded.routes}
     assert registered == {
@@ -35,6 +46,7 @@ def test_route_table_is_complete(loaded):
         ("GET", f"{BASE}/preview/{{token}}"),
         ("GET", f"{BASE}/preview/{{token}}/status"),
         ("POST", f"{BASE}/render/{{token}}"),
+        ("GET", f"{BASE}/schema"),
         ("GET", f"{BASE}/presets/{{node_type}}"),
         ("GET", f"{BASE}/presets"),
         ("GET", f"{BASE}/preset/{{node_type}}/{{preset_name}}"),

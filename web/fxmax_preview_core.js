@@ -7,14 +7,11 @@
 // of 2/255 and a mean of 0.25/255 against the Python output. Values stay floats in [0, 1] until the one
 // rounding at the end; rounding between steps breaks that bound. Film Grain has its own noise and stays
 // an approximation.
-import { clamp, filmPreviewNoise, normalizeSettings } from "./fxmax_ui_core.js";
+import { clamp, filmPreviewNoise, normalizeSettings, renderCurves, typeSchema } from "./fxmax_ui_core.js";
+
+export { renderCurves };
 
 const EPS = 1e-6;
-// The settings measured in pixels of the render; a preview of another size scales them.
-const PIXEL_SETTINGS = [
-  "texture_radius", "clarity_radius", "sharpen_radius", "smart_radius", "highpass_radius", "mask_blur", "blur",
-  "grain_size", "chromatic_aberration",
-];
 const LUT_SIZE = 65536;
 
 const pixels = (data, width, height) => ({ data, width, height });
@@ -477,13 +474,8 @@ function colorBalance(rgb, s) {
   });
 }
 
-// _color_hex and _hex_to_rgb: anything but #RRGGBB is the default color.
-function tintOf(value) {
-  let hex = String(value || "#EC8A3C").trim().toUpperCase();
-  if (!hex.startsWith("#")) hex = `#${hex}`;
-  if (!/^#[0-9A-F]{6}$/.test(hex)) hex = "#EC8A3C";
-  return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
-}
+// _hex_to_rgb, of a normalized color: always #RRGGBB.
+const tintOf = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 
 // _photo_filter
 function photoFilter(rgb, s) {
@@ -515,27 +507,6 @@ function vibrance(rgb, s) {
     }
     set(x, y, z);
   });
-}
-
-// _curves_json: the points the render reads. Not normalizeCurvePoints, which adds end points for the
-// editor and so changes the tangents of a Smooth curve.
-export function renderCurves(value) {
-  const line = [[0, 0], [1, 1]];
-  let data = value;
-  if (!data || typeof data !== "object") {
-    try { data = JSON.parse(String(value ?? "")); } catch (_) { data = null; }
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
-  const number = (v) => (v === null || v === "" ? NaN : Number(v));
-  return Object.fromEntries(["rgb", "r", "g", "b"].map((key) => {
-    const points = [];
-    for (const p of Array.isArray(data[key]) ? data[key] : []) {
-      const [x, y] = Array.isArray(p) ? [number(p[0]), number(p[1])]
-        : p && typeof p === "object" ? [number(p.x ?? 0), number(p.y ?? 0)] : [NaN, NaN];
-      if (Number.isFinite(x) && Number.isFinite(y)) points.push([clamp01(x), clamp01(y)]);
-    }
-    return [key, points.length < 2 ? line : points.sort((a, b) => a[0] - b[0])];
-  }));
 }
 
 // _catmull_rom_table
@@ -594,8 +565,8 @@ export function curveFunction(pts, smooth) {
 }
 
 // _curves: each channel's own curve, then the RGB curve.
-function curves(rgb, s, stored) {
-  const points = renderCurves(stored);
+function curves(rgb, s) {
+  const points = renderCurves(s.all_curves_json);
   const smooth = s.curve_mode === "Smooth";
   const all = curveFunction(points.rgb, smooth);
   return ["r", "g", "b"].map((key, channel) => {
@@ -683,7 +654,7 @@ const COLOR_FX = {
   color_fx_channel_mixer: (rgb, w, h, s) => channelMixer(rgb, s),
   color_fx_color_balance: (rgb, w, h, s) => colorBalance(rgb, s),
   color_fx_css_filters: (rgb, w, h, s) => cssFilters(rgb, w, h, s),
-  color_fx_curves: (rgb, w, h, s, settings) => curves(rgb, s, settings.all_curves_json),
+  color_fx_curves: (rgb, w, h, s) => curves(rgb, s),
   color_fx_dctl_tone_mapper: (rgb, w, h, s) => toneMapper(rgb, s),
   color_fx_hsl: (rgb, w, h, s) => hsl(rgb, s),
   color_fx_matrix_3x3: (rgb, w, h, s) => matrix(rgb, s),
@@ -895,17 +866,18 @@ function filmGrain(image, s) {
 
 /**
  * The preview of one frame. `mask` holds the MASK input as the node receives it (before invert and
- * blur), one value per pixel, or null. `scale` is preview pixels per render pixel.
+ * blur), one value per pixel, or null. `schema` is the server's settings schema; `scale` is preview pixels
+ * per render pixel.
  */
-export function applyPreviewEffect(image, mask, settings, nodeType = "sharpnessmax", { scale = 1 } = {}) {
-  const s = normalizeSettings(settings, nodeType);
+export function applyPreviewEffect(image, mask, settings, nodeType, { schema, scale = 1 }) {
+  const s = normalizeSettings(settings, nodeType, schema);
   // After normalizing: the minimum of a range must not clamp a scaled value.
-  for (const key of PIXEL_SETTINGS) if (key in s) s[key] *= scale;
+  for (const field of typeSchema(schema, nodeType).fields) if (field.pixel) s[field.key] *= scale;
   const { width, height } = image;
   const base = toPlanes(image);
   let effect;
   if (nodeType === "color_fx_film_grain") effect = toPlanes(filmGrain(image, s));
-  else if (COLOR_FX[nodeType]) effect = clampPlanes(COLOR_FX[nodeType](base, width, height, s, settings || {}));
+  else if (COLOR_FX[nodeType]) effect = clampPlanes(COLOR_FX[nodeType](base, width, height, s));
   else effect = clampPlanes(sharpness(base, width, height, s, nodeType));
   if (mask) effect = blendMask(base, effect, mask, width, height, s);
   return toImage(effect, width, height, image.data);

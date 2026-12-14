@@ -37,6 +37,7 @@ RUNTIME_PATHS = (
     "_host.py",
     "color_fx_common.py",
     "color_fx_torch.py",
+    "fxmax_schema.py",
     "preset_store.py",
     "utils.py",
     "web",

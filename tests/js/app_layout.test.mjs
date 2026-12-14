@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { SCHEMA } from "./app_stand_in.mjs";
+
 const web = new URL("../../web/", import.meta.url);
 const read = (name) => readFile(new URL(name, web), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("fxmax_ui_core.js"))}`);
 const app = (await read("orion4d_fxmax.js")).replace(/\r\n/g, "\n");
-const layouts = Object.entries(core.APP_LAYOUTS);
+const APP_LAYOUTS = Object.fromEntries(Object.keys(SCHEMA.types).map((type) => [type, core.appLayout(SCHEMA, type)]));
+const layouts = Object.entries(APP_LAYOUTS);
 const controlsOf = (layout) => layout.sections.flatMap((section) => section.controls);
 const between = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
 
@@ -212,7 +215,7 @@ const BASE_CONTROLS = {
 };
 
 test("the layouts hold the base's controls, names and order for all 16 node types", () => {
-  assert.deepEqual(Object.keys(core.APP_LAYOUTS), Object.keys(BASE_CONTROLS));
+  assert.deepEqual(Object.keys(APP_LAYOUTS), Object.keys(BASE_CONTROLS));
   for (const [type, layout] of layouts) {
     assert.deepEqual(controlsOf(layout).map((c) => `${c.kind} ${c.key}|${c.name ?? c.label}`), BASE_CONTROLS[type], type);
   }
@@ -221,15 +224,15 @@ test("the layouts hold the base's controls, names and order for all 16 node type
 test("select options are the base's", () => {
   const pairs = (values) => values.map((value) => [value, value]);
   const expected = {
-    pipeline: pairs(core.PIPELINES),
+    pipeline: pairs(["Balanced", "USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack"]),
     mode_color: [["Luma", "Luma / luminance"], ["RGB", "RGB / color"]],
-    highpass_blend: pairs(core.BLEND_MODES),
+    highpass_blend: pairs(["Overlay", "SoftLight"]),
     output_channel: pairs(["Red", "Green", "Blue"]),
     adjust_type: pairs(["shadows", "midtones", "highlights"]),
     mode: pairs(["Filmic Soft", "Filmic Strong", "ACES Approx", "Reinhard", "Cineon-ish"]),
     target: pairs(["Master", "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"]),
     curve_mode: pairs(["Linear", "Smooth"]),
-    grain_type: pairs(core.GRAIN_TYPES),
+    grain_type: pairs(["gaussian", "poisson", "perlin", "uniform", "laplacian"]),
     grain_motion: pairs(["Per frame", "Static"]),
     grain_noise: pairs(["Legacy", "Fast"]),
     invert_mask: [["No", "Normal"], ["Yes", "Inverted"]],
@@ -243,7 +246,7 @@ test("select options are the base's", () => {
 
 test("every node spec has a layout with a header and unique sections, all open but Mask", () => {
   const specs = [...between("const NODE_SPECS = {", "\n};").matchAll(/nodeType: "(\w+)"/g)].map((found) => found[1]);
-  assert.deepEqual(specs, Object.keys(core.APP_LAYOUTS));
+  assert.deepEqual(specs, Object.keys(APP_LAYOUTS));
   const icons = between("const ICONS = {", "\n};");
   for (const [type, layout] of layouts) {
     assert.ok(layout.appName && layout.category, type);
@@ -254,7 +257,7 @@ test("every node spec has a layout with a header and unique sections, all open b
     for (const section of layout.sections) assert.equal(section.open, section.id !== "mask", `${type} ${section.id}`);
     const keys = controlsOf(layout).map((c) => c.key);
     assert.equal(new Set(keys).size, keys.length, type);
-    for (const c of controlsOf(layout).filter((item) => item.kind === "number")) assert.ok(core.numericSpec(type, c.key));
+    for (const c of controlsOf(layout).filter((item) => item.kind === "number")) assert.ok(core.numericSpec(SCHEMA, type, c.key));
   }
 });
 

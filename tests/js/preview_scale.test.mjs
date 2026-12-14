@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { loadApp, loadModules, settle } from "./app_stand_in.mjs";
+import { loadApp, loadModules, SCHEMA, settle } from "./app_stand_in.mjs";
 
 const { core, preview } = await loadModules();
 const { open } = await loadApp();
@@ -33,7 +33,7 @@ test("a scaled value is not clamped back to the minimum of its range", () => {
   const data = Uint8ClampedArray.from({ length: 64 }, (_, i) => (i % 4 === 3 ? 255 : i % 8 < 4 ? 60 : 190));
   const image = { data, width: 16, height: 1 };
   const settings = { clarity_radius: 1, clarity_strength: 1, midtone_softness: 0.5 };
-  const at = (scale) => preview.applyPreviewEffect(image, null, settings, "clarity", { scale }).data;
+  const at = (scale) => preview.applyPreviewEffect(image, null, settings, "clarity", { schema: SCHEMA, scale }).data;
   assert.notDeepEqual(at(0.1), at(1));
 });
 
@@ -41,7 +41,7 @@ test("the preview blurs the mask with mask_blur", () => {
   const data = Uint8ClampedArray.from({ length: 64 }, (_, i) => (i % 4 === 3 ? 255 : 0));
   const inverting = { all_curves_json: JSON.stringify({ rgb: [[0, 1], [1, 0]] }), curve_mode: "Linear", mask_blur: 3 };
   const mask = Float32Array.from({ length: 16 }, (_, i) => (i < 8 ? 0 : 1));
-  const got = preview.applyPreviewEffect({ data, width: 16, height: 1 }, mask, inverting, "color_fx_curves").data;
+  const got = preview.applyPreviewEffect({ data, width: 16, height: 1 }, mask, inverting, "color_fx_curves", { schema: SCHEMA }).data;
   const red = Array.from({ length: 16 }, (_, i) => got[i * 4]);
   assert.ok(red[7] > 0 && red[8] < 255 && red[7] < red[8], `no blur at the step: ${red}`);
 });

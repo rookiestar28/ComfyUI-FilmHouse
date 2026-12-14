@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { SCHEMA } from "./app_stand_in.mjs";
+
 const read = (name) => readFile(new URL(`../../${name}`, import.meta.url), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("web/fxmax_ui_core.js"))}`);
 
@@ -19,14 +21,12 @@ test("no notice when nothing was replaced", () => {
   }
 });
 
-test("Python names each node type as the APP does", async () => {
-  const table = (await read("Orion4D_FXMax.py")).match(/^NODE_TITLES = \{$([\s\S]*?)^\}/m)[1];
-  const python = Object.fromEntries([...table.matchAll(/"([^"]+)": "([^"]+)"/g)].map((row) => [row[1], row[2]]));
-  const app = Object.fromEntries(Object.entries(core.APP_LAYOUTS).map(([type, layout]) => [type, layout.appName]));
-  assert.deepEqual(python, app);
+// Python's messages take the same titles from the schema (M4-01).
+test("the APP names each node type by the schema's title", () => {
+  for (const type of Object.keys(SCHEMA.types)) assert.equal(core.appLayout(SCHEMA, type).appName, SCHEMA.types[type].title);
 });
 
 // The notice sits in the first section, so that section has to be open when the APP opens.
 test("every layout opens its first section", () => {
-  for (const [type, layout] of Object.entries(core.APP_LAYOUTS)) assert.equal(layout.sections[0].open, true, type);
+  for (const type of Object.keys(SCHEMA.types)) assert.equal(core.appLayout(SCHEMA, type).sections[0].open, true, type);
 });

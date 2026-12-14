@@ -95,6 +95,16 @@ mask compositing is one shared path.
 - Never rewrite goldens to make an unexplained failure pass.
 - A case that raises on the current code is not a golden; pin it instead.
 
+## 5a. Settings schema snapshot and digests
+
+`fxmax_schema.py` is the only definition of settings. Two records hold it:
+
+- `tests/schema_snapshot.json` is the schema as the route sends it, without the hash; the Node tests load
+  it. After a deliberate change run `scripts/export_schema.py` and review the diff.
+- `BASE_DIGESTS` in `tests/test_settings_schema.py` digests the normalized output over seeded random
+  payloads. It changes only in an item that means to change what a stored workflow renders or writes,
+  with the reason in its implementation record.
+
 ## 6. Known-defect pins
 
 `tests/test_known_defects.py` holds strict `xfail` tests that state the intended behavior and name the

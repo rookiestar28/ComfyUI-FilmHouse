@@ -28,10 +28,6 @@ from harness import load_package
 MANIFEST = "manifest.json"
 # Their noise generators differ from the preview's, so only statistics of them can be compared.
 STOCHASTIC = frozenset({"color_fx_film_grain"})
-# The settings measured in pixels: a preview of another size multiplies them by its scale.
-PIXEL_SETTINGS = frozenset(
-    {"texture_radius", "clarity_radius", "sharpen_radius", "smart_radius", "highpass_radius", "mask_blur", "blur"}
-)
 
 
 def eight_bit(values: np.ndarray) -> np.ndarray:
@@ -129,7 +125,7 @@ def export(loaded, directory: Path) -> int:
         rendered = given
         if scale != 1.0:
             # Every pixel setting, the defaults too: the APP scales the resolved settings.
-            scaled = {k: v * scale if k in PIXEL_SETTINGS else v for k, v in resolved.items()}
+            scaled = {k: v * scale if k in loaded.core.PIXEL_SETTINGS else v for k, v in resolved.items()}
             rendered = golden_cases.node_inputs(loaded, node_type, scaled, preset)
             if loaded.core.resolve_node_settings(*rendered, node_type) != scaled:
                 raise ValueError(f"{node_type} {name}: a range clamps a setting scaled by {scale}")
@@ -170,7 +166,9 @@ def export(loaded, directory: Path) -> int:
     for node_type, name, settings, masked, scale in EXTRA_CASES:
         variant = "mask" if masked else "nomask"
         record(node_type, name, variant, settings, "golden", "rgb_large", "mask_large", scale)
-    (directory / MANIFEST).write_text(json.dumps({"cases": cases}, indent=1), encoding="utf-8")
+    (directory / MANIFEST).write_text(
+        json.dumps({"schema": loaded.schema.payload(), "cases": cases}, indent=1), encoding="utf-8"
+    )
     return len(cases)
 
 

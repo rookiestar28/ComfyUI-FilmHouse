@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { SCHEMA } from "./app_stand_in.mjs";
+
 const source = await readFile(new URL("../../web/fxmax_ui_core.js", import.meta.url), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 
-const radius = core.numericSpec("sharpnessmax", "sharpen_radius"); // 0 - 50, step 0.1
-const seed = core.numericSpec("color_fx_film_grain", "grain_seed"); // 0 - 999999, integer
-const exposure = core.numericSpec("color_fx_dctl_tone_mapper", "exposure"); // -5 - 5
+const radius = core.numericSpec(SCHEMA, "sharpnessmax", "sharpen_radius"); // 0 - 50, step 0.1
+const seed = core.numericSpec(SCHEMA, "color_fx_film_grain", "grain_seed"); // 0 - 999999, integer
+const exposure = core.numericSpec(SCHEMA, "color_fx_dctl_tone_mapper", "exposure"); // -5 - 5
 
 test("the module has no imports", () => {
   assert.doesNotMatch(source, /^\s*import[\s({]/m);
@@ -90,23 +92,23 @@ test("clamp and reject notices name the field and the value", () => {
 });
 
 test("keys shared between node types keep their own range", () => {
-  assert.equal(core.numericSpec("color_fx_css_filters", "contrast").max, 300);
-  assert.equal(core.numericSpec("color_fx_dctl_tone_mapper", "contrast").max, 3);
-  assert.equal(core.numericSpec("color_fx_hsl", "saturation").min, -100);
-  assert.equal(core.numericSpec("color_fx_dctl_tone_mapper", "saturation").min, 0);
-  assert.equal(core.normalizeSettings({}, "color_fx_css_filters").contrast, 100);
-  assert.throws(() => core.numericSpec("color_fx_curves", "contrast"), /No numeric spec/);
+  assert.equal(core.numericSpec(SCHEMA, "color_fx_css_filters", "contrast").max, 300);
+  assert.equal(core.numericSpec(SCHEMA, "color_fx_dctl_tone_mapper", "contrast").max, 3);
+  assert.equal(core.numericSpec(SCHEMA, "color_fx_hsl", "saturation").min, -100);
+  assert.equal(core.numericSpec(SCHEMA, "color_fx_dctl_tone_mapper", "saturation").min, 0);
+  assert.equal(core.normalizeSettings({}, "color_fx_css_filters", SCHEMA).contrast, 100);
+  assert.throws(() => core.numericSpec(SCHEMA, "color_fx_curves", "contrast"), /No numeric spec/);
 });
 
 test("grain motion defaults to Per frame and keeps only the known choices", () => {
-  const motion = (raw) => core.normalizeSettings(raw, "color_fx_film_grain").grain_motion;
+  const motion = (raw) => core.normalizeSettings(raw, "color_fx_film_grain", SCHEMA).grain_motion;
   assert.equal(motion({}), "Per frame");
   assert.equal(motion({ grain_motion: "Static" }), "Static");
   assert.equal(motion({ grain_motion: "sometimes" }), "Per frame");
 });
 
 test("the preview's grain has a mean of zero for every type", () => {
-  for (const type of core.GRAIN_TYPES) {
+  for (const type of SCHEMA.types.color_fx_film_grain.fields.find((f) => f.key === "grain_type").choices) {
     let sum = 0;
     for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) sum += core.filmPreviewNoise(x, y, 0, 7, type);
     assert.ok(Math.abs(sum / 40000) < 0.03, `${type} mean ${sum / 40000}`);

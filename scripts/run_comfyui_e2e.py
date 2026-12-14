@@ -499,6 +499,8 @@ def lane_h1(client: Client, loaded, directories: dict) -> dict:
 
 def lane_h2(client: Client, loaded, directories: dict, h1: dict) -> dict:
     core = loaded.core
+    if client.json("GET", f"{ROUTE_BASE}/schema") != json.loads(json.dumps(loaded.schema.payload())):
+        raise LaneFailure("H2: the schema route does not send the package's schema")
     for node_type in golden_cases.NODE_TYPES:
         listing = client.json("GET", f"{ROUTE_BASE}/presets/{node_type}")
         names = golden_cases.PRESET_NAMES[node_type]
@@ -751,6 +753,8 @@ def prefix_problems(used: dict, token: str, prefix: str = PATH_PREFIX) -> list[s
         # A run without a mask has no mask preview.
         if not item["image"] and "kind=mask" not in item["url"]:
             problems.append(f"{item['url']} answered {item['status']}, not an image")
+    if not any("/orion4d_fxmax/schema" in item["url"] for item in used["requests"]):
+        problems.append("the APP asked for no settings schema")
     missing = {"GET", "POST", "DELETE"} - {item["method"] for item in used["requests"]}
     if missing:
         problems.append(f"the APP sent no {' or '.join(sorted(missing))}")

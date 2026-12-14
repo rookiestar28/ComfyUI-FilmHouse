@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { loadApp, settle } from "./app_stand_in.mjs";
+import { loadApp, SCHEMA, settle } from "./app_stand_in.mjs";
 
 const { core, source, open } = await loadApp();
 
@@ -13,7 +13,7 @@ test("the APP opens for every node type and every control applies", async () => 
   assert.equal(classes.length, 16);
   for (const [comfyClass, type] of classes) {
     const { overlay, node, message } = await open(comfyClass);
-    const layout = core.APP_LAYOUTS[type];
+    const layout = core.appLayout(SCHEMA, type);
     assert.equal(overlay.one("ppx-title").textContent, layout.appName, type);
     assert.equal(overlay.one("ppx-parity").hidden, false, type);
     assert.equal(overlay.one("ppx-empty").hidden, true, type);
@@ -39,7 +39,7 @@ test("the APP opens for every node type and every control applies", async () => 
           input.value = "999999999";
           input.fire("input");
           input.fire("keydown", { key: "Enter" });
-          const max = core.numericSpec(type, control.key).max;
+          const max = core.numericSpec(SCHEMA, type, control.key).max;
           assert.equal(content.one("ppx-notice").textContent, core.clampNotice(control.name ?? control.label, max),
             `${type} ${control.key}`);
         } else if (control.kind === "switch") {
