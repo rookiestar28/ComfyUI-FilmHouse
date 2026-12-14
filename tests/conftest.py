@@ -7,12 +7,28 @@ import sys
 import types
 
 import pytest
-from harness import load_package
+from harness import PACKAGE_NAME, load_package
 
 
 @pytest.fixture(scope="session")
 def loaded(tmp_path_factory):
     return load_package(tmp_path_factory.mktemp("package"))
+
+
+def package_modules() -> dict:
+    return {name: module for name, module in sys.modules.items() if name.split(".")[0] == PACKAGE_NAME}
+
+
+@pytest.fixture(autouse=True)
+def keep_package_modules():
+    # Another copy loaded by a test (`e2e.main`, `load_package`) must not stay in `sys.modules`: tests that
+    # look a module up by name there would get that copy instead of the session's `loaded` one.
+    before = package_modules()
+    yield
+    if before:  # empty only until the first load, which replaces whatever is there
+        for name in package_modules():
+            del sys.modules[name]
+        sys.modules.update(before)
 
 
 @pytest.fixture

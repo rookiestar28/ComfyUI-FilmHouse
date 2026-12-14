@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -185,7 +186,9 @@ def test_package_is_compared_with_a_commit_as_git_compares(tmp_path, loaded):
     assert "__init__.py" in hashes and all(len(value) == 64 for value in hashes.values())
     sample = tmp_path / "package"
     sample.mkdir()
-    committed = (REPO_ROOT / "utils.py").read_bytes().replace(b"\r\n", b"\n")
+    # The committed bytes, from git: the working tree may hold an uncommitted edit of this file.
+    show = ["git", "-C", str(REPO_ROOT), "show", f"{head}:utils.py"]
+    committed = subprocess.run(show, capture_output=True, check=True).stdout.replace(b"\r\n", b"\n")
     (sample / "utils.py").write_bytes(committed.replace(b"\n", b"\r\n"))  # line endings do not count
     assert e2e.differs_from_commit(sample, ["utils.py"], head) == []
     (sample / "utils.py").write_bytes(committed + b"# changed\n")
