@@ -40,6 +40,12 @@ def test_public_node_contract(loaded):
         assert cls.RETURN_NAMES == ("image", "mask")
 
 
+# Without the flag a cached run brings no preview token back (see the guard in the node base class).
+def test_every_node_sends_its_ui_again_on_a_cached_run(loaded):
+    for name, cls in loaded.package.NODE_CLASS_MAPPINGS.items():
+        assert getattr(cls, "HAS_INTERMEDIATE_OUTPUT", False) is True, name
+
+
 def test_import_without_comfyui_server():
     code = "import sys; sys.path.insert(0, 'tests'); import harness; harness.check_import()"
     result = subprocess.run(

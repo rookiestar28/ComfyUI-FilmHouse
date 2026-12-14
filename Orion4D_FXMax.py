@@ -1205,6 +1205,10 @@ class _PresetAppNodeBase:
     RETURN_NAMES = ("image", "mask")
     FUNCTION = "apply"
     CATEGORY = "Orion4D_FXMax/Sharpness"
+    # Guard: a fully cached run sends a node's `ui`, and with it the preview token, again only when the class sets
+    # this flag. Without it the APP keeps the token of the last executed run: after inputs A, B, A it shows B's
+    # frame for a node that is now fed A. That these are not output nodes is no reason to remove it.
+    HAS_INTERMEDIATE_OUTPUT = True
 
     @classmethod
     def VALIDATE_INPUTS(cls, preset, raw_settings=""):

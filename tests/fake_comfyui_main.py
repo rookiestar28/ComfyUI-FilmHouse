@@ -2,10 +2,10 @@
 
 It implements only what the harness uses: startup arguments, loading the node package from
 --base-directory, /system_stats, /object_info, /prompt (with the refusals the lanes look for),
-/history, LoadImage, EmptyLatentImage, SaveImage, a node's `ui` output, its replay when the same
-node runs again on the same inputs, the package's own routes, their /api copies, /view for an input
-file, the package's web directory, a `folder_paths` with the user directory, and IS_CHANGED in the
-cache key. Passing against it says nothing about a real host.
+/history, LoadImage, EmptyLatentImage, SaveImage, a node's `ui` output and, for a class with
+HAS_INTERMEDIATE_OUTPUT, its replay when the node is answered from the cache, the package's own routes,
+their /api copies, /view for an input file, the package's web directory, a `folder_paths` with the user
+directory, and IS_CHANGED in the cache key. Passing against it says nothing about a real host.
 """
 
 from __future__ import annotations
@@ -37,6 +37,59 @@ def load_nodes(package_dir: Path, routes):
     sys.modules["fake_host_pack"] = package
     spec.loader.exec_module(package)
     return package.NODE_CLASS_MAPPINGS
+
+
+def executor(classes: dict, inputs: Path, outputs: Path):
+    """`execute(prompt)`: the `ui` of each node of a prompt, with a cache that lasts as long as the function."""
+    cache: dict = {}
+
+    def signature(prompt: dict, node_id: str) -> str:
+        node = prompt[node_id]
+        values = {
+            name: signature(prompt, value[0]) if isinstance(value, list) else value
+            for name, value in node["inputs"].items()
+        }
+        if node["class_type"] == "LoadImage":
+            values["bytes"] = hashlib.sha256((inputs / values["image"]).read_bytes()).hexdigest()
+        cls = classes.get(node["class_type"])
+        if cls is not None:
+            values["is_changed"] = cls.IS_CHANGED(None, node["inputs"]["preset"], node["inputs"]["raw_settings"])
+        return json.dumps([node_id, node["class_type"], values], sort_keys=True)
+
+    def execute(prompt: dict) -> dict:
+        results: dict = {}
+        saved: dict = {}
+        for node_id, node in prompt.items():
+            values = node["inputs"]
+            if node["class_type"] == "LoadImage":
+                pixels = np.asarray(Image.open(inputs / values["image"]).convert("RGB"), dtype=np.float32) / 255.0
+                results[node_id] = (torch.from_numpy(pixels.copy())[None],)
+            elif node["class_type"] == "SaveImage":
+                source, slot = values["images"]
+                image = results[source][slot][0].numpy()
+                name = f"{values['filename_prefix']}_00001_.png"
+                Image.fromarray(np.clip(255.0 * image, 0, 255).astype(np.uint8)).save(outputs / name)
+                saved[node_id] = {"images": [{"filename": name, "subfolder": "", "type": "output"}]}
+            else:
+                key = signature(prompt, node_id)
+                executed = key not in cache
+                if executed:
+                    instance = classes[node["class_type"]]()
+                    links = {name: results[link[0]][link[1]] for name, link in values.items() if isinstance(link, list)}
+                    cache[key] = instance.apply(
+                        preset=values["preset"], raw_settings=values["raw_settings"], unique_id=node_id, **links
+                    )
+                results[node_id] = cache[key]["result"]
+                # The host's rule when the whole prompt comes from the cache (execution.py:849-856 at ComfyUI
+                # 8211077f): a node that did not execute sends its cached `ui` again only when its class has
+                # HAS_INTERMEDIATE_OUTPUT. Not modeled: a cached node the host does visit sends it whatever the
+                # flag (execution.py:469).
+                flagged = getattr(classes[node["class_type"]], "HAS_INTERMEDIATE_OUTPUT", False)
+                if cache[key]["ui"] and (executed or flagged):
+                    saved[node_id] = cache[key]["ui"]
+        return saved
+
+    return execute
 
 
 def main() -> None:
@@ -82,47 +135,7 @@ def main() -> None:
                 errors[node_id] = {"errors": found}
         return errors
 
-    cache: dict = {}
-
-    def signature(prompt: dict, node_id: str) -> str:
-        node = prompt[node_id]
-        values = {
-            name: signature(prompt, value[0]) if isinstance(value, list) else value
-            for name, value in node["inputs"].items()
-        }
-        if node["class_type"] == "LoadImage":
-            values["bytes"] = hashlib.sha256((inputs / values["image"]).read_bytes()).hexdigest()
-        cls = classes.get(node["class_type"])
-        if cls is not None:
-            values["is_changed"] = cls.IS_CHANGED(None, node["inputs"]["preset"], node["inputs"]["raw_settings"])
-        return json.dumps([node_id, node["class_type"], values], sort_keys=True)
-
-    def execute(prompt: dict) -> dict:
-        results: dict = {}
-        saved: dict = {}
-        for node_id, node in prompt.items():
-            values = node["inputs"]
-            if node["class_type"] == "LoadImage":
-                pixels = np.asarray(Image.open(inputs / values["image"]).convert("RGB"), dtype=np.float32) / 255.0
-                results[node_id] = (torch.from_numpy(pixels.copy())[None],)
-            elif node["class_type"] == "SaveImage":
-                source, slot = values["images"]
-                image = results[source][slot][0].numpy()
-                name = f"{values['filename_prefix']}_00001_.png"
-                Image.fromarray(np.clip(255.0 * image, 0, 255).astype(np.uint8)).save(outputs / name)
-                saved[node_id] = {"images": [{"filename": name, "subfolder": "", "type": "output"}]}
-            else:
-                key = signature(prompt, node_id)
-                if key not in cache:
-                    instance = classes[node["class_type"]]()
-                    links = {name: results[link[0]][link[1]] for name, link in values.items() if isinstance(link, list)}
-                    cache[key] = instance.apply(
-                        preset=values["preset"], raw_settings=values["raw_settings"], unique_id=node_id, **links
-                    )
-                results[node_id] = cache[key]["result"]
-                if cache[key]["ui"]:
-                    saved[node_id] = cache[key]["ui"]
-        return saved
+    execute = executor(classes, inputs, outputs)
 
     @routes.get("/system_stats")
     async def system_stats(request):

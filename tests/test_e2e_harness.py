@@ -10,9 +10,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import fake_comfyui_main
+import golden_cases
 import numpy as np
 import pytest
 from harness import REPO_ROOT
+from PIL import Image
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
@@ -241,6 +244,45 @@ def test_h5_fails_when_a_run_reports_no_token(tmp_path, loaded, monkeypatch):
     monkeypatch.setattr(e2e, "queue_and_wait", lambda client, prompt: {})
     with pytest.raises(e2e.LaneFailure, match="H5: the run reports no preview token.*the second prompt's input"):
         e2e.lane_h5(LatestOnly(), loaded, directories)
+
+
+def a_a_b_a(tmp_path, loaded) -> list:
+    """The tokens the fake host reports for one node: input A, A again, B, A again."""
+    inputs, outputs = tmp_path / "input", tmp_path / "output"
+    for path in (inputs, outputs):
+        path.mkdir()
+    for name, pixels in (("a.png", e2e.input_pixels()), ("b.png", 255 - e2e.input_pixels())):
+        Image.fromarray(pixels, "RGB").save(inputs / name)
+    classes = loaded.package.NODE_CLASS_MAPPINGS
+    class_type = next(name for name, cls in classes.items() if cls.NODE_TYPE == "clarity")
+    preset, raw = golden_cases.node_inputs(loaded, "clarity", {})
+    execute = fake_comfyui_main.executor(classes, inputs, outputs)
+
+    def token_of(name: str):
+        prompt = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": name}},
+            "5": {"class_type": class_type, "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw}},
+            "2": {"class_type": "SaveImage", "inputs": {"images": ["5", 0], "filename_prefix": "aba"}},
+        }
+        entries = execute(prompt).get("5", {}).get("orion4d_fxmax_preview", [])
+        return entries[0]["token"] if entries else None
+
+    return [token_of(name) for name in ("a.png", "a.png", "b.png", "a.png")]
+
+
+def test_a_cached_run_brings_its_token_back(tmp_path, loaded):
+    first, repeated, other, back = a_a_b_a(tmp_path, loaded)
+    assert first and other and first != other
+    assert repeated == first, "a fully cached repeat sends no token: the APP has none after a reload"
+    assert back == first, "A, B, A sends no token: the APP keeps B's frame for a node fed A"
+
+
+def test_the_fake_host_sends_no_cached_ui_without_the_flag(tmp_path, loaded, monkeypatch):
+    for cls in loaded.package.NODE_CLASS_MAPPINGS.values():
+        monkeypatch.setattr(cls, "HAS_INTERMEDIATE_OUTPUT", False, raising=False)
+    first, repeated, other, back = a_a_b_a(tmp_path, loaded)
+    assert first and other
+    assert repeated is None and back is None
 
 
 def used_urls(**changes) -> dict:

@@ -647,7 +647,7 @@ def lane_h4(client: Client, loaded, directories: dict) -> dict:
 
 
 def lane_h5(client: Client, loaded, directories: dict) -> dict:
-    """Two prompts with the same node id: each run's token reads its own preview."""
+    """Two prompts with the same node id: each run's token reads its own preview, and a cached run brings it back."""
     first, second = input_pixels(), 255 - input_pixels()
     for name, pixels in ((INPUT_NAME, first), (SECOND_INPUT_NAME, second)):
         Image.fromarray(pixels, "RGB").save(directories["input"] / name)
@@ -691,7 +691,15 @@ def lane_h5(client: Client, loaded, directories: dict) -> dict:
         found = client.request("GET", f"{ROUTE_BASE}/preview/{'A' * 22}{suffix}")[0]
         if found != 404:
             raise LaneFailure(f"H5: an unknown token answers {found}")
-    return {"node_id": node_id, "tokens_differ": True, "replayed_on_cache_hit": True}
+    # A again after B: the APP must get a token that reads A's frame, or it keeps B's. A host that still holds A's
+    # entry answers from the cache; one that dropped it runs A afresh and reports a new token. Both are right.
+    again = token_of(INPUT_NAME)
+    if again is None or again == other:
+        raise LaneFailure(f"H5: the A, B, A run reports the token {again} (first run {token}, second input {other})")
+    if not np.array_equal(client.png(f"{ROUTE_BASE}/preview/{again}?kind=original"), first):
+        raise LaneFailure("H5: after A, B, A the token does not read the first input")
+    third_run = "replayed" if again == token else "executed"
+    return {"node_id": node_id, "tokens_differ": True, "replayed_on_cache_hit": True, "third_run": third_run}
 
 
 # ---------------------------------------------------------------- lane H6: behind a path prefix
