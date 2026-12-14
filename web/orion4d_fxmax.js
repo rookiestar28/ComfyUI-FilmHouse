@@ -6,7 +6,7 @@ import {
   normalizeCurvePoints, normalizeSettings, numericSpec, previewCacheRoot, previewScale, previewStatusUrl,
   previewToken, rangeLabel, rejectNotice, typeSchema,
   createExactQueue, exactRefusal, previewRenderUrl, scaleLabel, sourceIdentity,
-  detailView, tilePlacement, visibleRegion,
+  detailView, tilePlacement, visibleRegion, actualZoom, zoomLimits, zoomPercent,
   resolutionLabel, resolveEdit, presetLabel, resolvePreviewSource, serverUrl, stepValue,
 } from "./fxmax_ui_core.js";
 import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
@@ -340,6 +340,8 @@ const previewGraph = {
   },
   fromOutside: (node, inputName) => linkInto(node, inputName).outside,
 };
+
+const SIDE_GAP = 18; // canvas pixels between the panes of Side by side
 
 function fitRect(srcW, srcH, dstW, dstH, zoom = 1, panX = 0, panY = 0) {
   const scale = Math.min(dstW / srcW, dstH / srcH) * zoom;
@@ -956,10 +958,20 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   for (const [id, button] of Object.entries(toolButtons)) button.addEventListener("click", () => { tool = id; syncToolbar(); draw(); });
   for (const [id, button] of Object.entries(viewButtons)) button.addEventListener("click", () => { mode = id; syncToolbar(); draw(); });
   fitBtn.addEventListener("click", () => { zoom = 1; panX = 0; panY = 0; draw(); });
+  // The canvas scale of the preview at fit: Side by side fits each picture in its pane.
+  function fitScale() {
+    const width = mode === "side" ? (canvas.width - SIDE_GAP) / 2 : canvas.width;
+    return fitRect(sourceData.width, sourceData.height, width, canvas.height).scale;
+  }
+
+  function zoomedBy(factor) {
+    const { min, max } = sourceData ? zoomLimits(fitScale(), sourceScale) : { min: 0.25, max: 16 };
+    return clamp(zoom * factor, min, max);
+  }
+
   actualBtn.addEventListener("click", () => {
     if (!sourceData) return;
-    const r = fitRect(sourceData.width, sourceData.height, canvas.width, canvas.height, 1, 0, 0);
-    zoom = 1 / r.scale;
+    zoom = actualZoom(fitScale(), sourceScale);
     panX = 0;
     panY = 0;
     draw();
@@ -1023,14 +1035,13 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   }
 
   function drawSideBySide(ctx, dpr) {
-    const gap = 18;
-    const half = (canvas.width - gap) / 2;
+    const half = (canvas.width - SIDE_GAP) / 2;
     const r1 = fitRect(originalCanvas.width, originalCanvas.height, half, canvas.height, zoom, panX, panY);
     const r2 = fitRect(processedCanvas.width, processedCanvas.height, half, canvas.height, zoom, panX, panY);
-    const right = { ...r2, x: half + gap + r2.x };
+    const right = { ...r2, x: half + SIDE_GAP + r2.x };
     detail = detailOf(r1, { width: half, height: canvas.height }); // both panes show the same part
     // Each side keeps to its pane: enlarged, one picture would cover the other.
-    for (const [side, rect, left, label] of [["original", r1, 0, "BEFORE"], ["processed", right, half + gap, "AFTER"]]) {
+    for (const [side, rect, left, label] of [["original", r1, 0, "BEFORE"], ["processed", right, half + SIDE_GAP, "AFTER"]]) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(left, 0, half, canvas.height);
@@ -1133,7 +1144,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       if (mode !== "before") drawChip(ctx, "AFTER", rect, "right", dpr);
       if (mode === "split") drawSplitHandle(ctx, rect, dpr);
     }
-    zoomReadout.textContent = `${Math.round(scale * 100)}%`;
+    zoomReadout.textContent = `${zoomPercent(scale, sourceScale)}%`; // of render pixels
     syncDetail();
     paintBadge();
   }
@@ -1529,7 +1540,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const t = activeTool(e);
     if (t === "zoom" || t === "zoom_out") {
       const oldZoom = zoom;
-      zoom = clamp(zoom * (t === "zoom_out" || e.shiftKey || e.button === 2 ? 0.67 : 1.5), 0.25, 16);
+      zoom = zoomedBy(t === "zoom_out" || e.shiftKey || e.button === 2 ? 0.67 : 1.5);
       panX = (panX - (pos.x - canvas.width / 2)) * (zoom / oldZoom) + (pos.x - canvas.width / 2);
       panY = (panY - (pos.y - canvas.height / 2)) * (zoom / oldZoom) + (pos.y - canvas.height / 2);
       draw();
@@ -1573,7 +1584,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     e.preventDefault();
     const pos = getMouseCanvasPos(e);
     const oldZoom = zoom;
-    zoom = clamp(zoom * (e.deltaY < 0 ? 1.1 : 0.9), 0.25, 16);
+    zoom = zoomedBy(e.deltaY < 0 ? 1.1 : 0.9);
     panX = (panX - (pos.x - canvas.width / 2)) * (zoom / oldZoom) + (pos.x - canvas.width / 2);
     panY = (panY - (pos.y - canvas.height / 2)) * (zoom / oldZoom) + (pos.y - canvas.height / 2);
     draw();

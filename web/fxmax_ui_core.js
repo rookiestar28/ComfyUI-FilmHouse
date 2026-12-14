@@ -635,11 +635,35 @@ export function detailView(rect, previewWidth, source, region, zoom) {
   return rect.w > previewWidth && region.w * region.h <= REGION_MAX_AREA;
 }
 
-// Where the tile of a source region is drawn.
+// Where the tile of a source region is drawn. At one source pixel per canvas pixel it goes on whole pixels:
+// off them the canvas resamples it, and the picture is soft where sharpness is judged.
 export function tilePlacement(region, rect, source) {
   const scaleX = rect.w / source.width;
   const scaleY = rect.h / source.height;
+  if (Math.abs(scaleX - 1) < 0.005 && Math.abs(scaleY - 1) < 0.005) {
+    return { x: Math.round(rect.x) + region.x, y: Math.round(rect.y) + region.y, w: region.w, h: region.h };
+  }
   return { x: rect.x + region.x * scaleX, y: rect.y + region.y * scaleY, w: region.w * scaleX, h: region.h * scaleY };
+}
+
+// ---------------------------------------------------------------- zoom
+
+// `zoom` is relative to fit; `fitScale` is the canvas scale of the preview at fit; `sourceScale` is preview
+// pixels per render pixel. The percentage counts render pixels, not preview pixels: the preview of a large
+// source is downscaled, and counted in its pixels "100%" showed a 4K frame at about a quarter of its size.
+export function zoomPercent(canvasScale, sourceScale) {
+  return Math.round(canvasScale * sourceScale * 100);
+}
+
+// The zoom that shows one render pixel per canvas pixel.
+export function actualZoom(fitScale, sourceScale) {
+  return 1 / (fitScale * sourceScale);
+}
+
+// From a quarter of fit to 16 times fit, widened where that would not reach source 100% or source 400%.
+export function zoomLimits(fitScale, sourceScale) {
+  const actual = actualZoom(fitScale, sourceScale);
+  return { min: Math.min(0.25, actual), max: Math.max(16, 4 * actual) };
 }
 
 // One exact render at a time: a newer request waits for the one in flight and replaces any other that
