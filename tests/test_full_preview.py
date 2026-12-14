@@ -26,7 +26,7 @@ GRAIN = {
     "chromatic_aberration": 3.0,
     "seed": 7,
 }
-RUN_AGAIN = b"Run again for full-resolution view"
+GONE = b"Full resolution no longer stored"
 
 
 def picture(width=W, height=H, seed=261214) -> torch.Tensor:
@@ -168,12 +168,12 @@ def test_the_token_and_the_node_type_are_checked_before_the_region(loaded, previ
     assert get(loaded, f"preview/{'A' * 22}?kind=original&region=x")[0] == 404
 
 
-def test_a_frame_that_was_dropped_asks_for_a_run(loaded, preview_cache, monkeypatch):
+def test_a_frame_that_was_dropped_is_named_as_no_longer_stored(loaded, preview_cache, monkeypatch):
     monkeypatch.setattr(loaded.core, "PREVIEW_FULL_MAX_ITEMS", 1)
     first, second = store(loaded, picture()), store(loaded, picture(), "2")
     assert list(loaded.core._FULL_FRAMES) == [second]
     for status, body in (post(loaded, first, REGION), get(loaded, f"preview/{first}?kind=original&region=0,0,1,1")):
-        assert status == 404 and RUN_AGAIN in body
+        assert status == 404 and GONE in body and b"Run again" not in body
     assert json.loads(get(loaded, f"preview/{first}/status")[1])["full_resolution"] is False
     assert json.loads(get(loaded, "status/2")[1])["full_resolution"] is True
     assert get(loaded, f"preview/{first}?kind=original")[0] == 200

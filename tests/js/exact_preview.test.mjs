@@ -82,17 +82,35 @@ test("without a run there is no exact preview, and the badge says why", async ()
   assert.equal(app.badge(), "Fast · Run once for exact preview");
 });
 
-test("a token the server no longer holds asks for another run", async () => {
+// The status line's sentence for a frame the server released: a queue that changes nothing cannot bring it back.
+const GONE = /no longer holds this run's frame .* A queue that changes nothing reuses the cache/;
+
+test("a token the server no longer holds is named as such, without promising that a queue restores it", async () => {
   const app = await opened({ token: TOKEN, stored: false });
   assert.equal(app.renders().length, 0);
-  assert.equal(app.badge(), "Fast · Run again for exact preview");
+  assert.equal(app.badge(), "Fast · No longer stored");
+  assert.match(app.message(), GONE);
 });
 
-for (const [status, reason] of [[429, "Server busy"], [404, "Run again for exact preview"], [500, "Exact preview failed"]]) {
+test("a source changed since the run still asks for another run: that one executes the node", async () => {
+  const app = await afterRun(fed(), (g) => g.set(3, "image", "b.png"));
+  assert.equal(app.badge(), "Fast · Run again for exact preview");
+  assert.doesNotMatch(app.message(), GONE);
+});
+
+test("a render refused for the node type is not reported as a released frame", async () => {
+  const body = JSON.stringify({ ok: false, error: "Unknown node type." });
+  const app = await opened({ token: TOKEN, render: () => ({ ok: false, status: 404, text: async () => body }) });
+  assert.equal(app.badge(), "Fast · Exact preview failed");
+  assert.doesNotMatch(app.message(), GONE);
+});
+
+for (const [status, reason] of [[429, "Server busy"], [404, "No longer stored"], [500, "Exact preview failed"]]) {
   test(`a render answered ${status} leaves the fast preview and says why`, async () => {
     const app = await opened({ token: TOKEN, render: () => ({ ok: false, status, text: async () => "{}" }) });
     assert.equal(app.renders().length, 1);
     assert.equal(app.badge(), `Fast · ${reason}`);
+    assert.equal(GONE.test(app.message()), status === 404);
   });
 }
 

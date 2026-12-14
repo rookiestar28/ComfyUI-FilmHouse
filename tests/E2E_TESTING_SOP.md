@@ -156,7 +156,10 @@ running ComfyUI and record the result, the frontend version and the renderer (ca
     source larger than 1024 px. Holding an arrow key or dragging sends nothing until release. Without a
     run it says "Run once for exact preview"; after choosing another file in `LoadImage` (or in the mask
     loader) without queueing it says "Run again for exact preview" and the picture stays the new file.
-    Changing controls quickly never shows an older setting's picture afterwards.
+    Changing controls quickly never shows an older setting's picture afterwards. On a source over 1024 px,
+    after the server has released the node's frame (for example once 9 other nodes of this suite have run),
+    "100%" shows "Full resolution no longer stored" (never "Run again"), and the status line says that a queue
+    that changes nothing does not execute the node.
 
 The frontend these rules were read from and the checklist is run with: `comfyui-frontend-package`
 1.60.3, which the approved host pins in `requirements.txt`. Record the version the browser reports.

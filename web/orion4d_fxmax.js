@@ -276,7 +276,14 @@ const BADGE_TITLES = {
   Full: "Rendered by the server at source resolution",
 };
 const FULL_BADGE = "Exact · full resolution";
-const EXACT_FAILURES = { 404: "Run again for exact preview", 429: "Server busy" };
+// Guard: a queue that changes nothing is served from ComfyUI's cache and does not execute the node, so a frame
+// the server released is not stored again by queueing. Do not word these as "Run again".
+const FRAME_GONE = "No longer stored";
+const FRAME_GONE_STATUS = "The server no longer holds this run's frame (released to save memory, or the server "
+  + "restarted). It is stored again the next time this node executes. A queue that changes nothing reuses the "
+  + "cache and does not execute it.";
+// A 404 about the stored frame itself, not about the node type or a frame that was too large to keep.
+const frameGone = (error) => error.status === 404 && !/^(Unknown node type|Too large)/.test(error.message);
 
 // The settings schema, asked for once per page load. A failed request is not kept: the next open asks again.
 let schemaRequest = null;
@@ -1198,7 +1205,12 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       setStatus("Exact preview updated");
       draw();
     },
-    fail: (error) => setPreviewBadge(fastLabel, EXACT_FAILURES[error.status] ?? "Exact preview failed"),
+    fail: (error) => {
+      const gone = frameGone(error);
+      const other = error.status === 429 ? "Server busy" : "Exact preview failed";
+      setPreviewBadge(fastLabel, gone ? FRAME_GONE : other);
+      if (gone) setStatus(FRAME_GONE_STATUS);
+    },
   });
 
   // The two tiles of a view. The original's does not depend on the settings, so it is asked for once.
@@ -1223,7 +1235,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       if (error.status === 404) detailFailure = error.message;
       else detailFailure = error.status === 429 ? "Server busy" : "Full-resolution view failed";
       detailBusy = false;
-      setStatus(detailFailure);
+      setStatus(frameGone(error) ? FRAME_GONE_STATUS : detailFailure);
       paintBadge();
     },
   });
@@ -1241,7 +1253,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
         try {
           processedCanvas = renderPreview();
           originalCanvas = putImageDataOnCanvas(sourceData);
-          setStatus("Local preview updated");
+          setStatus(refusal === FRAME_GONE ? FRAME_GONE_STATUS : "Local preview updated");
           setPreviewBadge(fastLabel, refusal);
           refreshControlsValues({ keepEdits: true });
           draw();
@@ -1705,7 +1717,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     storedUrl = exactUrl ? storedRoot : null;
     tiles = {};
     dropDetailRequest();
-    if (!refusal && !exactUrl) refusal = "Run again for exact preview";
+    if (!refusal && !exactUrl) refusal = FRAME_GONE;
     sourceSize = exactUrl ? await fetchJSON(`${previewStatusUrl(storedRoot)}?t=${stamp}`).catch(() => null) : null;
     schedulePreview();
   }

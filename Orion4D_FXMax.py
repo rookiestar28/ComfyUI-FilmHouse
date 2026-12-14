@@ -825,8 +825,10 @@ def _required_full_frame(token: str, entry: Dict[str, Any]) -> Dict[str, Any]:
     frame = _full_frame(token, entry)
     if frame is None:
         too_large = entry["width"] * entry["height"] > PREVIEW_FULL_MAX_PIXELS
-        reason = "Too large" if too_large else "Run again"
-        raise preset_store.PresetError(f"{reason} for full-resolution view", 404)
+        # Guard: a queue that changes nothing is served from ComfyUI's cache and does not execute the node, so
+        # running again cannot store a released frame. Name the state; do not tell the user to "Run again".
+        reason = "Too large for full-resolution view" if too_large else "Full resolution no longer stored"
+        raise preset_store.PresetError(reason, 404)
     return frame
 
 

@@ -100,11 +100,13 @@ test("a source of the preview's size has no tiles", async () => {
 });
 
 test("a refused region shows the server's reason", async () => {
-  for (const [status, error, shown] of [
-    [404, "Run again for full-resolution view", "Run again for full-resolution view"],
-    [404, "Too large for full-resolution view", "Too large for full-resolution view"],
-    [429, "busy", "Server busy"],
-    [500, "secret", "Full-resolution view failed"],
+  // gone: the status line says that the server released the frame and that queueing alone does not restore it.
+  for (const [status, error, shown, gone] of [
+    [404, "Full resolution no longer stored", "Full resolution no longer stored", true],
+    [404, "No preview is stored for this token.", "No preview is stored for this token.", true],
+    [404, "Too large for full-resolution view", "Too large for full-resolution view", false],
+    [429, "busy", "Server busy", false],
+    [500, "secret", "Full-resolution view failed", false],
   ]) {
     const render = (body) => (JSON.parse(body).region
       ? { ok: false, status, text: async () => JSON.stringify({ ok: false, error }) }
@@ -112,6 +114,8 @@ test("a refused region shows the server's reason", async () => {
     const app = await opened(UHD, { render });
     await app.wheel();
     assert.equal(app.badge(), `Exact 1:960 · ${shown}`);
+    assert.equal(/A queue that changes nothing reuses the cache/.test(app.message()), gone, error);
+    if (!gone) assert.equal(app.message(), shown);
   }
 });
 
