@@ -178,6 +178,23 @@ def test_frames_per_chunk(loaded, management):
         assert host.frames_per_chunk(torch.device("cpu"), 100, 100, 16) == expected
 
 
+def test_cpu_chunks_stay_small(loaded, management):
+    """FIX-5: a CPU batch is cut into chunks of about CPU_CHUNK_BYTES; the GPU and a tight memory are not changed."""
+    host = host_module(loaded)
+    cpu, gpu = torch.device("cpu"), torch.device("cuda")  # a device object only: nothing runs on it
+    assert host.frames_per_chunk(cpu, 2048, 2048, 16) == 1  # 512 MiB a frame
+    assert host.frames_per_chunk(cpu, 1024, 1024, 16) == 2  # 128 MiB a frame
+    assert host.frames_per_chunk(cpu, 64, 64, 16) == 16  # a small frame still batches
+    assert host.frames_per_chunk(cpu, 1024, 1024, 1) == 1
+    assert host.CPU_CHUNK_BYTES == 256 * 1024 * 1024
+    management.free = 0
+    assert host.frames_per_chunk(cpu, 64, 64, 16) == 1  # free memory still bounds it
+    management.free = 1 << 50
+    assert host.frames_per_chunk(gpu, 2048, 2048, 16) == 16  # the GPU branch is unchanged
+    management.free = 3 * 2048 * 2048 * 4 * host.PLANES_PER_PIXEL
+    assert host.frames_per_chunk(gpu, 2048, 2048, 16) == 2  # and still bounded by free memory (80 %)
+
+
 def rows(limit: int, calls: list):
     """A renderer that runs out of memory on the accelerator above `limit` frames."""
 
@@ -238,11 +255,12 @@ def test_both_engines_ask_comfyui_for_devices(loaded, management, node_type):
     assert asked == ["compute", "intermediate"]
 
 
-def test_without_comfyui_everything_is_on_the_cpu_in_one_chunk(loaded, monkeypatch):
+def test_without_comfyui_everything_is_on_the_cpu_in_small_chunks(loaded, monkeypatch):
     monkeypatch.setitem(sys.modules, "comfy", None)
     host = host_module(loaded)
     assert host.compute_device() == host.intermediate_device() == torch.device("cpu")
-    assert host.frames_per_chunk(torch.device("cpu"), 4096, 4096, 64) == 64
+    assert host.frames_per_chunk(torch.device("cpu"), 64, 96, 5) == 5
+    assert host.frames_per_chunk(torch.device("cpu"), 4096, 4096, 64) == 1  # the CPU bound holds here too (FIX-5)
 
 
 def test_the_stand_in_answers_as_a_gpu_host(loaded, monkeypatch):

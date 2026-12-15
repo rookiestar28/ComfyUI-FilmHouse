@@ -1,7 +1,7 @@
 """Where the sharpness engine runs: ComfyUI's devices and free memory, and batch chunking around them.
 
 ComfyUI is imported on use, so the package and its tests work without it: everything then stays on the
-CPU, in one chunk. No effect math lives here.
+CPU, in chunks of the CPU working-set budget. No effect math lives here.
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ CPU = torch.device("cpu")
 # Measured peak: 25 (SharpnessMax, Maximum Stack), plus 3 for the input moved there.
 PLANES_PER_PIXEL = 32
 MEMORY_FRACTION = 0.8
+# Working set of one chunk on the CPU: about what stays in the caches' reach. The GPU is not bound by it.
+CPU_CHUNK_BYTES = 256 * 1024 * 1024
 
 
 def model_management():
@@ -40,12 +42,18 @@ def intermediate_device() -> torch.device:
 
 
 def frames_per_chunk(device: torch.device, height: int, width: int, frames: int) -> int:
-    """How many frames of this size fit in the device's free memory; at least 1."""
+    """How many frames of this size one chunk holds: they fit in the device's free memory, and on the CPU in
+    `CPU_CHUNK_BYTES`; at least 1."""
     management = model_management()
-    if management is None:
-        return max(1, frames)
     frame_bytes = max(1, height * width * 4 * PLANES_PER_PIXEL)
-    fitting = int(management.get_free_memory(device) * MEMORY_FRACTION) // frame_bytes
+    fitting = frames if management is None else int(management.get_free_memory(device) * MEMORY_FRACTION) // frame_bytes
+    # Guard: CPU chunks stay small. Every operation of a chunk walks tensors of all its frames, and a whole batch of
+    # them is far larger than the caches (2 GB of intermediates at 1024 x 1024 x 16), so the work is memory-bound:
+    # batch 16 cost up to 7.7x more per frame than batch 1 (BATCH-1 FIX-5). Do not remove this bound because the CPU
+    # "has plenty of memory": free memory says whether a chunk fits, not how fast it runs. The GPU branch is
+    # unchanged on purpose: there the cost per frame falls with the batch.
+    if device.type == "cpu":
+        fitting = min(fitting, CPU_CHUNK_BYTES // frame_bytes)
     return max(1, min(frames, fitting))
 
 
