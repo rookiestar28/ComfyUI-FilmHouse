@@ -457,6 +457,17 @@ _POISSON_BITS = 12
 _FIXED_POINT = 65536.0
 
 
+def legacy_noise_threads(settings) -> int:
+    """How many frames of a CPU chunk the Legacy noise needs to use all its threads; 1 when Film Grain makes none."""
+    # Guard: a chunk of fewer frames runs the seeded NumPy noise on fewer threads (`workers` below), because the noise
+    # of one frame cannot be split. FIX-5's 256 MiB chunk (one frame at 2048) made Legacy grain at batch 16 up to 2.4x
+    # slower than before it. Do not drop this to save memory: free memory still bounds the chunk.
+    amount = _clamp_float(settings.get("grain_amount", 0.18), 0.18, 0.0, 1.0)
+    if amount <= 1e-8 or settings.get("grain_noise") == "Fast":
+        return 1
+    return MAX_GRAIN_WORKERS
+
+
 def _legacy_noise(batch, grain_type, size, softness, seed, indices):
     """The NumPy noise of each frame of `batch`, made on threads and uploaded to its device."""
     # Guard: this noise must come from the seeded NumPy generators, or saved workflows change grain.

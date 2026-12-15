@@ -49,7 +49,7 @@ from .utils import (
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
 from . import fxmax_schema, preset_store
-from .color_fx_torch import FRAME_AWARE_FX, TORCH_REGISTRY
+from .color_fx_torch import FRAME_AWARE_FX, TORCH_REGISTRY, legacy_noise_threads
 from .preset_store import safe_name as _safe_preset_name
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -1243,8 +1243,11 @@ class _PresetAppNodeBase:
         # in render() below, both engines silently run on the CPU.
         device, out_device = compute_device(), intermediate_device()
 
+        # Film Grain's Legacy noise runs on threads, one frame each: its chunks keep that many frames (FIX-5b).
+        threads = legacy_noise_threads(settings) if self.NODE_TYPE == "color_fx_film_grain" else 1
+
         def chunk_for(frames: int) -> int:
-            return frames_per_chunk(device, h, w, frames)
+            return frames_per_chunk(device, h, w, frames, threads)
 
         mask_b1hw = input_mask = None
         if mask is not None:

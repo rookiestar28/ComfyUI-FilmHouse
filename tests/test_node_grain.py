@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import color_fx_numpy
 import fixtures
 import golden_cases
@@ -50,6 +52,30 @@ def test_later_frames_keep_the_same_grain_distribution(loaded, grain_type):
     first, second = run(loaded, gray, grain_type=grain_type) - gray
     assert second.std().item() == pytest.approx(first.std().item(), rel=0.05)
     assert abs(second.mean().item() - first.mean().item()) <= 0.05 * first.std().item()
+
+
+def test_legacy_grain_asks_for_a_chunk_that_keeps_its_threads(loaded, monkeypatch):
+    """FIX-5b: a CPU chunk of one frame runs the Legacy noise on one thread; the node asks for MAX_GRAIN_WORKERS frames."""
+    torch_fx = sys.modules[f"{loaded.package.__name__}.color_fx_torch"]
+    assert torch_fx.legacy_noise_threads({}) == torch_fx.MAX_GRAIN_WORKERS == 8  # the default is Legacy, amount 0.18
+    assert torch_fx.legacy_noise_threads({"grain_noise": "Legacy", "grain_amount": 1.0}) == 8
+    assert torch_fx.legacy_noise_threads({"grain_noise": "Fast"}) == 1
+    assert torch_fx.legacy_noise_threads({"grain_amount": 0.0}) == 1
+    asked = []
+
+    def spy(device, height, width, count, min_frames=1):
+        asked.append(min_frames)
+        return count
+
+    monkeypatch.setattr(loaded.core, "frames_per_chunk", spy)
+    frames = clip(2)
+    run(loaded, frames)
+    run(loaded, frames, grain_noise="Fast")
+    run(loaded, frames, grain_amount=0.0)
+    node = loaded.node_class("color_fx_hsl")()  # any other node
+    preset, payload = golden_cases.node_inputs(loaded, "color_fx_hsl", {})
+    node.apply(frames, preset, payload)
+    assert asked == [8, 1, 1, 1]
 
 
 def test_grain_motion_is_normalized(loaded):
@@ -127,7 +153,7 @@ def test_fast_grain_is_seeded_and_frame_aware(loaded, grain_type, monkeypatch):
     static = run(loaded, frames, **fast, grain_motion="Static")
     assert torch.equal(static, together[:1].expand_as(static))
     # A chunk starts at its own frame index.
-    monkeypatch.setattr(loaded.core, "frames_per_chunk", lambda device, height, width, count: 2)
+    monkeypatch.setattr(loaded.core, "frames_per_chunk", lambda device, height, width, count, min_frames=1: 2)
     assert torch.equal(run(loaded, frames, **fast), together)
     # The threads of the CPU's math do not change a bit.
     threads = torch.get_num_threads()

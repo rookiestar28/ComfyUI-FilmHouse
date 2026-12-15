@@ -41,9 +41,10 @@ def intermediate_device() -> torch.device:
     return CPU if management is None else management.intermediate_device()
 
 
-def frames_per_chunk(device: torch.device, height: int, width: int, frames: int) -> int:
+def frames_per_chunk(device: torch.device, height: int, width: int, frames: int, min_frames: int = 1) -> int:
     """How many frames of this size one chunk holds: they fit in the device's free memory, and on the CPU in
-    `CPU_CHUNK_BYTES`; at least 1."""
+    `CPU_CHUNK_BYTES`, or in `min_frames` frames if more; at least 1. `min_frames` is for work that needs a
+    number of frames per chunk to run in parallel."""
     management = model_management()
     frame_bytes = max(1, height * width * 4 * PLANES_PER_PIXEL)
     fitting = frames if management is None else int(management.get_free_memory(device) * MEMORY_FRACTION) // frame_bytes
@@ -52,8 +53,9 @@ def frames_per_chunk(device: torch.device, height: int, width: int, frames: int)
     # batch 16 cost up to 7.7x more per frame than batch 1 (BATCH-1 FIX-5). Do not remove this bound because the CPU
     # "has plenty of memory": free memory says whether a chunk fits, not how fast it runs. The GPU branch is
     # unchanged on purpose: there the cost per frame falls with the batch.
+    # A caller that must have several frames per chunk (Film Grain's threads) may raise the CPU bound, never the memory bound.
     if device.type == "cpu":
-        fitting = min(fitting, CPU_CHUNK_BYTES // frame_bytes)
+        fitting = min(fitting, max(CPU_CHUNK_BYTES // frame_bytes, min_frames))
     return max(1, min(frames, fitting))
 
 

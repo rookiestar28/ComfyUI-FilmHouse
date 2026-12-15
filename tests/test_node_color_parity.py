@@ -129,6 +129,6 @@ def test_film_grain_keeps_its_frame_index_across_chunks(loaded, monkeypatch):
     preset, payload = golden_cases.node_inputs(loaded, node_type, {})
     frames = fixtures.tensor("rgb_basic").repeat(5, 1, 1, 1)
     whole = node.apply(frames, preset, payload)["result"][0]
-    monkeypatch.setattr(loaded.core, "frames_per_chunk", lambda device, height, width, count: 2)
+    monkeypatch.setattr(loaded.core, "frames_per_chunk", lambda device, height, width, count, min_frames=1: 2)
     assert torch.equal(node.apply(frames, preset, payload)["result"][0], whole)
     assert not torch.equal(whole[0], whole[2])

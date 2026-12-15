@@ -195,6 +195,23 @@ def test_cpu_chunks_stay_small(loaded, management):
     assert host.frames_per_chunk(gpu, 2048, 2048, 16) == 2  # and still bounded by free memory (80 %)
 
 
+def test_a_caller_may_raise_the_cpu_chunk_to_a_minimum(loaded, management):
+    """FIX-5b: `min_frames` raises the CPU bound (Film Grain's threads), never the free-memory or the GPU bound."""
+    host = host_module(loaded)
+    cpu, gpu = torch.device("cpu"), torch.device("cuda")
+    assert host.frames_per_chunk(cpu, 2048, 2048, 16, 8) == 8  # was 1
+    assert host.frames_per_chunk(cpu, 2048, 2048, 16, min_frames=1) == 1  # the default
+    assert host.frames_per_chunk(cpu, 1024, 1024, 16, 8) == 8  # was 2
+    assert host.frames_per_chunk(cpu, 2048, 2048, 3, 8) == 3  # never more than the frames
+    assert host.frames_per_chunk(cpu, 64, 64, 16, 8) == 16  # a small frame batches as before
+    management.free = 3 * 2048 * 2048 * 4 * host.PLANES_PER_PIXEL
+    assert host.frames_per_chunk(cpu, 2048, 2048, 16, 8) == 2  # free memory (80 %) still bounds it
+    management.free = 0
+    assert host.frames_per_chunk(cpu, 2048, 2048, 16, 8) == 1
+    management.free = 1 << 50
+    assert host.frames_per_chunk(gpu, 2048, 2048, 16, 8) == 16  # the GPU branch ignores it
+
+
 def rows(limit: int, calls: list):
     """A renderer that runs out of memory on the accelerator above `limit` frames."""
 
