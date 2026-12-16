@@ -6,8 +6,9 @@ import {
   normalizeCurvePoints, normalizeSettings, numericSpec, previewCacheRoot, previewScale, previewStatusUrl,
   previewToken, rangeLabel, rejectNotice, storedPreviewToken, typeSchema,
   createExactQueue, exactRefusal, previewRenderUrl, scaleLabel, sourceIdentity,
-  detailView, tilePlacement, visibleRegion, actualZoom, zoomLimits, zoomPercent,
+  detailView, pictureRect, tilePlacement, visibleRegion, actualZoom, zoomLimits, zoomPercent,
   resolutionLabel, resolveEdit, presetFallbackNotice, presetLabel, resolvePreviewSource, serverUrl, stepValue,
+  changedKeys, chipTone, controlKind, presetOrigin, sectionMeta, sectionRuns,
 } from "./fxmax_ui_core.js";
 import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
 
@@ -228,15 +229,18 @@ const ICONS = {
   trash: [2, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
   chevronDown: [2, '<path d="M6 9l6 6 6-6"/>'],
   chevronRight: [2.25, '<path d="M9 6l6 6-6 6"/>'],
-  pan: [1.75, '<path d="M8 13V5a1.5 1.5 0 013 0v6M11 11V4a1.5 1.5 0 013 0v7M14 11V6a1.5 1.5 0 013 0v8c0 4-3 7-6.5 7S5 18.5 4 16l-1.5-3.5a1.5 1.5 0 012.6-1.4L8 14"/>'],
+  pan: [1.8, '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>'],
   zoom: [1.75, '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M11 8.5v5M8.5 11h5"/>'],
   video: [1.75, '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9.5v5l4-2.5z"/>'],
+  image: [1.75, '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 9"/>'],
+  split: [2, '<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>'],
+  spinner: [2.25, '<path d="M12 3a9 9 0 019 9"/>'],
 };
 
-function icon(name, size) {
+function icon(name, size, strokeWidth) {
   const [stroke, shapes] = ICONS[name];
   const span = makeEl("span", "ppx-icon");
-  span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes}</svg>`;
+  span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth ?? stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes}</svg>`;
   return span;
 }
 
@@ -276,6 +280,7 @@ const BADGE_TITLES = {
   Full: "Rendered by the server at source resolution",
 };
 const FULL_BADGE = "Exact · full resolution";
+const WAITING = ["Waiting for a run", "Waiting for an input"]; // the chip while there is no frame (R10)
 // Guard: a queue that changes nothing is served from ComfyUI's cache and does not execute the node, so a frame
 // the server released is not stored again by queueing. Do not word these as "Run again".
 const FRAME_GONE = "No longer stored";
@@ -350,13 +355,6 @@ const previewGraph = {
 
 const SIDE_GAP = 18; // canvas pixels between the panes of Side by side
 
-function fitRect(srcW, srcH, dstW, dstH, zoom = 1, panX = 0, panY = 0) {
-  const scale = Math.min(dstW / srcW, dstH / srcH) * zoom;
-  const w = srcW * scale;
-  const h = srcH * scale;
-  return { x: (dstW - w) / 2 + panX, y: (dstH - h) / 2 + panY, w, h, scale };
-}
-
 function imageDataFromImage(img, maxSize = 1024) {
   const naturalWidth = img.naturalWidth || img.videoWidth;
   const naturalHeight = img.naturalHeight || img.videoHeight;
@@ -392,6 +390,7 @@ function putImageDataOnCanvas(imageData) {
 function createNumberField(label, key, spec, value, { onCommit, onNotice, onAdjust = () => {}, name = label, ariaLabel = name }) {
   const wrap = makeEl("label", "ppx-row ppx-numrow");
   const text = makeEl("span", "ppx-row-label", label);
+  const cell = makeEl("span", "ppx-ctl");
   const hint = makeEl("span", "ppx-range", rangeLabel(spec));
   hint.id = `ppx-range-${key}`;
   const input = document.createElement("input");
@@ -402,7 +401,8 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice, onAdju
   input.autocomplete = "off";
   input.setAttribute("aria-label", ariaLabel);
   input.setAttribute("aria-describedby", hint.id);
-  wrap.append(text, hint, input);
+  cell.append(hint, input);
+  wrap.append(text, cell);
 
   let current = value;
   let editing = false; // an uncommitted edit, including a rejected one still on screen
@@ -415,6 +415,9 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice, onAdju
   function commit(next, clamped) {
     const changed = next !== current;
     show(next);
+    // The amber line stays until the next edit; a preview refresh redraws the value but not the state.
+    if (clamped) input.setAttribute("data-clamped", "true");
+    else input.removeAttribute("data-clamped");
     const notice = clamped ? clampNotice(name, next) : "";
     if (changed) onCommit(next, notice);
     else if (notice) onNotice(notice, "info");
@@ -430,7 +433,7 @@ function createNumberField(label, key, spec, value, { onCommit, onNotice, onAdju
     else input.setAttribute("aria-invalid", "true");
   }
 
-  input.addEventListener("input", () => { editing = true; input.removeAttribute("aria-invalid"); });
+  input.addEventListener("input", () => { editing = true; input.removeAttribute("aria-invalid"); input.removeAttribute("data-clamped"); });
   input.addEventListener("blur", () => { onAdjust(false); if (editing) confirmEdit(true); });
   input.addEventListener("keyup", (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") onAdjust(false); });
   input.addEventListener("keydown", (e) => {
@@ -465,29 +468,54 @@ function createSelect(label, options, value, onChange, ariaLabel = label) {
   select.addEventListener("change", () => onChange(select.value));
   box.append(select, icon("chevronDown", 14));
   wrap.append(makeEl("span", "ppx-row-label", label), box);
-  return { wrap, select };
+  return { wrap, select, setValue: (next) => { select.value = next; } };
 }
 
-// An on/off setting as a two-option switch; the value stays a boolean.
-function createSwitch(label, value, onChange, ariaLabel = label) {
+// R7: a choice of three or fewer options as a trough of keys. The value stays the option's own string.
+function createSegmented(label, options, value, onChange, ariaLabel = label) {
   const wrap = makeEl("div", "ppx-row");
-  const group = makeEl("div", "ppx-switch");
+  const group = makeEl("div", "ppx-segmented");
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", ariaLabel);
-  const buttons = [false, true].map((state) => {
-    const b = makeButton("ppx-switch-option", state ? "On" : "Off");
+  const keys = options.map(([optionValue, text]) => {
+    const b = makeButton("ppx-key", text);
     b.addEventListener("click", () => {
-      set(state);
-      onChange(state);
+      setValue(optionValue);
+      onChange(optionValue);
     });
     group.appendChild(b);
-    return b;
+    return [String(optionValue), b];
   });
-  function set(next) {
-    buttons.forEach((b, index) => b.setAttribute("aria-pressed", String(Boolean(next) === Boolean(index))));
+  function setValue(next) {
+    for (const [optionValue, b] of keys) b.setAttribute("aria-pressed", String(optionValue === String(next)));
   }
-  set(value);
+  setValue(value);
   wrap.append(makeEl("span", "ppx-row-label", label), group);
+  return { wrap, setValue };
+}
+
+// R7: an on/off setting as a toggle switch, with its state in words at the left. The value stays a boolean.
+function createSwitch(label, value, onChange, ariaLabel = label) {
+  const wrap = makeEl("div", "ppx-row");
+  const cell = makeEl("span", "ppx-ctl");
+  const meta = makeEl("span", "ppx-range");
+  const toggle = makeButton("ppx-toggle");
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-label", ariaLabel);
+  toggle.appendChild(makeEl("i"));
+  let on = Boolean(value);
+  function set(next) {
+    on = Boolean(next);
+    toggle.setAttribute("aria-checked", String(on));
+    meta.textContent = on ? "On" : "Off";
+  }
+  toggle.addEventListener("click", () => {
+    set(!on);
+    onChange(on);
+  });
+  set(value);
+  cell.append(meta, toggle);
+  wrap.append(makeEl("span", "ppx-row-label", label), cell);
   return { wrap, set };
 }
 
@@ -520,7 +548,9 @@ function createColorField(label, value, onInput, onAdjust, ariaLabel = label) {
     if (/^#[0-9a-fA-F]{6}$/.test(v)) colorInput.value = v;
     onInput(input.value);
   });
-  wrap.append(makeEl("span", "ppx-row-label", label), colorInput, input);
+  const cell = makeEl("span", "ppx-ctl");
+  cell.append(colorInput, input);
+  wrap.append(makeEl("span", "ppx-row-label", label), cell);
   return { wrap, input, colorInput };
 }
 
@@ -532,7 +562,9 @@ function createCurvesEditor(value, identity, getMode, onChange, onAdjust) {
   const edited = new Set(); // the channels the user changed
   let dragging = -1;
   const wrap = makeEl("div", "ppx-curves");
-  const header = makeEl("div", "ppx-curves-head");
+  // Board 05: a `Channel` row with the list, then the two resets in one row of equal widths, then the editor.
+  const channelRow = makeEl("label", "ppx-row");
+  const channelBox = makeEl("span", "ppx-selectbox");
   const channel = document.createElement("select");
   channel.setAttribute("aria-label", "Curve channel");
   for (const ch of CURVE_CHANNELS) {
@@ -541,16 +573,19 @@ function createCurvesEditor(value, identity, getMode, onChange, onAdjust) {
     opt.textContent = CURVE_LABELS[ch];
     channel.appendChild(opt);
   }
-  const resetChannel = makeButton("ppx-ghost", "Reset channel");
-  const resetAll = makeButton("ppx-ghost", "Reset all");
-  header.append(channel, resetChannel, resetAll);
+  channelBox.append(channel, icon("chevronDown", 14));
+  channelRow.append(makeEl("span", "ppx-row-label", "Channel"), channelBox);
+  const resetChannel = makeButton("ppx-secondary", "Reset channel");
+  const resetAll = makeButton("ppx-secondary", "Reset all");
+  const resetRow = makeEl("div", "ppx-curves-reset");
+  resetRow.append(resetChannel, resetAll);
 
   const canvas = document.createElement("canvas");
-  canvas.width = 280;
-  canvas.height = 280;
+  canvas.width = 296; // the board's editor is 296 x 296 px (the drawing scales with the canvas, none of it is fixed)
+  canvas.height = 296;
   canvas.className = "ppx-curves-canvas";
   const hint = makeEl("div", "ppx-curves-hint", "Click to add • drag points • double-click a point to delete");
-  wrap.append(header, canvas, hint);
+  wrap.append(channelRow, resetRow, canvas, hint);
 
   let commitTimer = null;
   function emit(immediate = false) {
@@ -587,7 +622,7 @@ function createCurvesEditor(value, identity, getMode, onChange, onAdjust) {
   }
   function drawGrid(ctx, w, h) {
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = APP_TOKENS.field;
+    ctx.fillStyle = APP_TOKENS.well;
     ctx.fillRect(0, 0, w, h);
     ctx.lineWidth = 1;
     ctx.strokeStyle = "rgba(255,255,255,.055)";
@@ -740,6 +775,10 @@ function forceComfyRefreshAfterPresetSave(node) {
 
 function makeOverlay() {
   const overlay = makeEl("div", "ppx-overlay");
+  // R11: a browser without backdrop blur gets the solid glass fill.
+  if (!globalThis.CSS?.supports?.("backdrop-filter", "blur(1px)") && !globalThis.CSS?.supports?.("-webkit-backdrop-filter", "blur(1px)")) {
+    overlay.classList.add("ppx-solid-glass");
+  }
   for (const [name, value] of Object.entries(APP_TOKENS)) {
     overlay.style.setProperty(`--ppx-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value);
   }
@@ -785,22 +824,24 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   hideRawSettingsWidget(node);
   const overlay = makeOverlay();
   const panel = makeEl("div", "ppx-panel");
-  const header = makeEl("header", "ppx-header");
-  const appIcon = icon(layout.icon, 20);
-  appIcon.classList.add("ppx-app-icon");
-  const fullBtn = makeButton("ppx-iconbtn", "", "fullscreen", 18);
-  const closeBtn = makeButton("ppx-iconbtn", "", "close", 18);
+  const header = makeEl("header", "ppx-header ppx-glass");
+  const tile = makeEl("span", "ppx-tile");
+  tile.appendChild(icon(layout.icon, 18, 1.8));
+  const fullBtn = makeButton("ppx-iconbtn", "", "fullscreen", 16);
+  const closeBtn = makeButton("ppx-iconbtn", "", "close", 16);
   const nameButton = (b, name) => { b.title = name; b.setAttribute("aria-label", name); };
   nameButton(fullBtn, "Full screen");
   nameButton(closeBtn, "Close");
-  header.append(appIcon, makeEl("h1", "ppx-title", layout.appName), makeEl("span", "ppx-chip", `Node #${node.id}`),
-    makeEl("span", "ppx-category", layout.category), makeEl("span", "ppx-spacer"), fullBtn, closeBtn);
+  const titles = makeEl("div", "ppx-titles");
+  titles.append(makeEl("h1", "ppx-title", layout.appName), makeEl("span", "ppx-category", `Node #${node.id} · ${layout.category}`));
+  header.append(tile, titles, makeEl("span", "ppx-spacer"), fullBtn, closeBtn);
 
-  const body = makeEl("div", "ppx-body");
   const sidebar = makeEl("aside", "ppx-sidebar");
   const main = makeEl("main", "ppx-main");
 
-  const toolbar = makeEl("div", "ppx-toolbar");
+  const toolbar = makeEl("div", "ppx-toolbar ppx-glass");
+  toolbar.setAttribute("role", "toolbar");
+  toolbar.setAttribute("aria-label", "Preview");
   const group = (name, className, buttons) => {
     const wrap = makeEl("div", className);
     wrap.setAttribute("role", "group");
@@ -808,46 +849,70 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     wrap.append(...buttons);
     return wrap;
   };
-  const toolButtons = { pan: makeButton("ppx-segment", "Pan", "pan", 15), zoom: makeButton("ppx-segment", "Zoom", "zoom", 15) };
-  toolButtons.pan.title = "Temporary shortcut: hold Space";
-  toolButtons.zoom.title = "Click = zoom in; hold Alt = zoom out";
+  // The tool keys are icons; their words stay in the page for screen readers and for the title.
+  const toolButtons = { pan: makeButton("ppx-segment ppx-tool", "", "pan", 16), zoom: makeButton("ppx-segment ppx-tool", "", "zoom", 16) };
+  toolButtons.pan.append(makeEl("span", "ppx-sr", "Pan"));
+  toolButtons.zoom.append(makeEl("span", "ppx-sr", "Zoom"));
+  toolButtons.pan.title = "Pan. Temporary shortcut: hold Space";
+  toolButtons.zoom.title = "Zoom. Click = zoom in; hold Alt = zoom out";
   const fitBtn = makeButton("ppx-ghost", "Fit");
   const actualBtn = makeButton("ppx-ghost", "100%");
   const zoomReadout = makeEl("span", "ppx-zoom", "—");
+  const setZoomText = (text) => {
+    zoomReadout.textContent = text;
+    zoomReadout.dataset.empty = String(text === "—");
+  };
+  setZoomText("—");
   const viewButtons = Object.fromEntries([["before", "Before"], ["after", "After"], ["split", "Split"], ["side", "Side by side"]]
     .map(([id, text]) => [id, makeButton("ppx-segment ppx-view", text)]));
   viewButtons.split.title = "Drag the vertical divider to move the comparison split";
   toolbar.append(group("Tool", "ppx-segmented", Object.values(toolButtons)), group("Zoom level", "ppx-zoombuttons", [fitBtn, actualBtn]),
-    zoomReadout, makeEl("span", "ppx-spacer"), group("View", "ppx-segmented", Object.values(viewButtons)));
+    zoomReadout, makeEl("span", "ppx-divider"), group("View", "ppx-segmented", Object.values(viewButtons)));
 
   const stage = makeEl("div", "ppx-stage");
   const canvas = document.createElement("canvas");
+  // The comparison marks are page elements over the canvas, so they can be glass; the canvas still takes every
+  // pointer event and finds the split by position.
+  const labelBefore = makeEl("span", "ppx-compare ppx-glass", "Before");
+  const labelAfter = makeEl("span", "ppx-compare ppx-glass", "After");
+  const splitLine = makeEl("span", "ppx-split-line");
+  const splitHandle = makeEl("span", "ppx-split-handle ppx-glass");
+  splitHandle.appendChild(icon("split", 14));
+  const marks = [labelBefore, labelAfter, splitLine, splitHandle];
+  for (const mark of marks) {
+    mark.hidden = true;
+    mark.setAttribute("aria-hidden", "true");
+  }
   const card = makeEl("div", "ppx-empty");
-  const cardIcon = icon("video", 24);
-  cardIcon.classList.add("ppx-empty-icon");
+  const cardIcon = makeEl("span", "ppx-empty-icon");
+  cardIcon.appendChild(icon("video", 22));
   const cardTitle = makeEl("h2");
   const cardText = makeEl("p", "ppx-empty-text");
   const cardNote = makeEl("p", "ppx-empty-note");
   card.append(cardIcon, cardTitle, cardText, cardNote);
   card.hidden = true;
-  stage.append(canvas, card);
+  stage.append(canvas, ...marks, card, toolbar);
 
   const status = makeEl("div", "ppx-status");
   const sourceRow = makeEl("div", "ppx-source");
+  const sourceIcon = makeEl("span", "ppx-source-icon");
   const sourceLabel = makeEl("span", "ppx-source-label");
-  const sourceBadge = makeEl("span", "ppx-source-badge");
-  sourceRow.append(makeEl("span", "ppx-source-dot"), sourceLabel, sourceBadge);
+  const sourceBadge = makeEl("span", "ppx-source-badge ppx-chip");
+  sourceRow.append(sourceIcon, sourceLabel, sourceBadge);
   sourceRow.hidden = true;
   const resolution = makeEl("span", "ppx-resolution");
+  const spinner = makeEl("span", "ppx-spinner");
+  const spinnerIcon = icon("spinner", 14);
+  spinner.appendChild(spinnerIcon);
+  spinner.hidden = true;
   const message = makeEl("span", "ppx-message", "Loading…");
-  const parity = makeEl("span", "ppx-parity");
+  const parity = makeEl("span", "ppx-parity ppx-chip");
   parity.setAttribute("role", "note");
   parity.hidden = true;
-  status.append(sourceRow, resolution, makeEl("span", "ppx-spacer"), message, parity);
-  main.append(toolbar, stage, status);
+  status.append(sourceRow, resolution, makeEl("span", "ppx-spacer"), spinner, message, parity);
+  main.append(stage, status);
 
-  body.append(sidebar, main);
-  panel.append(header, body);
+  panel.append(header, sidebar, main);
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
 
@@ -895,6 +960,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   let altDown = false;
   let displayRect = null;
   let isDirty = false;
+  let spinning = null; // the spinner's animation while a full-resolution view renders
+  let stored = null; // the selected preset's saved settings, normalized: what a closed section's Changed chip compares to
+  const sectionViews = []; // {section, head, changed, items, setOpen} of each section
   let keyboardFocus = false;
   const controls = [];
   const notices = createNoticeBoard();
@@ -914,6 +982,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     setPresetModified(node, isDirty);
     presetBlock.classList.toggle("dirty", isDirty);
     presetState.textContent = isDirty ? "Modified" : "Saved";
+    presetState.dataset.tone = isDirty ? "warn" : "ok";
     node.setDirtyCanvas?.(true, true);
     app.graph?.setDirtyCanvas?.(true, true);
   }
@@ -924,21 +993,33 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     notices.clear();
     embedState(presetName);
     setPresetDirty(true);
+    refreshChanged();
     schedulePreview();
   }
 
   function setStatus(text) {
     message.textContent = text;
     message.title = text;
+    const busy = text === "Rendering full resolution…";
+    spinner.hidden = !busy;
+    if (busy && !spinning && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      spinning = spinnerIcon.animate?.([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+        { duration: 900, iterations: Infinity }) ?? null;
+    } else if (!busy && spinning) {
+      spinning.cancel();
+      spinning = null;
+    }
   }
 
   // Where the previewed frame comes from. It stays while the message beside it changes.
-  function setSource({ tone, label, badge }) {
+  function setSource({ tone, label, badge, video = false }) {
     sourceRow.hidden = false;
     sourceRow.dataset.tone = tone;
+    sourceIcon.replaceChildren(icon(video ? "video" : "image", 16));
     sourceLabel.textContent = label;
     sourceLabel.title = label;
     sourceBadge.textContent = badge;
+    sourceBadge.dataset.tone = { approximate: "warn", cached: "info", fallback: "warn", none: "none" }[tone] || "ok";
   }
 
   function showEmpty(state) {
@@ -968,7 +1049,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   // The canvas scale of the preview at fit: Side by side fits each picture in its pane.
   function fitScale() {
     const width = mode === "side" ? (canvas.width - SIDE_GAP) / 2 : canvas.width;
-    return fitRect(sourceData.width, sourceData.height, width, canvas.height).scale;
+    return pictureRect(sourceData.width, sourceData.height, width, canvas.height).scale;
   }
 
   function zoomedBy(factor) {
@@ -985,76 +1066,71 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   });
 
   // An image on the dotted ground, with rounded corners and a faint outline.
+  // Guard: `rect` is the picture's one snapped rectangle (pictureRect), and the picture, the tile, the clip, the ring, the
+  // labels and the split line all use it, as the board's CSS outline sits on whole pixels. A fractional rectangle makes
+  // a 1 px ring spread over two rows (blurred, brighter on one side), and an image painted into it under a snapped clip
+  // leaves its outermost row partly covered, so the outline reads dark on bright pictures.
+  // Drawing at `rect.x + dpr / 2` unsnapped looks the same on screen but fails the pixel check of the frame.
   function drawFramed(ctx, rect, dpr, paint) {
+    const { x: x0, y: y0, w, h } = rect;
     ctx.save();
-    roundedRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 4 * dpr);
+    roundedRectPath(ctx, x0, y0, w, h, 4 * dpr);
     ctx.clip();
     paint();
     ctx.restore();
     ctx.save();
-    ctx.strokeStyle = "rgba(255,255,255,.1)";
+    ctx.strokeStyle = APP_TOKENS.ringWell;
     ctx.lineWidth = dpr;
-    roundedRectPath(ctx, rect.x + dpr / 2, rect.y + dpr / 2, rect.w - dpr, rect.h - dpr, 4 * dpr);
+    roundedRectPath(ctx, x0 + dpr / 2, y0 + dpr / 2, w - dpr, h - dpr, 4 * dpr);
     ctx.stroke();
     ctx.restore();
   }
 
-  function drawChip(ctx, text, rect, side, dpr) {
-    ctx.save();
-    ctx.font = `600 ${11 * dpr}px Inter, system-ui, sans-serif`;
-    const w = ctx.measureText(text).width + 16 * dpr;
-    const h = 21 * dpr;
-    const x = side === "right" ? rect.x + rect.w - 12 * dpr - w : rect.x + 12 * dpr;
-    const y = rect.y + 12 * dpr;
-    ctx.fillStyle = "rgba(12,13,16,.72)";
-    roundedRectPath(ctx, x, y, w, h, 6 * dpr);
-    ctx.fill();
-    ctx.fillStyle = APP_TOKENS.text;
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, x + 8 * dpr, y + h / 2);
-    ctx.restore();
+  // The comparison marks sit over the picture as page elements; `rect` is the picture's rectangle in canvas pixels.
+  function putLabel(element, rect, side) {
+    const dpr = window.devicePixelRatio || 1;
+    element.hidden = false;
+    element.style.top = `${rect.y / dpr + 12}px`;
+    if (side === "right") {
+      element.style.left = "auto";
+      element.style.right = `${(canvas.width - rect.x - rect.w) / dpr + 12}px`;
+    } else {
+      element.style.right = "auto";
+      element.style.left = `${rect.x / dpr + 12}px`;
+    }
   }
 
-  function drawSplitHandle(ctx, rect, dpr) {
-    const x = rect.x + rect.w * split;
-    const y = clamp(rect.y + rect.h / 2, 16 * dpr, Math.max(16 * dpr, canvas.height - 16 * dpr));
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,.4)";
-    ctx.shadowBlur = 4 * dpr;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(x - dpr, rect.y, 2 * dpr, rect.h);
-    ctx.beginPath();
-    ctx.arc(x, y, 16 * dpr, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = APP_TOKENS.panel;
-    ctx.lineWidth = 1.5 * dpr;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (const direction of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(x + direction * 3 * dpr, y - 3.5 * dpr);
-      ctx.lineTo(x + direction * 6.5 * dpr, y);
-      ctx.lineTo(x + direction * 3 * dpr, y + 3.5 * dpr);
-      ctx.stroke();
-    }
-    ctx.restore();
+  function putSplit(rect) {
+    const dpr = window.devicePixelRatio || 1;
+    const x = (rect.x + rect.w * split) / dpr;
+    const y = clamp(rect.y + rect.h / 2, 16 * dpr, Math.max(16 * dpr, canvas.height - 16 * dpr)) / dpr;
+    splitLine.hidden = false;
+    splitLine.style.left = `${x - 1}px`;
+    splitLine.style.top = `${rect.y / dpr}px`;
+    splitLine.style.height = `${rect.h / dpr}px`;
+    splitHandle.hidden = false;
+    splitHandle.style.left = `${x - 16}px`;
+    splitHandle.style.top = `${y - 16}px`;
+  }
+
+  function hideMarks() {
+    for (const mark of marks) mark.hidden = true;
   }
 
   function drawSideBySide(ctx, dpr) {
     const half = (canvas.width - SIDE_GAP) / 2;
-    const r1 = fitRect(originalCanvas.width, originalCanvas.height, half, canvas.height, zoom, panX, panY);
-    const r2 = fitRect(processedCanvas.width, processedCanvas.height, half, canvas.height, zoom, panX, panY);
-    const right = { ...r2, x: half + SIDE_GAP + r2.x };
+    const r1 = pictureRect(originalCanvas.width, originalCanvas.height, half, canvas.height, zoom, panX, panY);
+    const r2 = pictureRect(processedCanvas.width, processedCanvas.height, half, canvas.height, zoom, panX, panY);
+    const right = { ...r2, x: Math.round(half + SIDE_GAP + r2.x) }; // the pane's offset can be half a pixel: keep the one-snapped-rectangle rule
     detail = detailOf(r1, { width: half, height: canvas.height }); // both panes show the same part
     // Each side keeps to its pane: enlarged, one picture would cover the other.
-    for (const [side, rect, left, label] of [["original", r1, 0, "BEFORE"], ["processed", right, half + SIDE_GAP, "AFTER"]]) {
+    for (const [side, rect, left] of [["original", r1, 0], ["processed", right, half + SIDE_GAP]]) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(left, 0, half, canvas.height);
       ctx.clip();
       drawFramed(ctx, rect, dpr, () => paintSide(ctx, side, rect));
-      drawChip(ctx, label, rect, "left", dpr);
+      putLabel(side === "original" ? labelBefore : labelAfter, rect, "left");
       ctx.restore();
     }
     return r1.scale;
@@ -1124,9 +1200,10 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     ctx.clearRect(0, 0, canvas.width, canvas.height); // the dotted ground is the stage behind
     displayRect = null;
     detail = null;
+    hideMarks();
 
     if (!originalCanvas || !processedCanvas) {
-      zoomReadout.textContent = "—";
+      setZoomText("—");
       return;
     }
 
@@ -1135,7 +1212,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     if (mode === "side") {
       scale = drawSideBySide(ctx, dpr);
     } else {
-      const rect = fitRect(originalCanvas.width, originalCanvas.height, canvas.width, canvas.height, zoom, panX, panY);
+      const rect = pictureRect(originalCanvas.width, originalCanvas.height, canvas.width, canvas.height, zoom, panX, panY);
       displayRect = rect;
       scale = rect.scale;
       detail = detailOf(rect, canvas);
@@ -1147,11 +1224,11 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
         ctx.clip();
         paintSide(ctx, "original", rect);
       });
-      if (mode !== "after") drawChip(ctx, "BEFORE", rect, "left", dpr);
-      if (mode !== "before") drawChip(ctx, "AFTER", rect, "right", dpr);
-      if (mode === "split") drawSplitHandle(ctx, rect, dpr);
+      if (mode !== "after") putLabel(labelBefore, rect, "left");
+      if (mode !== "before") putLabel(labelAfter, rect, "right");
+      if (mode === "split") putSplit(rect);
     }
-    zoomReadout.textContent = `${zoomPercent(scale, sourceScale)}%`; // of render pixels
+    setZoomText(`${zoomPercent(scale, sourceScale)}%`); // of render pixels
     syncDetail();
     paintBadge();
   }
@@ -1184,10 +1261,15 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   function showBadge(label, reason = "") {
     const kind = label === FULL_BADGE ? "Full" : label.split(" ")[0];
     parity.textContent = reason ? `${label} · ${reason}` : label;
-    parity.dataset.kind = label.startsWith("Exact") ? "exact" : "fast";
+    parity.dataset.tone = WAITING.includes(label) ? "info" : chipTone(label, reason);
+    parity.hidden = false;
+    if (!BADGE_TITLES[kind]) {
+      parity.removeAttribute("title");
+      parity.removeAttribute("aria-label");
+      return;
+    }
     parity.title = BADGE_TITLES[kind];
     parity.setAttribute("aria-label", `${parity.textContent}: ${BADGE_TITLES[kind]}`);
-    parity.hidden = false;
   }
 
   async function pictureOf(response) {
@@ -1275,7 +1357,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       if (c.kind === "number") {
         if (!keepEdits || !c.isEditing()) c.show(state[c.key]);
       } else if (c.kind === "select") {
-        c.select.value = String(state[c.key]);
+        c.setValue(String(state[c.key]));
       } else if (c.kind === "switch") {
         c.set(state[c.key]);
       } else if (c.kind === "color") {
@@ -1307,7 +1389,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
         onAdjust: setAdjusting,
       });
     } else if (kind === "select") {
-      built = createSelect(label, item.options, state[key], set, ariaLabel);
+      const create = controlKind(item) === "segmented" ? createSegmented : createSelect;
+      built = create(label, item.options, state[key], set, ariaLabel);
     } else if (kind === "switch") {
       built = createSwitch(label, state[key], set, ariaLabel);
     } else if (kind === "color") {
@@ -1317,19 +1400,69 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       const identity = typeSchema(schema, nodeType).fields.find((f) => f.key === key).default;
       const editor = createCurvesEditor(state[key], identity, mode, set, setAdjusting);
       const wrap = makeEl("div", "ppx-curves-block");
-      wrap.append(makeEl("span", "ppx-row-label", label), editor.wrap);
+      // Board 05 draws no label above the editor: the group is named for assistive technology only.
+      wrap.setAttribute("role", "group");
+      wrap.setAttribute("aria-label", ariaLabel);
+      wrap.append(editor.wrap);
       built = { wrap, editor };
     }
     controls.push({ kind, key, ...built });
     return built.wrap;
   }
 
+  // R5: a closed section says when one of its settings differs from the selected preset's saved value.
+  function refreshChanged() {
+    for (const view of sectionViews) {
+      const differs = changedKeys(state, stored, view.items.map(({ key }) => key)).length > 0;
+      view.changed.hidden = view.isOpen() || !differs;
+    }
+  }
+
+  // R6: an open section is a card; consecutive closed sections share one. Moving the nodes keeps their listeners; a
+  // header that had the keyboard focus gets it back.
+  function regroup(focus = null) {
+    const runs = sectionRuns(sectionViews.map((view) => view.isOpen()));
+    const nodes = [presetBlock];
+    let run = null;
+    sectionViews.forEach((view, i) => {
+      view.box.dataset.run = runs[i];
+      if (runs[i] === "open") {
+        nodes.push(view.box);
+        return;
+      }
+      if (runs[i] === "first" || runs[i] === "only") {
+        run = makeEl("div", "ppx-card ppx-run");
+        nodes.push(run);
+      }
+      run.appendChild(view.box);
+    });
+    scroll.replaceChildren(...nodes);
+    focus?.focus?.();
+  }
+
   // Sections open or closed as the user leaves them, while the APP is open.
-  function buildSection({ id, title, open, controls: items }) {
+  function buildSection(section) {
+    const { id, title, open, controls: items } = section;
     const box = makeEl("section", "ppx-section");
+    // R28: board 01 draws `general` as a group card with its title only. It never collapses: no chevron, no meta, no
+    // disclosure button, and no stored open or closed state applies to it. Every other section is a disclosure (R6).
+    if (id === "general") {
+      const heading = makeEl("h2", "ppx-section-title ppx-group-title", title);
+      const body = makeEl("div", "ppx-section-body");
+      body.id = `ppx-section-${id}`;
+      const note = makeEl("p", "ppx-notice");
+      notices.add(id, note);
+      body.append(...items.map((item) => buildControl(id, item)), note);
+      box.append(heading, body);
+      sectionViews.push({ box, items, changed: makeEl("span", "ppx-chip ppx-changed"), isOpen: () => true });
+      return box;
+    }
     const head = makeButton("ppx-section-head", "", "chevronRight", 14);
-    const meta = makeEl("span", "ppx-section-meta", `${items.length} setting${items.length === 1 ? "" : "s"}`);
-    head.append(makeEl("span", "ppx-section-title", title), makeEl("span", "ppx-spacer"), meta);
+    const meta = makeEl("span", "ppx-section-meta");
+    const changed = makeEl("span", "ppx-chip ppx-changed", "Changed");
+    changed.dataset.tone = "warn";
+    changed.hidden = true;
+    head.append(makeEl("span", "ppx-section-title", title), changed, makeEl("span", "ppx-spacer"), meta);
     const content = makeEl("div", "ppx-section-body");
     content.id = `ppx-section-${id}`;
     head.setAttribute("aria-controls", content.id);
@@ -1339,11 +1472,16 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const setOpen = (next) => {
       head.setAttribute("aria-expanded", String(next));
       content.hidden = !next;
-      meta.hidden = next;
+      meta.textContent = sectionMeta(section, next);
     };
-    head.addEventListener("click", () => setOpen(content.hidden));
+    head.addEventListener("click", () => {
+      setOpen(content.hidden);
+      refreshChanged();
+      regroup(head);
+    });
     setOpen(open);
     box.append(head, content);
+    sectionViews.push({ box, items, changed, isOpen: () => !content.hidden });
     return box;
   }
 
@@ -1353,6 +1491,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       // A substitute goes under its own name, and the APP says which preset was missing.
       presetName = payload.fallback ? payload.substituted : payload.name || name;
       state = normalizeSettings(payload.settings, nodeType, schema);
+      stored = { ...state };
       presetSelect.value = presetName;
       syncDeleteButton();
       node.__o4dFxMaxAppIsWritingPreset = true;
@@ -1362,6 +1501,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       notices.clear();
       refreshControlsValues();
       setPresetDirty(false);
+      refreshChanged();
       schedulePreview();
       setStatus(`Preset loaded: ${presetName}`);
       if (payload.fallback) showPresetFallback(name);
@@ -1392,6 +1532,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     presetName = selected && presets.includes(selected) ? selected : (presets.includes(presetName) ? presetName : presets[0]);
     presetSelect.value = presetName;
     syncDeleteButton();
+    presetMeta.textContent = presetOrigin(sources, presets, presetName);
   }
 
   // Only a preset of the user's can be deleted. A server that reports no sources decides by itself.
@@ -1400,34 +1541,37 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     deleteBtn.title = deleteBtn.disabled ? "Built-in presets cannot be deleted" : "";
   }
 
-  const presetBlock = makeEl("div", "ppx-preset");
+  const presetBlock = makeEl("div", "ppx-preset ppx-card");
   const presetHead = makeEl("div", "ppx-preset-head");
   const presetTitle = makeEl("label", "ppx-preset-title", "Preset");
   presetTitle.htmlFor = "ppx-preset-select";
-  const presetState = makeEl("span", "ppx-preset-state", "Saved");
-  presetHead.append(presetTitle, presetState);
+  const presetState = makeEl("span", "ppx-preset-state ppx-chip", "Saved");
+  presetState.dataset.tone = "ok";
+  const presetMeta = makeEl("span", "ppx-preset-meta");
+  presetHead.append(presetTitle, presetState, makeEl("span", "ppx-spacer"), presetMeta);
   const presetBox = makeEl("span", "ppx-selectbox");
   const presetSelect = document.createElement("select");
   presetSelect.id = "ppx-preset-select";
   presetSelect.addEventListener("change", () => loadPresetIntoUI(presetSelect.value));
-  presetBox.append(presetSelect, icon("chevronDown", 16));
+  presetBox.append(presetSelect, icon("chevronDown", 14));
 
   const manage = makeEl("div", "ppx-manage");
-  const newBtn = makeButton("ppx-secondary", "New", "plus", 14);
-  const saveBtn = makeButton("ppx-secondary", "Save", "save", 14);
-  const deleteBtn = makeButton("ppx-secondary", "Delete", "trash", 14);
+  const newBtn = makeButton("ppx-secondary", "New");
+  const saveBtn = makeButton("ppx-secondary", "Save");
+  const deleteBtn = makeButton("ppx-secondary ppx-destructive", "Delete");
   manage.append(newBtn, saveBtn, deleteBtn);
   presetBlock.append(presetHead, presetBox, manage);
 
   const scrollArea = makeEl("div", "ppx-scrollarea");
   const scroll = makeEl("div", "ppx-scroll");
-  scroll.append(...layout.sections.map(buildSection));
+  layout.sections.forEach(buildSection);
+  regroup();
   scrollArea.appendChild(scroll);
 
   const footer = makeEl("div", "ppx-footer");
   const saveClose = makeButton("ppx-primary", "Save & close");
-  footer.append(saveClose, makeEl("p", null, "Saves the JSON preset and syncs the node"));
-  sidebar.append(presetBlock, scrollArea, footer);
+  footer.append(makeEl("p", null, "Saves the JSON preset and syncs the node"), saveClose);
+  sidebar.append(scrollArea, footer);
 
   function chooseSaveTargetName(actionLabel = "Save") {
     if (!isDirty) return presetName;
@@ -1448,11 +1592,13 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     }
     const payload = await savePreset(nodeType, targetName, state);
     presetName = payload.name;
+    stored = normalizeSettings(state, nodeType, schema);
     await refreshPresetList(payload.name);
     setWidgetValue(node, "preset", payload.name);
     embedState(payload.name);
     forceComfyRefreshAfterPresetSave(node);
     setPresetDirty(false);
+    refreshChanged();
     setStatus(`Preset saved: ${payload.name}. Queue the workflow to render with the updated JSON.`);
     if (closeAfter) overlay.remove();
   }
@@ -1684,12 +1830,13 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
         return size?.width > 0 ? { ...cached, width: size.width, height: size.height } : cached;
       },
     });
-    setSource(row);
+    setSource({ ...row, video: source?.kind === "video" || source?.kind === "cache" });
     resolution.textContent = resolutionLabel(row.tone, frame, frame?.data);
     showEmpty(frame ? null : emptyState(source));
 
     if (!frame) {
-      setStatus(source ? "Waiting for a run" : "Waiting for an input");
+      setStatus("");
+      showBadge(source ? "Waiting for a run" : "Waiting for an input");
       draw();
       return;
     }
@@ -1748,12 +1895,14 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       try {
         const localPayload = await getPreset(nodeType, presetName);
         localMissing = Boolean(localPayload.fallback);
+        stored = localMissing ? null : normalizeSettings(localPayload.settings, nodeType, schema);
         localMatchesEmbedded = !localMissing && settingsAreEqual(localPayload.settings, state, nodeType, schema);
       } catch (_) {
         localMatchesEmbedded = false;
       }
 
       setPresetDirty(!localMatchesEmbedded);
+      refreshChanged();
       schedulePreview();
       setStatus(localMatchesEmbedded
         ? `Embedded workflow settings loaded from preset: ${presetName}.`
@@ -1776,119 +1925,137 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
 
 // Every rule is scoped under the overlay; colors come from APP_TOKENS through --ppx-* properties.
 const APP_STYLES = `
-.ppx-overlay{position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ppx-text)}
+.ppx-overlay{position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);font-family:-apple-system,'SF Pro Text','Segoe UI Variable Text','Segoe UI','PingFang TC','Microsoft JhengHei UI',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ppx-text)}
 .ppx-overlay *{box-sizing:border-box}
 .ppx-overlay [hidden]{display:none!important}
 .ppx-overlay :where(button,input,select){font-family:inherit;margin:0}
 .ppx-overlay :where(button){cursor:pointer}
 .ppx-overlay :where(h1,h2,p){margin:0}
-.ppx-overlay :focus-visible{outline:2px solid var(--ppx-accent);outline-offset:2px}
+.ppx-overlay :focus-visible{outline:2px solid var(--ppx-accent-text);outline-offset:2px}
 .ppx-overlay .ppx-icon{display:inline-flex;flex:none}
 .ppx-overlay .ppx-spacer{flex:1}
-.ppx-overlay .ppx-panel{width:min(1480px,96vw);height:min(900px,92vh);display:flex;flex-direction:column;overflow:hidden;background:var(--ppx-panel);border:1px solid var(--ppx-panel-border);border-radius:16px;box-shadow:0 22px 80px rgba(0,0,0,.55)}
-.ppx-overlay .ppx-panel.fullscreen{width:100vw;height:100vh;border:0;border-radius:0}
-.ppx-overlay .ppx-header{height:56px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px 0 20px;border-bottom:1px solid var(--ppx-divider-strong)}
-.ppx-overlay .ppx-app-icon{color:var(--ppx-accent)}
-.ppx-overlay .ppx-title{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;line-height:1.4;color:var(--ppx-text)}
-.ppx-overlay .ppx-chip{font-size:12px;color:var(--ppx-chip-text);border:1px solid var(--ppx-button-border);border-radius:6px;padding:2px 7px;white-space:nowrap}
-.ppx-overlay .ppx-category{font-size:12px;color:var(--ppx-muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ppx-overlay .ppx-iconbtn{width:36px;height:36px;flex:none;display:grid;place-items:center;padding:0;background:transparent;border:1px solid transparent;border-radius:8px;color:var(--ppx-icon-text)}
-.ppx-overlay .ppx-body{flex:1;min-height:0;display:flex}
-.ppx-overlay .ppx-sidebar{width:344px;flex:none;min-height:0;display:flex;flex-direction:column;background:var(--ppx-sidebar);border-right:1px solid var(--ppx-divider-strong)}
-.ppx-overlay .ppx-preset{display:flex;flex-direction:column;gap:10px;padding:16px 16px 14px;border-bottom:1px solid var(--ppx-divider)}
-.ppx-overlay .ppx-preset-head{display:flex;align-items:center;justify-content:space-between}
-.ppx-overlay .ppx-preset-title{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ppx-title)}
-.ppx-overlay .ppx-preset-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ppx-range)}
-.ppx-overlay .ppx-preset.dirty .ppx-preset-state{color:var(--ppx-modified);font-weight:500}
-.ppx-overlay .ppx-preset.dirty .ppx-preset-state::before{content:"";width:6px;height:6px;border-radius:3px;background:var(--ppx-modified)}
-.ppx-overlay .ppx-selectbox{position:relative;display:block;width:168px;flex:none}
-.ppx-overlay .ppx-selectbox select{width:100%;height:32px;appearance:none;background:var(--ppx-field);color:var(--ppx-bright);border:1px solid var(--ppx-field-border);border-radius:7px;padding:0 30px 0 10px;font-size:13px}
-.ppx-overlay .ppx-selectbox .ppx-icon{position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ppx-chip-text)}
-.ppx-overlay .ppx-preset .ppx-selectbox{width:100%}
-.ppx-overlay .ppx-preset select{height:36px;border-radius:8px;padding:0 36px 0 12px;font-weight:500}
-.ppx-overlay .ppx-preset.dirty select{border-color:var(--ppx-modified-border)}
-.ppx-overlay .ppx-manage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.ppx-overlay .ppx-secondary{height:32px;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--ppx-field);border:1px solid var(--ppx-button-border);border-radius:8px;color:var(--ppx-button-text);font-size:12px;font-weight:500}
-.ppx-overlay .ppx-scrollarea{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
-.ppx-overlay .ppx-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 0 28px}
-.ppx-overlay .ppx-scrollarea::after{content:"";position:absolute;left:0;right:8px;bottom:0;height:28px;background:linear-gradient(transparent,var(--ppx-sidebar));pointer-events:none}
-.ppx-overlay .ppx-section{border-bottom:1px solid var(--ppx-section-line);padding:0 16px 4px}
-.ppx-overlay .ppx-section-head{width:100%;height:36px;display:flex;align-items:center;gap:8px;padding:0;background:transparent;border:0;color:var(--ppx-title)}
+.ppx-overlay .ppx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ppx-overlay .ppx-panel{position:relative;width:min(1480px,96vw);height:min(900px,92vh);overflow:hidden;background:var(--ppx-base);border-radius:16px;box-shadow:0 22px 80px rgba(0,0,0,.55);font-size:13px;line-height:18px;color:var(--ppx-text)}
+.ppx-overlay .ppx-panel.fullscreen{width:100vw;height:100vh;border-radius:0}
+.ppx-overlay .ppx-glass{background:var(--ppx-glass-fill);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);box-shadow:var(--ppx-shadow-glass)}
+.ppx-overlay.ppx-solid-glass .ppx-glass{background:var(--ppx-glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
+.ppx-overlay .ppx-header{position:absolute;z-index:2;top:8px;left:8px;right:8px;height:48px;display:flex;align-items:center;column-gap:10px;padding:0 8px 0 10px;border-radius:16px}
+.ppx-overlay .ppx-tile{width:30px;height:30px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:8px;background-image:linear-gradient(var(--ppx-icon-tile-top),var(--ppx-icon-tile-bottom));box-shadow:var(--ppx-shadow-tile);color:var(--ppx-accent-text)}
+.ppx-overlay .ppx-titles{min-width:0;display:flex;flex-direction:column}
+.ppx-overlay .ppx-title{font-size:17px;line-height:22px;font-weight:600;white-space:nowrap;color:var(--ppx-text)}
+.ppx-overlay .ppx-category{font-size:11px;line-height:14px;font-weight:400;color:var(--ppx-label);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ppx-overlay .ppx-secondary,.ppx-overlay .ppx-iconbtn,.ppx-overlay .ppx-ghost{display:inline-flex;align-items:center;justify-content:center;column-gap:6px;height:32px;padding:0 12px;border:0;border-radius:7px;background-image:linear-gradient(var(--ppx-button-top),var(--ppx-button-bottom));color:var(--ppx-text);font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;box-shadow:var(--ppx-shadow-button)}
+.ppx-overlay .ppx-iconbtn{width:32px;padding:0}
+.ppx-overlay .ppx-ghost{height:28px}
+.ppx-overlay .ppx-destructive{background-image:linear-gradient(var(--ppx-destructive-top),var(--ppx-destructive-bottom));color:var(--ppx-destructive-text);box-shadow:var(--ppx-shadow-destructive)}
+.ppx-overlay .ppx-primary{height:36px;flex:none;padding:0 16px;border:0;border-radius:7px;background-image:linear-gradient(var(--ppx-primary-top),var(--ppx-primary-bottom));color:var(--ppx-primary-text);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;box-shadow:var(--ppx-shadow-primary)}
+.ppx-overlay :where(.ppx-secondary,.ppx-iconbtn,.ppx-ghost,.ppx-primary):active:not(:disabled){transform:translateY(1px);background-image:none;background-color:var(--ppx-button-pressed);box-shadow:var(--ppx-shadow-pressed)}
+.ppx-overlay .ppx-secondary:disabled,.ppx-overlay .ppx-ghost:disabled{background-image:none;background-color:var(--ppx-face-disabled);color:var(--ppx-text-disabled);box-shadow:var(--ppx-disabled-shadow);cursor:not-allowed}
+.ppx-overlay .ppx-sidebar{position:absolute;left:0;top:64px;bottom:0;width:400px;display:flex;flex-direction:column;padding:8px 16px 0}
+.ppx-overlay .ppx-scrollarea{flex:1;min-height:0;display:flex;flex-direction:column}
+.ppx-overlay .ppx-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;row-gap:16px;padding-bottom:16px;-webkit-mask-image:linear-gradient(#000 calc(100% - 28px),transparent);mask-image:linear-gradient(#000 calc(100% - 28px),transparent)}
+.ppx-overlay .ppx-card{flex:none;display:flex;flex-direction:column;row-gap:12px;padding:16px;border:1px solid transparent;border-radius:12px;background:var(--ppx-group);box-shadow:0 0 0 1px var(--ppx-ring-group)}
+.ppx-overlay .ppx-run{row-gap:0;padding:4px 8px}
+.ppx-overlay .ppx-run>.ppx-section{display:block;padding:0}
+.ppx-overlay .ppx-scroll>.ppx-section{flex:none;display:flex;flex-direction:column;row-gap:12px;padding:16px;border:1px solid transparent;border-radius:12px;background:var(--ppx-group);box-shadow:0 0 0 1px var(--ppx-ring-group)}
+.ppx-overlay .ppx-preset-head{display:flex;align-items:center;column-gap:8px}
+.ppx-overlay .ppx-preset-title{font-size:14px;line-height:20px;font-weight:600;color:var(--ppx-text)}
+.ppx-overlay .ppx-preset-meta,.ppx-overlay .ppx-section-meta,.ppx-overlay .ppx-range,.ppx-overlay .ppx-curves-hint,.ppx-overlay .ppx-resolution,.ppx-overlay .ppx-message{font-size:11px;line-height:14px;font-weight:400;color:var(--ppx-meta)}
+.ppx-overlay .ppx-chip{display:inline-flex;align-items:center;column-gap:5px;height:20px;padding:0 8px;border-radius:10px;font-size:11px;line-height:20px;font-weight:500;white-space:nowrap;background:var(--ppx-none-fill);color:var(--ppx-meta)}
+.ppx-overlay .ppx-chip::before{content:"";width:6px;height:6px;flex:none;border-radius:3px;background:currentColor}
+.ppx-overlay .ppx-chip[data-tone="ok"]{background:var(--ppx-ok-fill);color:var(--ppx-ok)}
+.ppx-overlay .ppx-chip[data-tone="info"]{background:var(--ppx-info-fill);color:var(--ppx-info)}
+.ppx-overlay .ppx-chip[data-tone="warn"]{background:var(--ppx-warn-fill);color:var(--ppx-warn)}
+.ppx-overlay .ppx-chip[data-tone="invalid"]{background:var(--ppx-invalid-fill);color:var(--ppx-invalid)}
+.ppx-overlay .ppx-chip[data-tone="none"]{background:var(--ppx-none-fill);color:var(--ppx-meta)}
+.ppx-overlay .ppx-changed{height:18px;line-height:18px}
+.ppx-overlay .ppx-selectbox{position:relative;display:block;width:100%;min-width:0}
+.ppx-overlay .ppx-selectbox select{width:100%;height:32px;appearance:none;border:0;border-radius:7px;background:var(--ppx-well);color:var(--ppx-text);padding:0 32px 0 10px;text-align:left;font-size:12px;line-height:16px;box-shadow:inset 0 0 0 1px var(--ppx-field-line)}
+.ppx-overlay .ppx-selectbox .ppx-icon{position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ppx-meta)}
+.ppx-overlay .ppx-manage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px}
+.ppx-overlay .ppx-section-head{width:100%;display:flex;align-items:center;column-gap:8px;padding:0;border:0;background:transparent;color:var(--ppx-text);text-align:left}
 .ppx-overlay .ppx-section-head[aria-expanded="true"] .ppx-icon{transform:rotate(90deg)}
-.ppx-overlay .ppx-section-head .ppx-icon{transition:transform .12s ease-out}
-.ppx-overlay .ppx-section-title{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
-.ppx-overlay .ppx-section-meta{font-size:11px;color:var(--ppx-range)}
-.ppx-overlay .ppx-section-body{display:flex;flex-direction:column;gap:6px;padding:0 0 8px}
-.ppx-overlay .ppx-row{display:flex;align-items:center;gap:10px;min-height:32px;margin:0}
-.ppx-overlay .ppx-row-label{flex:1;min-width:0;font-size:13px;color:var(--ppx-label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ppx-overlay .ppx-range{font-size:12px;color:var(--ppx-range);white-space:nowrap}
-.ppx-overlay .ppx-num,.ppx-overlay .ppx-hex{height:32px;flex:none;background:var(--ppx-field);color:var(--ppx-bright);border:1px solid var(--ppx-field-border);border-radius:7px;padding:0 10px;font-size:13px;font-weight:500}
-.ppx-overlay .ppx-num{width:84px;text-align:right;font-variant-numeric:tabular-nums}
-.ppx-overlay .ppx-hex{width:126px;letter-spacing:.02em}
-.ppx-overlay .ppx-num:focus,.ppx-overlay .ppx-hex:focus,.ppx-overlay .ppx-selectbox select:focus-visible{outline:2px solid transparent;border-color:var(--ppx-accent);box-shadow:0 0 0 3px var(--ppx-ring)}
-.ppx-overlay .ppx-num[aria-invalid="true"]{border-color:var(--ppx-invalid);box-shadow:0 0 0 3px var(--ppx-invalid-ring)}
-.ppx-overlay .ppx-swatch{width:32px;height:32px;flex:none;padding:0;background:transparent;border:1px solid rgba(255,255,255,.14);border-radius:7px;overflow:hidden;cursor:pointer}
+.ppx-overlay .ppx-section-head .ppx-icon{color:var(--ppx-meta);transition:transform .12s ease-out}
+.ppx-overlay .ppx-section-title{font-size:14px;line-height:20px;font-weight:600}
+.ppx-overlay .ppx-group-title{margin:0;color:var(--ppx-text)}
+.ppx-overlay .ppx-run .ppx-section-head{height:44px;padding:0 4px 0 8px;column-gap:10px;border-radius:8px}
+.ppx-overlay .ppx-run>.ppx-section+.ppx-section .ppx-section-head{box-shadow:0 -1px 0 var(--ppx-ring-group)}
+.ppx-overlay .ppx-section-body{display:flex;flex-direction:column;row-gap:8px}
+.ppx-overlay .ppx-row{display:grid;grid-template-columns:104px minmax(0,1fr);column-gap:12px;align-items:center;margin:0}
+.ppx-overlay .ppx-row-label{font-size:12px;line-height:16px;font-weight:500;color:var(--ppx-label)}
+.ppx-overlay .ppx-ctl{display:flex;align-items:center;column-gap:8px;min-width:0}
+.ppx-overlay .ppx-ctl .ppx-range{flex:1;min-width:0;white-space:nowrap}
+.ppx-overlay .ppx-num,.ppx-overlay .ppx-hex{height:32px;padding:0 10px;border:0;border-radius:7px;background:var(--ppx-well);color:var(--ppx-text);font-size:12px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px var(--ppx-field-line)}
+.ppx-overlay .ppx-num{width:84px;flex:none;text-align:right}
+.ppx-overlay .ppx-hex{flex:1;min-width:0;width:100%}
+.ppx-overlay .ppx-num[data-clamped="true"]{box-shadow:inset 0 0 0 1px var(--ppx-clamp-line)}
+.ppx-overlay .ppx-num:focus,.ppx-overlay .ppx-hex:focus,.ppx-overlay .ppx-selectbox select:focus-visible{outline:none;box-shadow:inset 0 0 0 1px var(--ppx-focus-line),0 0 0 3px var(--ppx-focus-glow)}
+.ppx-overlay .ppx-num[aria-invalid="true"]{box-shadow:inset 0 0 0 1px var(--ppx-invalid),0 0 0 3px var(--ppx-invalid-glow)}
+.ppx-overlay .ppx-swatch{width:32px;height:32px;flex:none;padding:4px;border:0;border-radius:7px;background:var(--ppx-well);box-shadow:inset 0 0 0 1px var(--ppx-field-line);cursor:pointer}
 .ppx-overlay .ppx-swatch::-webkit-color-swatch-wrapper{padding:0}
-.ppx-overlay .ppx-swatch::-webkit-color-swatch{border:0}
-.ppx-overlay .ppx-swatch::-moz-color-swatch{border:0}
-.ppx-overlay .ppx-switch{width:168px;flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:2px;background:var(--ppx-field);border:1px solid var(--ppx-button-border);border-radius:8px}
-.ppx-overlay .ppx-switch-option{height:26px;padding:0;background:transparent;border:0;border-radius:6px;color:var(--ppx-soft);font-size:12px}
-.ppx-overlay .ppx-switch-option[aria-pressed="true"]{background:var(--ppx-raised);color:var(--ppx-bright);font-weight:600}
-.ppx-overlay .ppx-notice{font-size:12px;line-height:1.45;color:var(--ppx-info)}
-.ppx-overlay .ppx-notice[data-tone="error"]{color:var(--ppx-invalid-text)}
-.ppx-overlay .ppx-curves-block{display:flex;flex-direction:column;gap:6px}
-.ppx-overlay .ppx-curves{display:flex;flex-direction:column;gap:8px}
-.ppx-overlay .ppx-curves-head{display:flex;gap:6px}
-.ppx-overlay .ppx-curves-head select{flex:1;min-width:0;height:30px;background:var(--ppx-field);color:var(--ppx-bright);border:1px solid var(--ppx-field-border);border-radius:7px;padding:0 8px;font-size:12px}
-.ppx-overlay .ppx-curves-canvas{width:100%;height:auto;border:1px solid var(--ppx-field-border);border-radius:8px;cursor:crosshair}
-.ppx-overlay .ppx-curves-hint{font-size:11px;color:var(--ppx-range)}
-.ppx-overlay .ppx-footer{display:flex;flex-direction:column;gap:8px;padding:12px 16px 16px;border-top:1px solid var(--ppx-divider)}
-.ppx-overlay .ppx-footer p{font-size:11px;color:var(--ppx-range);text-align:center}
-.ppx-overlay .ppx-primary{height:40px;background:var(--ppx-primary);color:var(--ppx-primary-text);border:0;border-radius:9px;font-size:14px;font-weight:600}
-.ppx-overlay .ppx-main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--ppx-canvas)}
-.ppx-overlay .ppx-toolbar{min-height:48px;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:6px 12px;background:var(--ppx-bar);border-bottom:1px solid var(--ppx-divider)}
-.ppx-overlay .ppx-segmented{display:flex;padding:2px;background:var(--ppx-field);border-radius:9px}
-.ppx-overlay .ppx-segment{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;background:transparent;border:0;border-radius:7px;color:var(--ppx-soft);font-size:12px;font-weight:500}
-.ppx-overlay .ppx-segment[aria-pressed="true"]{background:var(--ppx-raised);color:var(--ppx-bright)}
-.ppx-overlay .ppx-view{padding:0 12px}
-.ppx-overlay .ppx-view[aria-pressed="true"]{background:var(--ppx-accent);color:var(--ppx-accent-text);font-weight:600}
-.ppx-overlay .ppx-zoombuttons{display:flex;gap:4px}
-.ppx-overlay .ppx-ghost{height:30px;padding:0 10px;background:transparent;border:1px solid var(--ppx-button-border);border-radius:7px;color:var(--ppx-ghost-text);font-size:12px}
-.ppx-overlay .ppx-zoom{font-size:12px;color:var(--ppx-muted)}
-.ppx-overlay .ppx-stage{position:relative;flex:1;min-height:0;background-color:var(--ppx-canvas);background-image:radial-gradient(var(--ppx-dot) 1px,transparent 1px);background-size:16px 16px}
+.ppx-overlay .ppx-swatch::-webkit-color-swatch{border:0;border-radius:4px;box-shadow:var(--ppx-shadow-swatch)}
+.ppx-overlay .ppx-swatch::-moz-color-swatch{border:0;border-radius:4px}
+.ppx-overlay .ppx-segmented{display:inline-flex;column-gap:3px;padding:3px;border-radius:10px;background:var(--ppx-trough);box-shadow:var(--ppx-shadow-trough)}
+.ppx-overlay .ppx-row .ppx-segmented{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.ppx-overlay .ppx-segment,.ppx-overlay .ppx-key{height:28px;display:flex;align-items:center;justify-content:center;padding:0 12px;border:0;border-radius:7px;background-image:linear-gradient(var(--ppx-segment-top),var(--ppx-segment-bottom));color:var(--ppx-label);font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;box-shadow:var(--ppx-shadow-key)}
+.ppx-overlay .ppx-segment[aria-pressed="true"],.ppx-overlay .ppx-key[aria-pressed="true"]{background-image:linear-gradient(var(--ppx-segment-on-top),var(--ppx-segment-on-bottom));color:var(--ppx-text);font-weight:600;box-shadow:var(--ppx-shadow-key-on)}
+.ppx-overlay .ppx-tool{width:32px;padding:0}
+.ppx-overlay .ppx-toggle{flex:none;width:38px;height:22px;display:flex;align-items:flex-start;padding:2px;border:0;border-radius:11px;background:var(--ppx-switch-off);box-shadow:var(--ppx-shadow-switch)}
+.ppx-overlay .ppx-toggle[aria-checked="true"]{background-image:linear-gradient(var(--ppx-primary-bottom),var(--ppx-primary-top))}
+.ppx-overlay .ppx-toggle i{width:18px;height:18px;border-radius:9px;background-image:linear-gradient(var(--ppx-knob-top),var(--ppx-knob-bottom));box-shadow:var(--ppx-shadow-knob);transition:transform .12s ease-out}
+.ppx-overlay .ppx-toggle[aria-checked="true"] i{transform:translateX(16px)}
+.ppx-overlay .ppx-notice{display:flex;align-items:center;column-gap:6px;padding-left:116px;font-size:11px;line-height:14px;color:var(--ppx-warn)}
+.ppx-overlay .ppx-notice:empty{margin-top:-8px}
+.ppx-overlay .ppx-notice:not(:empty)::before{content:"";width:14px;height:14px;flex:none;clip-path:polygon(50% 0,100% 100%,0 100%);background:linear-gradient(var(--ppx-group),var(--ppx-group)) 50% 5px/2px 5px no-repeat,linear-gradient(var(--ppx-group),var(--ppx-group)) 50% 11px/2px 2px no-repeat,currentColor}
+.ppx-overlay .ppx-notice[data-tone="error"]{color:var(--ppx-invalid)}
+.ppx-overlay .ppx-notice[data-tone="error"]:not(:empty)::before{clip-path:circle(50%);background:linear-gradient(var(--ppx-group),var(--ppx-group)) 50% 3px/2px 5px no-repeat,linear-gradient(var(--ppx-group),var(--ppx-group)) 50% 9px/2px 2px no-repeat,currentColor}
+.ppx-overlay .ppx-curves-block{display:flex;flex-direction:column;row-gap:8px}
+.ppx-overlay .ppx-curves{display:flex;flex-direction:column;row-gap:8px}
+.ppx-overlay .ppx-curves-reset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px}
+.ppx-overlay .ppx-curves-hint{text-align:center}
+.ppx-overlay .ppx-curves-canvas{display:block;width:296px;height:296px;margin:0 auto;border:0;border-radius:9px;box-shadow:inset 0 0 0 1px var(--ppx-field-line);cursor:crosshair}
+.ppx-overlay .ppx-footer{flex:none;display:flex;align-items:center;column-gap:12px;padding:12px 0 16px;box-shadow:0 -1px 0 var(--ppx-footer-line)}
+.ppx-overlay .ppx-footer p{flex:1;min-width:0;font-size:11px;line-height:14px;color:var(--ppx-meta)}
+.ppx-overlay .ppx-main{position:absolute;left:400px;right:16px;top:72px;bottom:16px;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;background:var(--ppx-well);box-shadow:inset 0 0 0 1px var(--ppx-ring-well)}
+.ppx-overlay .ppx-toolbar{position:absolute;z-index:1;top:12px;left:50%;transform:translateX(-50%);height:44px;display:flex;align-items:center;column-gap:6px;padding:6px;border-radius:14px}
+.ppx-overlay .ppx-zoombuttons{display:flex;column-gap:6px}
+.ppx-overlay .ppx-zoom{height:28px;min-width:48px;display:inline-flex;align-items:center;justify-content:center;padding:0 10px;border-radius:7px;background:var(--ppx-trough);color:var(--ppx-text);font-size:12px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums}
+.ppx-overlay .ppx-zoom[data-empty="true"]{color:var(--ppx-meta)}
+.ppx-overlay .ppx-divider{width:1px;height:20px;flex:none;background:var(--ppx-toolbar-divider)}
+.ppx-overlay .ppx-stage{position:relative;flex:1;min-height:0;background:var(--ppx-well);overflow:hidden}
 .ppx-overlay .ppx-stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab}
 .ppx-overlay .ppx-stage canvas:active,.ppx-overlay .ppx-stage canvas.space-pan{cursor:grabbing}
 .ppx-overlay .ppx-stage canvas.zoom-tool{cursor:zoom-in}
 .ppx-overlay .ppx-stage canvas.zoom-out-tool{cursor:zoom-out}
 .ppx-overlay .ppx-stage canvas.split-hover{cursor:ew-resize}
-.ppx-overlay .ppx-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 32px));display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:36px 32px;background:var(--ppx-bar);border:1px solid var(--ppx-divider-strong);border-radius:14px;pointer-events:none}
-.ppx-overlay .ppx-empty-icon{width:48px;height:48px;border-radius:12px;background:#1b2333;align-items:center;justify-content:center;color:var(--ppx-accent)}
-.ppx-overlay .ppx-empty h2{font-size:16px;font-weight:600;line-height:1.4;color:var(--ppx-bright)}
-.ppx-overlay .ppx-empty-text{font-size:13px;line-height:1.55;color:var(--ppx-soft)}
+.ppx-overlay .ppx-compare{position:absolute;display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:10px;font-size:11px;line-height:20px;font-weight:500;color:var(--ppx-text);pointer-events:none}
+.ppx-overlay .ppx-split-line{position:absolute;width:2px;background:var(--ppx-split-line);pointer-events:none}
+.ppx-overlay .ppx-split-handle{position:absolute;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:16px;color:var(--ppx-text);pointer-events:none}
+.ppx-overlay .ppx-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 32px));display:flex;flex-direction:column;align-items:flex-start;row-gap:12px;padding:24px;border:1px solid transparent;border-radius:12px;background:var(--ppx-group);box-shadow:0 0 0 1px var(--ppx-ring-group);pointer-events:none}
+.ppx-overlay .ppx-empty-icon{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;background:var(--ppx-info-fill);color:var(--ppx-info)}
+.ppx-overlay .ppx-empty h2{font-size:17px;line-height:22px;font-weight:600;color:var(--ppx-text)}
+.ppx-overlay .ppx-empty-text{font-size:13px;line-height:18px;color:var(--ppx-label)}
 .ppx-overlay .ppx-empty-text strong{color:var(--ppx-text);font-weight:600}
-.ppx-overlay .ppx-empty-note{font-size:12px;color:var(--ppx-range)}
-.ppx-overlay .ppx-status{min-height:36px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--ppx-bar);border-top:1px solid var(--ppx-divider);font-size:12px;white-space:nowrap}
-.ppx-overlay .ppx-source{display:flex;align-items:center;gap:8px;min-width:0}
-.ppx-overlay .ppx-source-dot{width:8px;height:8px;border-radius:4px;flex:none;background:var(--ppx-ok)}
-.ppx-overlay .ppx-source-label{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ppx-label)}
-.ppx-overlay .ppx-source-badge,.ppx-overlay .ppx-parity{flex:none;font-size:11px;font-weight:600;border:1px solid;border-radius:6px;padding:2px 7px}
+.ppx-overlay .ppx-empty-note{font-size:11px;line-height:14px;color:var(--ppx-meta)}
+.ppx-overlay .ppx-status{height:44px;flex:none;display:flex;align-items:center;column-gap:10px;padding:0 14px;background:var(--ppx-group);box-shadow:0 -1px 0 var(--ppx-ring-group);white-space:nowrap}
+.ppx-overlay .ppx-source{display:flex;align-items:center;column-gap:8px;min-width:0}
+.ppx-overlay .ppx-source-icon{display:inline-flex;flex:none;color:var(--ppx-meta)}
+.ppx-overlay .ppx-source-label{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:16px;font-weight:500;color:var(--ppx-text)}
+.ppx-overlay .ppx-source-badge{flex:none}
 .ppx-overlay .ppx-source-badge:empty{display:none}
-.ppx-overlay .ppx-source[data-tone="approximate"] .ppx-source-dot{background:var(--ppx-modified)}
-.ppx-overlay .ppx-source[data-tone="approximate"] .ppx-source-badge{color:var(--ppx-modified);border-color:var(--ppx-approximate-border)}
-.ppx-overlay .ppx-source[data-tone="cached"] .ppx-source-dot,.ppx-overlay .ppx-source[data-tone="fallback"] .ppx-source-dot{background:var(--ppx-accent)}
-.ppx-overlay .ppx-source[data-tone="cached"] .ppx-source-badge,.ppx-overlay .ppx-source[data-tone="fallback"] .ppx-source-badge{color:var(--ppx-info);border-color:var(--ppx-info-border)}
-.ppx-overlay .ppx-source[data-tone="none"] .ppx-source-dot{background:var(--ppx-range)}
-.ppx-overlay .ppx-source[data-tone="none"] .ppx-source-badge{color:var(--ppx-soft);border-color:var(--ppx-button-border)}
-.ppx-overlay .ppx-resolution{color:var(--ppx-range);overflow:hidden;text-overflow:ellipsis}
-.ppx-overlay .ppx-message{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ppx-muted)}
-.ppx-overlay .ppx-parity{color:var(--ppx-modified);border-color:var(--ppx-approximate-border)}
-.ppx-overlay .ppx-parity[data-kind="exact"]{color:var(--ppx-info);border-color:var(--ppx-info-border)}
+.ppx-overlay .ppx-resolution{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ppx-overlay .ppx-spinner{display:inline-flex;flex:none;color:var(--ppx-info)}
+.ppx-overlay .ppx-message{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ppx-overlay .ppx-parity{flex:none}
+.ppx-overlay.ppx-solid-glass .ppx-empty{background:var(--ppx-group)}
 @media (hover:hover){
-.ppx-overlay .ppx-iconbtn:hover,.ppx-overlay .ppx-secondary:hover,.ppx-overlay .ppx-ghost:hover{background:var(--ppx-raised);color:var(--ppx-bright)}
-.ppx-overlay .ppx-secondary:disabled,.ppx-overlay .ppx-secondary:disabled:hover{background:var(--ppx-field);color:var(--ppx-button-text);opacity:.45;cursor:not-allowed}
-.ppx-overlay .ppx-segment:not([aria-pressed="true"]):hover,.ppx-overlay .ppx-switch-option:not([aria-pressed="true"]):hover,.ppx-overlay .ppx-section-head:hover{color:var(--ppx-bright)}
-.ppx-overlay .ppx-num:hover,.ppx-overlay .ppx-hex:hover,.ppx-overlay .ppx-selectbox select:hover{border-color:var(--ppx-field-border-hover);background:var(--ppx-field-hover)}
+.ppx-overlay .ppx-secondary:not(:disabled):hover,.ppx-overlay .ppx-ghost:not(:disabled):hover,.ppx-overlay .ppx-iconbtn:hover{filter:brightness(1.12)}
 .ppx-overlay .ppx-primary:hover{filter:brightness(1.08)}
+.ppx-overlay .ppx-segment:not([aria-pressed="true"]):hover,.ppx-overlay .ppx-key:not([aria-pressed="true"]):hover{background-image:none;background-color:var(--ppx-hover);color:var(--ppx-text)}
+.ppx-overlay .ppx-run .ppx-section-head:hover{background:var(--ppx-hover)}
+}
+@media (prefers-reduced-transparency:reduce){
+.ppx-overlay .ppx-glass{background:var(--ppx-glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 @media (prefers-reduced-motion:reduce){
 .ppx-overlay *{transition:none!important}

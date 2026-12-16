@@ -35,10 +35,18 @@ test("the APP opens for every node type and every control applies", async () => 
     sections.forEach((section, index) => {
       const { id, open: startsOpen, controls } = layout.sections[index];
       const [head, content] = section.children;
-      assert.equal(head.attributes["aria-expanded"], String(startsOpen), `${type} ${id}`);
-      head.click();
-      assert.equal(content.hidden, startsOpen, `${type} ${id}`);
-      head.click();
+      if (id === "general") {
+        // R28: the group card of the general controls is always open and has no disclosure button, chevron or meta.
+        assert.equal(head.tagName, "H2", `${type} ${id}`);
+        assert.equal(head.attributes["aria-expanded"], undefined, `${type} ${id}`);
+        assert.equal(content.hidden, false, `${type} ${id}`);
+        assert.equal(section.all("ppx-section-meta").length, 0, `${type} ${id}`);
+      } else {
+        assert.equal(head.attributes["aria-expanded"], String(startsOpen), `${type} ${id}`);
+        head.click();
+        assert.equal(content.hidden, startsOpen, `${type} ${id}`);
+        head.click();
+      }
       for (const [at, control] of controls.entries()) {
         const row = content.children[at];
         if (control.kind === "number") {
@@ -53,8 +61,14 @@ test("the APP opens for every node type and every control applies", async () => 
           assert.equal(content.one("ppx-notice").textContent, core.clampNotice(control.name ?? control.label, max),
             `${type} ${control.key}`);
         } else if (control.kind === "switch") {
-          row.all("ppx-switch-option")[1].click();
+          const toggle = row.one("ppx-toggle");
+          if (toggle.attributes["aria-checked"] === "true") toggle.click();
+          toggle.click();
+          assert.equal(toggle.attributes["aria-checked"], "true", `${type} ${control.key}`);
           assert.equal(JSON.parse(node.widgets[1].value).settings[control.key], true, `${type} ${control.key}`);
+        } else if (control.kind === "select" && core.controlKind(control) === "segmented") {
+          row.all("ppx-key").at(-1).click();
+          assert.equal(JSON.parse(node.widgets[1].value).settings[control.key], control.options.at(-1)[0], `${type} ${control.key}`);
         } else if (control.kind === "select") {
           const select = [...row.walk()].find((el) => el.tagName === "SELECT");
           select.value = control.options.at(-1)[0];
@@ -100,13 +114,16 @@ test("toolbar, keyboard, presets and close", async () => {
   assert.equal(body.one("ppx-overlay"), undefined);
 });
 
-test("without a frame the APP shows the empty card and no preview badge", async () => {
+test("without a frame the APP shows the empty card and a waiting chip, and no message", async () => {
   const { overlay, message } = await open("Orion4D_FXMax", { cachedFrame: false });
   assert.equal(overlay.one("ppx-empty").hidden, false);
   assert.equal(overlay.one("ppx-empty").children[1].textContent, "No input connected");
   assert.equal(overlay.one("ppx-resolution").textContent, "No cached frame yet");
-  assert.equal(overlay.one("ppx-parity").hidden, true);
-  assert.equal(message(), "Waiting for an input");
+  // R10 and R25: the chip says what is awaited, in the information tone, and the status message stays empty.
+  assert.equal(overlay.one("ppx-parity").hidden, false);
+  assert.equal(overlay.one("ppx-parity").textContent, "Waiting for an input");
+  assert.equal(overlay.one("ppx-parity").dataset.tone, "info");
+  assert.equal(message(), "");
 });
 
 const NOTICE = "Preset \u201cGone\u201d was not found. Showing \u201cSoft Portrait\u201d instead.";

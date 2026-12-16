@@ -61,9 +61,8 @@ test("what the APP writes holds the node type's keys and no other", async () => 
   const raw = JSON.stringify({ preset: "Soft Portrait", settings: { sepia: 40, clarity_radius: 9, unknown: 1 } });
   const app = await open("Orion4D_FXMax_CSSFilters", { raw });
   assert.equal(app.node.widgets[1].value, raw, "opening writes nothing");
-  const mask = [...app.overlay.walk()].find((el) => el.tagName === "SELECT" && el.getAttribute("aria-label") === "Mask");
-  mask.value = "Yes";
-  mask.fire("change");
+  const mask = [...app.overlay.walk()].find((el) => el.getAttribute("aria-label") === "Mask");
+  mask.all("ppx-key")[1].click(); // Normal / Inverted: the value is "Yes"
   assert.deepEqual(Object.keys(embedded(app).settings), [
     "blur", "brightness", "contrast", "saturate", "grayscale", "sepia", "hue_rotate", "invert",
     "mask_blur", "mask_opacity", "invert_mask",
@@ -78,11 +77,11 @@ test("the curve editor adds end points to the edited channel only", async () => 
   const raw = JSON.stringify({ preset: "Soft Portrait", settings: { all_curves_json: stored } });
   const app = await open("Orion4D_FXMax_Curves", { raw });
   const curves = () => JSON.parse(embedded(app).settings.all_curves_json);
-  const [channel, resetChannel] = app.overlay.one("ppx-curves-head").children;
+  const channel = [...app.overlay.walk()].find((el) => el.getAttribute("aria-label") === "Curve channel");
+  const [resetChannel] = app.overlay.one("ppx-curves-reset").children;
 
-  const mask = [...app.overlay.walk()].find((el) => el.tagName === "SELECT" && el.getAttribute("aria-label") === "Mask");
-  mask.value = "Yes";
-  mask.fire("change");
+  const mask = [...app.overlay.walk()].find((el) => el.getAttribute("aria-label") === "Mask");
+  mask.all("ppx-key")[1].click();
   assert.deepEqual(curves(), JSON.parse(stored), "another control leaves the curves as they are");
 
   channel.value = "r";

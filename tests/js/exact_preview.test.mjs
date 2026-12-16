@@ -45,7 +45,7 @@ test("an unchanged source gets the exact render of the stored frame", async () =
   assert.equal(sent.node_type, "clarity");
   assert.equal(sent.settings.clarity_radius, core.normalizeSettings({}, "clarity", SCHEMA).clarity_radius);
   assert.equal(app.badge(), "Exact 1:2");
-  assert.equal(app.element.dataset.kind, "exact");
+  assert.equal(app.element.dataset.tone, "ok");
   assert.equal(app.element.getAttribute("aria-label"), "Exact 1:2: Rendered by the server at preview size");
 });
 

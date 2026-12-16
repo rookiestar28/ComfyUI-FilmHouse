@@ -1,0 +1,1900 @@
+{
+  "format": 1,
+  "item": "M2-07",
+  "stage": "C2. Board 01 roles were bound to selectors at C1 and boards 02-07 at C2. Rulings R18-R37 are applied (R21 disabled face, R24 chip tones, R27 native select, R28 general card, R29 user-preset delete).",
+  "plan": {
+    "file": ".planning/261214-M2-07_APP_H3_SPEC_REDESIGN_PLAN.md",
+    "sha256": "sha256:968fd0ea89e7b125919ff6a6e1f4ee18191600deeb5dbd9d844a7a684e886d57",
+    "revision": 9,
+    "earlier_sha256": [
+      "sha256:62ee5b5e0e84a832cd41f86ea30a016ed17ae132aacbd6462cf37fc915fa2802",
+      "sha256:cd1232cdb478601dfac2c966d100619a07a7ce7ecc38b189aba5ab50fefa804d"
+    ]
+  },
+  "authority": ".planning/design/261214-M2-07_REV2/",
+  "boards": {
+    "01": {
+      "file": "Main.dc.html",
+      "sha256": "sha256:09f032cc26cb15192ff2050f09155e0ce47ef2d7be0af15730ed46c1e4fe35b1"
+    },
+    "02": {
+      "file": "FilmGrain.dc.html",
+      "sha256": "sha256:12a16a062f69a7bc98700181d319531a0d0e8dc5ed94b450d228295ff102c3dc"
+    },
+    "03": {
+      "file": "States.dc.html",
+      "sha256": "sha256:8e9dd2ef0565b0de8c118da7991b01ab50a3981b5e9068993d9a8416079a19f7"
+    },
+    "04": {
+      "file": "Foundations.dc.html",
+      "sha256": "sha256:1d1af7d3e3189d54acb807b83104641bdeb2ae7d7c76f00cc5017dbaf7b764e8"
+    },
+    "05": {
+      "file": "Curves.dc.html",
+      "sha256": "sha256:00d4339c7104a8ca3fcef3629edc8ce5c22ba9b1ef25833bff7e402591d205d1"
+    },
+    "06": {
+      "file": "PhotoFilter.dc.html",
+      "sha256": "sha256:c6a6d248e25f7d702807e5582d0babe68d7814239885faf01c3ced7e6a515297"
+    },
+    "07": {
+      "file": "InputRow.dc.html",
+      "sha256": "sha256:86353b6548de3ef5a88648d066ebbd3de345a35830a7f5741080aeb3b0bc5d44"
+    }
+  },
+  "how_to_read": {
+    "values": "A value `token:<name>` is the token's value. Every other value is the computed-style string the running APP must give.",
+    "css": "Properties to assert with getComputedStyle (camelCase). `boxShadow` and `background` strings are compared after normalizing whitespace.",
+    "geometry": "Properties to assert with getBoundingClientRect, in CSS px. `tol` is the tolerance in px (default 1).",
+    "selector": "null until C1 binds the role to the APP's own class or data attribute.",
+    "board_source": "Board numbers of the CSS or markup the row was transcribed from; the CSS class names in `from` are the boards' own."
+  },
+  "tokens": {
+    "base": "#17181b",
+    "well": "#101114",
+    "group": "#1f2024",
+    "trough": "#0c0d0f",
+    "fieldLine": "#6b6e76",
+    "hover": "#34363c",
+    "text": "#f5f5f7",
+    "label": "#c3c6cf",
+    "meta": "#9a9ea9",
+    "accentFill": "#2468e8",
+    "accentText": "#6ea8ff",
+    "focusLine": "#2c6ceb",
+    "focusGlow": "rgba(44,108,235,.35)",
+    "primaryTop": "#2c6ceb",
+    "primaryBottom": "#1b52c9",
+    "primaryEdge": "#133f9e",
+    "primaryText": "#ffffff",
+    "buttonTop": "#3c3e45",
+    "buttonBottom": "#2c2d32",
+    "buttonPressed": "#2a2b30",
+    "destructiveTop": "#5c2f31",
+    "destructiveBottom": "#45262a",
+    "destructiveText": "#ffa39e",
+    "segmentTop": "#26272b",
+    "segmentBottom": "#1e1f22",
+    "segmentOnTop": "#52545d",
+    "segmentOnBottom": "#3c3e45",
+    "switchOff": "#131417",
+    "knobTop": "#f5f5f7",
+    "knobBottom": "#d9dadf",
+    "iconTileTop": "#393b42",
+    "iconTileBottom": "#2a2b30",
+    "ok": "#3ecf8e",
+    "info": "#58b0f0",
+    "warn": "#e8b13a",
+    "invalid": "#ff6961",
+    "okFill": "rgba(62,207,142,.14)",
+    "infoFill": "rgba(88,176,240,.14)",
+    "warnFill": "rgba(232,177,58,.14)",
+    "invalidFill": "rgba(255,105,97,.14)",
+    "noneFill": "rgba(154,158,169,.14)",
+    "clampLine": "rgba(232,177,58,.6)",
+    "invalidGlow": "rgba(255,105,97,.22)",
+    "ringGroup": "rgba(255,255,255,.06)",
+    "ringWell": "rgba(255,255,255,.1)",
+    "footerLine": "rgba(255,255,255,.08)",
+    "toolbarDivider": "rgba(255,255,255,.12)",
+    "splitLine": "rgba(255,255,255,.85)",
+    "curveDiagonal": "rgba(255,255,255,.16)",
+    "faceDisabled": "#232428",
+    "textDisabled": "#6f737d",
+    "disabledShadow": "0 0 0 1px rgba(0,0,0,.35)",
+    "glassFill": "rgba(34,35,40,.62)",
+    "glassSolid": "#222328",
+    "shadowGlass": "inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(255,255,255,.07), 0 10px 24px rgba(0,0,0,.35)",
+    "shadowTile": "inset 0 1px 0 rgba(255,255,255,.16), 0 0 0 1px rgba(0,0,0,.5)",
+    "shadowButton": "inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.4)",
+    "shadowPrimary": "inset 0 1px 0 rgba(255,255,255,.3), inset 0 -1px 0 rgba(0,0,0,.25), 0 0 0 1px #133f9e, 0 2px 5px rgba(16,60,160,.45)",
+    "shadowDestructive": "inset 0 1px 0 rgba(255,160,150,.2), inset 0 -1px 0 rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.4)",
+    "shadowPressed": "inset 0 1px 3px rgba(0,0,0,.65), 0 0 0 1px rgba(0,0,0,.5)",
+    "shadowTrough": "inset 0 1px 3px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.06)",
+    "shadowKey": "inset 0 1px 0 rgba(255,255,255,.07), 0 0 0 1px rgba(0,0,0,.4)",
+    "shadowKeyOn": "inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 1px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.5)",
+    "shadowSwitch": "inset 0 1px 2px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.08)",
+    "shadowKnob": "0 1px 2px rgba(0,0,0,.5)",
+    "shadowSwatch": "inset 0 0 0 1px rgba(0,0,0,.25)"
+  },
+  "token_notes": {
+    "fieldLine": "Owner decision D2 (R1): 1 px inner line #6b6e76; 3.19:1 against group #1f2024 and 3.70:1 against well #101114.",
+    "hover": "Board 04 row 'Hover, selected'. No board CSS uses it; kept as a token for the hover and selected states of rows (planner rules at C0 whether it is asserted).",
+    "accentFill": "Board 04 row 'Accent' (fill). The boards' own CSS draws the blue with primaryTop/primaryBottom and focusLine; accentFill is the board-04 table value.",
+    "primaryText": "The boards write `color:#fff`.",
+    "ringGroup": "Also the curve editor's grid lines (board 05).",
+    "faceDisabled": "R21: disabled step of the sibling project's tokens.css at bca239e41 (--h3-face-disabled, line 512), read-only source named by the plan.",
+    "textDisabled": "R21: --h3-text-disabled (line 331). Disabled text is outside the contrast audit.",
+    "disabledShadow": "R21: --h3-disabled-shadow (line 519)."
+  },
+  "tokens_today_replaced": {
+    "panel": "#15171c -> base",
+    "sidebar": "#111317 -> base",
+    "canvas": "#0c0d10 -> well",
+    "field": "#1b1e25 -> well",
+    "fieldBorder": "#596275 -> fieldLine",
+    "sectionLine": "#1d2027 -> group card",
+    "raised": "#2c313c -> buttonTop/buttonBottom",
+    "fieldHover": "#1f232b -> hover",
+    "text": "#e6e9ef -> text",
+    "label": "#d5dae3 -> label",
+    "muted/range": "#8b94a5/#7d8697 -> meta",
+    "accent": "#6ea8fe -> accentFill/accentText",
+    "primary": "#e9edf5 (light face) -> primaryTop/primaryBottom",
+    "ok": "#5fcf8a -> ok",
+    "info": "#9cc2ff -> info",
+    "modified": "#f2b14c -> warn",
+    "invalid": "#ff6b6b -> invalid"
+  },
+  "type": {
+    "fontFamily": "-apple-system, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei UI', system-ui, sans-serif",
+    "firstResolvedFamilyIsSystem": true,
+    "scale": [
+      {
+        "role": "windowTitle",
+        "fontSize": "17px",
+        "lineHeight": "22px",
+        "fontWeight": "600",
+        "letterSpacing": "-0.01em on board 04's sample only"
+      },
+      {
+        "role": "section",
+        "fontSize": "14px",
+        "lineHeight": "20px",
+        "fontWeight": "600"
+      },
+      {
+        "role": "body",
+        "fontSize": "13px",
+        "lineHeight": "18px",
+        "fontWeight": "400"
+      },
+      {
+        "role": "labelValue",
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "fontWeight": "500"
+      },
+      {
+        "role": "meta",
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "fontWeight": "400"
+      }
+    ],
+    "numbers": {
+      "fontVariantNumeric": "tabular-nums",
+      "fontSize": "12px",
+      "lineHeight": "16px",
+      "fontWeight": "500"
+    },
+    "smallestFontSize": "11px",
+    "noSmallUppercaseLabels": true
+  },
+  "scales": {
+    "spacingPx": [
+      4,
+      8,
+      12,
+      16,
+      24
+    ],
+    "spacingRule": "8 in a row, 12 in a group, 16 between groups",
+    "controlHeightPx": {
+      "control": 32,
+      "small": 28,
+      "rowAndToolbar": 44,
+      "primaryFooter": 36
+    },
+    "radiusPx": {
+      "control": 7,
+      "key": 9,
+      "card": 12,
+      "group": 14,
+      "window": 16,
+      "observed": [
+        4,
+        7,
+        8,
+        9,
+        10,
+        12,
+        14,
+        16
+      ]
+    },
+    "nestedCornerRule": "outer radius = inner radius + padding"
+  },
+  "glass": {
+    "fill": "token:glassFill",
+    "backdropFilter": "blur(24px) saturate(180%)",
+    "boxShadow": "token:shadowGlass",
+    "roles": [
+      "titleBar",
+      "viewToolbar",
+      "compareLabel",
+      "splitHandle"
+    ],
+    "reducedTransparency": {
+      "fill": "token:glassSolid",
+      "backdropFilter": "none"
+    },
+    "rule": "No backdrop filter on any other role, and never glass on glass."
+  },
+  "roles": {
+    "window": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": ".r",
+      "selector": ".ppx-panel",
+      "css": {
+        "backgroundColor": "token:base",
+        "color": "token:text",
+        "fontSize": "13px",
+        "lineHeight": "18px"
+      },
+      "geometry": {
+        "note": "the panel's own size is unchanged; boards are 1480 x 900"
+      }
+    },
+    "titleBar": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "header.gl",
+      "selector": ".ppx-header",
+      "css": {
+        "display": "flex",
+        "alignItems": "center",
+        "columnGap": "10px",
+        "height": "48px",
+        "paddingTop": "0px",
+        "paddingRight": "8px",
+        "paddingBottom": "0px",
+        "paddingLeft": "10px",
+        "borderTopLeftRadius": "16px",
+        "backgroundColor": "token:glassFill",
+        "backdropFilter": "blur(24px) saturate(180%)"
+      },
+      "boxShadow": "token:shadowGlass",
+      "geometry": {
+        "insetTop": 8,
+        "insetLeft": 8,
+        "insetRight": 8,
+        "height": 48,
+        "above": "sidebar and preview (z-index 2)"
+      }
+    },
+    "iconTile": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "title bar first child",
+      "selector": ".ppx-tile",
+      "css": {
+        "width": "30px",
+        "height": "30px",
+        "borderTopLeftRadius": "8px",
+        "backgroundImage": "linear-gradient(token:iconTileTop, token:iconTileBottom)",
+        "boxShadow": "token:shadowTile",
+        "color": "token:accentText",
+        "display": "flex",
+        "alignItems": "center",
+        "justifyContent": "center"
+      },
+      "icon": {
+        "size": "18px",
+        "stroke": "currentColor",
+        "strokeWidth": "1.8",
+        "linecap": "round",
+        "linejoin": "round",
+        "fill": "none"
+      },
+      "note": "Icons per layout: star (Sharpness), film (Color). R2: the existing per-layout icons are drawn in this tile."
+    },
+    "windowTitle": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "h1",
+      "selector": ".ppx-title",
+      "css": {
+        "fontSize": "17px",
+        "lineHeight": "22px",
+        "fontWeight": "600",
+        "whiteSpace": "nowrap",
+        "marginTop": "0px",
+        "color": "token:text"
+      }
+    },
+    "titleMeta": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "span.m with color #c3c6cf",
+      "selector": ".ppx-category",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "fontWeight": "400",
+        "color": "token:label"
+      },
+      "note": "R3: `Node #<id> · <category>`, one meta line. Board 01: `Node #12 · Detail · Texture, Clarity, Unsharp mask`."
+    },
+    "titleButton": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": ".b with width 32",
+      "selector": ".ppx-header .ppx-iconbtn",
+      "css": {
+        "width": "32px",
+        "height": "32px",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "borderTopLeftRadius": "7px"
+      },
+      "icon": {
+        "size": "16px"
+      },
+      "note": "Full screen and Close; the face is the secondary button's."
+    },
+    "sidebar": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "aside",
+      "selector": ".ppx-sidebar",
+      "css": {
+        "width": "400px",
+        "display": "flex",
+        "flexDirection": "column",
+        "paddingTop": "8px",
+        "paddingRight": "16px",
+        "paddingBottom": "0px",
+        "paddingLeft": "16px"
+      },
+      "geometry": {
+        "left": 0,
+        "top": 64,
+        "reachesBottom": true,
+        "width": 400
+      }
+    },
+    "sidebarScroll": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "aside > div",
+      "selector": ".ppx-scroll",
+      "css": {
+        "display": "flex",
+        "flexDirection": "column",
+        "rowGap": "16px",
+        "paddingBottom": "16px",
+        "minHeight": "0px"
+      },
+      "maskImage": "linear-gradient(rgb(0, 0, 0) calc(100% - 28px), rgba(0, 0, 0, 0))",
+      "note": "R8: it scrolls inside its column and keeps the 28 px bottom fade; board 01 draws the fade, boards 02, 05 and 06 do not. The footer stays fixed."
+    },
+    "groupCard": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06",
+        "07"
+      ],
+      "from": ".g",
+      "selector": ".ppx-preset",
+      "css": {
+        "backgroundColor": "token:group",
+        "borderTopLeftRadius": "12px",
+        "paddingTop": "16px",
+        "paddingRight": "16px",
+        "paddingBottom": "16px",
+        "paddingLeft": "16px",
+        "display": "flex",
+        "flexDirection": "column",
+        "rowGap": "12px",
+        "borderTopWidth": "1px",
+        "borderTopColor": "transparent",
+        "boxShadow": "0 0 0 1px token:ringGroup"
+      },
+      "geometry": {
+        "gapBetweenCardsInSidebar": 16,
+        "widthEqualsSidebarContent": 368
+      }
+    },
+    "sectionTitle": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": ".t",
+      "selector": ".ppx-section-title",
+      "css": {
+        "fontSize": "14px",
+        "lineHeight": "20px",
+        "fontWeight": "600",
+        "marginTop": "0px",
+        "color": "token:text"
+      }
+    },
+    "cardHeaderRow": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "div flex gap 8",
+      "selector": ".ppx-preset-head",
+      "css": {
+        "display": "flex",
+        "alignItems": "center",
+        "columnGap": "8px"
+      },
+      "note": "Open section: chevron-down 14 px, title, spacer, meta `<N> settings`. Preset: title, state chip, spacer, origin meta.",
+      "scenarios": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ]
+    },
+    "sectionChevron": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "svg.v 14px",
+      "selector": ".ppx-section-head .ppx-icon",
+      "css": {
+        "width": "14px",
+        "height": "14px",
+        "color": "token:meta"
+      },
+      "note": "Points down when the section is open, right on a closed row."
+    },
+    "sectionMeta": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": ".m",
+      "selector": ".ppx-section-meta",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta"
+      },
+      "note": "R6: `<N> settings`; the Mask row lists its labels `Mask, blur, opacity`."
+    },
+    "presetOriginMeta": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": ".m at the right of the preset header",
+      "selector": ".ppx-preset-meta",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta"
+      },
+      "note": "R4: `Bundled · 5 presets`; `User` for user and package entries."
+    },
+    "choiceList": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05"
+      ],
+      "from": "button.f with aria-haspopup=listbox",
+      "selector": ".ppx-selectbox select",
+      "css": {
+        "height": "32px",
+        "width": "full row",
+        "paddingLeft": "10px",
+        "paddingRight": "10px",
+        "borderTopLeftRadius": "7px",
+        "backgroundColor": "token:well",
+        "boxShadow": "inset 0 0 0 1px token:fieldLine",
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "color": "token:text",
+        "display": "flex",
+        "justifyContent": "space-between",
+        "columnGap": "8px",
+        "textAlign": "left"
+      },
+      "chevron": {
+        "size": "14px",
+        "color": "token:meta",
+        "direction": "down"
+      },
+      "excused": {
+        "ruling": "R27",
+        "properties": [
+          "display",
+          "justifyContent",
+          "columnGap",
+          "paddingRight"
+        ],
+        "reason": "The APP keeps a native <select> (appearance:none, drawn chevron); a native select takes neither flex nor gap. Replaced by geometry: chevron right inset 10 +-0.5 px; select padding-right >= chevron width + 10 + 8; chevron vertically centered +-0.5 px."
+      }
+    },
+    "presetButtonRow": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "div grid 3",
+      "selector": ".ppx-manage",
+      "css": {
+        "display": "grid",
+        "gridTemplateColumns": "3 equal columns",
+        "columnGap": "8px"
+      },
+      "geometry": {
+        "oneRow": true,
+        "equalWidths": true,
+        "tol": 1,
+        "children": [
+          "New",
+          "Save",
+          "Delete"
+        ]
+      }
+    },
+    "buttonSecondary": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".b",
+      "selector": ".ppx-manage .ppx-secondary:not(.ppx-destructive)",
+      "css": {
+        "height": "32px",
+        "paddingLeft": "12px",
+        "paddingRight": "12px",
+        "borderTopWidth": "0px",
+        "borderTopLeftRadius": "7px",
+        "backgroundImage": "linear-gradient(token:buttonTop, token:buttonBottom)",
+        "color": "token:text",
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "fontWeight": "500",
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "columnGap": "6px",
+        "whiteSpace": "nowrap",
+        "boxShadow": "token:shadowButton"
+      },
+      "note": "R20 (Q3): text only, as boards 02, 05, 06 draw them; board 01's 14 px icons are excused and named in the C1 owner packet."
+    },
+    "buttonPrimary": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".b.p",
+      "selector": ".ppx-primary",
+      "css": {
+        "backgroundImage": "linear-gradient(token:primaryTop, token:primaryBottom)",
+        "color": "token:primaryText",
+        "fontWeight": "600",
+        "boxShadow": "token:shadowPrimary"
+      },
+      "scenarios": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ]
+    },
+    "buttonPrimaryFooter": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".b.p with height 36",
+      "selector": ".ppx-primary",
+      "css": {
+        "height": "36px",
+        "paddingLeft": "16px",
+        "paddingRight": "16px"
+      },
+      "geometry": {
+        "rightEdgeEqualsContainerContentEdge": true,
+        "tol": 1,
+        "neverCentered": true
+      },
+      "note": "OWNER-356: a single button is right-aligned."
+    },
+    "buttonDestructive": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".b.d",
+      "selector": ".ppx-destructive",
+      "css": {
+        "backgroundImage": "linear-gradient(token:destructiveTop, token:destructiveBottom)",
+        "color": "token:destructiveText",
+        "boxShadow": "token:shadowDestructive"
+      }
+    },
+    "buttonDisabled": {
+      "board_source": [
+        "02",
+        "03"
+      ],
+      "from": ".b with the disabled attribute (boards define no rule; R21 takes the disabled step of the H3 tokens.css)",
+      "selector": ".ppx-destructive:disabled",
+      "css": {
+        "backgroundColor": "token:faceDisabled",
+        "backgroundImage": "none",
+        "color": "token:textDisabled",
+        "boxShadow": "token:disabledShadow",
+        "cursor": "not-allowed"
+      },
+      "geometry": {
+        "pressedMovement": "none",
+        "topLight": "none"
+      },
+      "note": "R21 (Q4). Text is exempt from the contrast audit. The lane's opacity .4 proposal is not used."
+    },
+    "buttonPressed": {
+      "board_source": [
+        "03"
+      ],
+      "from": ".pr",
+      "selector": ".ppx-secondary:active",
+      "css": {
+        "transform": "translateY(1px)",
+        "backgroundColor": "token:buttonPressed",
+        "boxShadow": "token:shadowPressed"
+      },
+      "scenarios": [
+        "03"
+      ]
+    },
+    "focusRing": {
+      "board_source": [
+        "03"
+      ],
+      "from": ".rg",
+      "selector": ".ppx-secondary:focus-visible",
+      "css": {
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "token:accentText",
+        "outlineOffset": "2px"
+      },
+      "note": "Keyboard focus on any button, key or switch.",
+      "scenarios": [
+        "03"
+      ]
+    },
+    "settingList": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "div flex column gap 8",
+      "selector": ".ppx-section-body",
+      "css": {
+        "display": "flex",
+        "flexDirection": "column",
+        "rowGap": "8px"
+      }
+    },
+    "settingRow": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".w",
+      "selector": ".ppx-row",
+      "css": {
+        "display": "grid",
+        "gridTemplateColumns": "104px minmax(0, 1fr)",
+        "columnGap": "12px",
+        "alignItems": "center"
+      },
+      "geometry": {
+        "labelWidth": 104
+      }
+    },
+    "settingLabel": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".l",
+      "selector": ".ppx-row-label",
+      "css": {
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "fontWeight": "500",
+        "color": "token:label"
+      }
+    },
+    "numberFieldRow": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "06"
+      ],
+      "from": "label > span flex gap 8",
+      "selector": ".ppx-numrow .ppx-ctl",
+      "css": {
+        "display": "flex",
+        "alignItems": "center",
+        "columnGap": "8px"
+      },
+      "note": "Range meta at the left (flex 1), then the 84 px field."
+    },
+    "rangeMeta": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "06"
+      ],
+      "from": ".m.x",
+      "selector": ".ppx-ctl .ppx-range",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta"
+      }
+    },
+    "numberField": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "06"
+      ],
+      "from": "input.f.n",
+      "selector": ".ppx-num:not([data-clamped=\"true\"])",
+      "css": {
+        "width": "84px",
+        "height": "32px",
+        "textAlign": "right",
+        "fontVariantNumeric": "tabular-nums",
+        "paddingLeft": "10px",
+        "paddingRight": "10px",
+        "borderTopLeftRadius": "7px",
+        "backgroundColor": "token:well",
+        "boxShadow": "inset 0 0 0 1px token:fieldLine",
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "color": "token:text"
+      },
+      "geometry": {
+        "rightAligned": true
+      }
+    },
+    "numberFieldFocus": {
+      "board_source": [
+        "03"
+      ],
+      "from": ".fo",
+      "selector": ".ppx-num:focus",
+      "css": {
+        "boxShadow": "inset 0 0 0 1px token:focusLine, 0 0 0 3px token:focusGlow"
+      },
+      "scenarios": [
+        "03"
+      ]
+    },
+    "numberFieldClamped": {
+      "board_source": [
+        "01",
+        "03"
+      ],
+      "from": ".cl",
+      "selector": ".ppx-num[data-clamped=\"true\"]",
+      "css": {
+        "boxShadow": "inset 0 0 0 1px token:clampLine"
+      }
+    },
+    "numberFieldInvalid": {
+      "board_source": [
+        "03"
+      ],
+      "from": ".er",
+      "selector": ".ppx-num[aria-invalid=\"true\"]",
+      "css": {
+        "boxShadow": "inset 0 0 0 1px token:invalid, 0 0 0 3px token:invalidGlow"
+      },
+      "scenarios": [
+        "03"
+      ]
+    },
+    "noticeClamped": {
+      "board_source": [
+        "01",
+        "03"
+      ],
+      "from": "p.m amber",
+      "selector": ".ppx-notice[data-tone=\"info\"]:not(:empty)",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:warn",
+        "display": "flex",
+        "columnGap": "6px",
+        "alignItems": "center"
+      },
+      "icon": {
+        "size": "14px",
+        "glyph": "triangle with exclamation"
+      },
+      "geometry": {
+        "board03PaddingLeft": 116,
+        "note": "board 03 aligns the notice under the field column; board 01 puts it at the section's content edge (inside the card)"
+      },
+      "note": "Texts and live regions are today's (plan 2.3). R22 (Q5): the notice sits under the field column inside the section, as board 03 draws it."
+    },
+    "noticeInvalid": {
+      "board_source": [
+        "03"
+      ],
+      "from": "p.m red",
+      "selector": ".ppx-notice[data-tone=\"error\"]",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:invalid",
+        "display": "flex",
+        "columnGap": "6px",
+        "alignItems": "center"
+      },
+      "icon": {
+        "size": "14px",
+        "glyph": "circle with exclamation"
+      },
+      "scenarios": [
+        "03"
+      ]
+    },
+    "segmentedTrough": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05"
+      ],
+      "from": ".tr",
+      "selector": ".ppx-row .ppx-segmented",
+      "css": {
+        "display": "grid in a setting row (N equal columns), inline-flex in the toolbar",
+        "paddingTop": "3px",
+        "paddingLeft": "3px",
+        "columnGap": "3px",
+        "backgroundColor": "token:trough",
+        "borderTopLeftRadius": "10px",
+        "boxShadow": "token:shadowTrough"
+      },
+      "geometry": {
+        "keysEqualWidths": true,
+        "tol": 1
+      }
+    },
+    "segmentedKey": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05"
+      ],
+      "from": ".sg",
+      "selector": ".ppx-row .ppx-key[aria-pressed=false]",
+      "css": {
+        "height": "28px",
+        "paddingLeft": "12px",
+        "paddingRight": "12px",
+        "borderTopLeftRadius": "7px",
+        "fontSize": "12px",
+        "fontWeight": "500",
+        "backgroundImage": "linear-gradient(token:segmentTop, token:segmentBottom)",
+        "color": "token:label",
+        "boxShadow": "token:shadowKey"
+      },
+      "note": "R19 (Q2): board 04's caption `key 9` is an erratum; the drawn key is 7 (trough 10 = key 7 + padding 3). The only drawn 9 px corner is the switch knob."
+    },
+    "segmentedKeySelected": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05"
+      ],
+      "from": ".sg.on",
+      "selector": ".ppx-row .ppx-key[aria-pressed=true]",
+      "css": {
+        "backgroundImage": "linear-gradient(token:segmentOnTop, token:segmentOnBottom)",
+        "color": "token:text",
+        "fontWeight": "600",
+        "boxShadow": "token:shadowKeyOn"
+      }
+    },
+    "switchTrack": {
+      "board_source": [
+        "02",
+        "03",
+        "06"
+      ],
+      "from": ".sw",
+      "selector": ".ppx-toggle",
+      "css": {
+        "width": "38px",
+        "height": "22px",
+        "borderTopLeftRadius": "11px",
+        "paddingTop": "2px",
+        "backgroundColor": "token:switchOff",
+        "boxShadow": "token:shadowSwitch"
+      },
+      "checked": {
+        "backgroundImage": "linear-gradient(token:primaryBottom, token:primaryTop)",
+        "knobAt": "end"
+      },
+      "scenarios": [
+        "02",
+        "03",
+        "06"
+      ]
+    },
+    "switchKnob": {
+      "board_source": [
+        "02",
+        "03",
+        "06"
+      ],
+      "from": ".sw i",
+      "selector": ".ppx-toggle i",
+      "css": {
+        "width": "18px",
+        "height": "18px",
+        "borderTopLeftRadius": "9px",
+        "backgroundImage": "linear-gradient(token:knobTop, token:knobBottom)",
+        "boxShadow": "token:shadowKnob"
+      },
+      "scenarios": [
+        "02",
+        "03",
+        "06"
+      ]
+    },
+    "switchRowMeta": {
+      "board_source": [
+        "02",
+        "06"
+      ],
+      "from": ".m.x before the switch",
+      "selector": ".ppx-ctl > .ppx-range:has(+ .ppx-toggle)",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta"
+      },
+      "note": "R2: `On` or `Off` only; board 02's `Off · color grain` is illustrative.",
+      "scenarios": [
+        "02",
+        "03",
+        "06"
+      ]
+    },
+    "chip": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "06",
+        "07"
+      ],
+      "from": ".c",
+      "selector": ".ppx-chip",
+      "css": {
+        "height": "20px",
+        "paddingLeft": "8px",
+        "paddingRight": "8px",
+        "borderTopLeftRadius": "10px",
+        "fontSize": "11px",
+        "lineHeight": "20px",
+        "fontWeight": "500",
+        "display": "inline-flex",
+        "alignItems": "center",
+        "columnGap": "5px",
+        "whiteSpace": "nowrap"
+      },
+      "dot": {
+        "width": "6px",
+        "height": "6px",
+        "borderTopLeftRadius": "3px",
+        "backgroundColor": "currentColor"
+      },
+      "scenarios": [
+        "01",
+        "02",
+        "03",
+        "06"
+      ]
+    },
+    "chipOk": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "07"
+      ],
+      "from": ".c.ok",
+      "selector": ".ppx-parity[data-tone=ok]",
+      "css": {
+        "backgroundColor": "token:okFill",
+        "color": "token:ok"
+      }
+    },
+    "chipInfo": {
+      "board_source": [
+        "02",
+        "03",
+        "07"
+      ],
+      "from": ".c.in",
+      "selector": ".ppx-chip[data-tone=\"info\"]",
+      "css": {
+        "backgroundColor": "token:infoFill",
+        "color": "token:info"
+      },
+      "scenarios": [
+        "02",
+        "06"
+      ]
+    },
+    "chipWarn": {
+      "board_source": [
+        "01",
+        "03",
+        "07"
+      ],
+      "from": ".c.wa",
+      "selector": ".ppx-chip[data-tone=\"warn\"]",
+      "css": {
+        "backgroundColor": "token:warnFill",
+        "color": "token:warn"
+      },
+      "scenarios": [
+        "03",
+        "06"
+      ]
+    },
+    "chipInvalid": {
+      "board_source": [
+        "03"
+      ],
+      "from": ".c.er2",
+      "selector": ".ppx-chip[data-tone=\"invalid\"]",
+      "css": {
+        "backgroundColor": "token:invalidFill",
+        "color": "token:invalid"
+      },
+      "scenarios": [
+        "03"
+      ]
+    },
+    "chipNone": {
+      "board_source": [
+        "07"
+      ],
+      "from": ".c.no",
+      "selector": ".ppx-chip[data-tone=\"none\"]",
+      "css": {
+        "backgroundColor": "token:noneFill",
+        "color": "token:meta"
+      },
+      "scenarios": [
+        "07e"
+      ]
+    },
+    "chipChangedOnClosedRow": {
+      "board_source": [
+        "01",
+        "03"
+      ],
+      "from": ".c.wa with height 18",
+      "selector": ".ppx-section-head .ppx-changed",
+      "css": {
+        "height": "18px",
+        "backgroundColor": "token:warnFill",
+        "color": "token:warn"
+      },
+      "note": "R5: the amber `Changed` chip on a closed section that differs from the stored preset.",
+      "scenarios": [
+        "01"
+      ]
+    },
+    "disclosureGroup": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "section.g with padding 4px 8px gap 0",
+      "selector": ".ppx-run",
+      "css": {
+        "paddingTop": "4px",
+        "paddingRight": "8px",
+        "paddingBottom": "4px",
+        "paddingLeft": "8px",
+        "rowGap": "0px"
+      },
+      "note": "R6: consecutive closed sections share one card."
+    },
+    "disclosureRow": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": ".dr",
+      "selector": ".ppx-run .ppx-section-head",
+      "css": {
+        "height": "44px",
+        "paddingLeft": "8px",
+        "paddingRight": "4px",
+        "columnGap": "10px",
+        "borderTopLeftRadius": "8px",
+        "backgroundColor": "transparent",
+        "display": "flex",
+        "alignItems": "center",
+        "width": "full card content"
+      },
+      "title": {
+        "fontSize": "13px",
+        "fontWeight": "600",
+        "lineHeight": "20px"
+      },
+      "chevron": {
+        "size": "14px",
+        "color": "token:meta",
+        "direction": "right"
+      },
+      "separator": {
+        "boxShadow": "0 -1px 0 token:ringGroup",
+        "appliesTo": "every row after the first"
+      }
+    },
+    "footer": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "footer",
+      "selector": ".ppx-footer",
+      "css": {
+        "paddingTop": "12px",
+        "paddingBottom": "16px",
+        "boxShadow": "0 -1px 0 token:footerLine",
+        "flex": "none"
+      },
+      "geometry": {
+        "stays": "fixed while the sidebar scrolls"
+      }
+    },
+    "footerRow": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "div flex gap 12",
+      "selector": ".ppx-footer",
+      "css": {
+        "display": "flex",
+        "alignItems": "center",
+        "columnGap": "12px"
+      },
+      "caption": {
+        "text": "Saves the JSON preset and syncs the node.",
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta",
+        "flex": "1"
+      },
+      "scenarios": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ]
+    },
+    "previewWell": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "main",
+      "selector": ".ppx-main",
+      "css": {
+        "backgroundColor": "token:well",
+        "borderTopLeftRadius": "12px",
+        "boxShadow": "inset 0 0 0 1px token:ringWell",
+        "display": "flex",
+        "flexDirection": "column",
+        "overflow": "hidden"
+      },
+      "geometry": {
+        "left": 400,
+        "rightInset": 16,
+        "top": 72,
+        "bottomInset": 16
+      }
+    },
+    "viewToolbar": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "div.gl role=toolbar",
+      "selector": ".ppx-toolbar",
+      "css": {
+        "height": "44px",
+        "paddingTop": "6px",
+        "paddingLeft": "6px",
+        "columnGap": "6px",
+        "borderTopLeftRadius": "14px",
+        "backgroundColor": "token:glassFill",
+        "backdropFilter": "blur(24px) saturate(180%)",
+        "display": "flex",
+        "alignItems": "center"
+      },
+      "boxShadow": "token:shadowGlass",
+      "geometry": {
+        "topFromStage": 12,
+        "centeredHorizontally": true,
+        "tol": 1
+      }
+    },
+    "toolKeys": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": ".tr[aria-label=Tool] .sg",
+      "selector": ".ppx-tool",
+      "css": {
+        "width": "32px",
+        "height": "28px",
+        "paddingLeft": "0px"
+      },
+      "icon": {
+        "size": "16px"
+      },
+      "note": "Pan and Zoom, in a trough."
+    },
+    "fitButtons": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".b with height 28",
+      "selector": ".ppx-zoombuttons .ppx-ghost",
+      "css": {
+        "height": "28px"
+      },
+      "note": "`Fit` and `100%`. Disabled on board 02 while there is no frame (R21: buttonDisabled)."
+    },
+    "zoomReadout": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".c with height 28",
+      "selector": ".ppx-zoom",
+      "css": {
+        "height": "28px",
+        "borderTopLeftRadius": "7px",
+        "paddingLeft": "10px",
+        "paddingRight": "10px",
+        "backgroundColor": "token:trough",
+        "color": "token:text",
+        "fontVariantNumeric": "tabular-nums"
+      },
+      "empty": {
+        "text": "—",
+        "color": "token:meta"
+      },
+      "note": "Counts source pixels (M5-03). Board 03 shows `200%` with the green `Exact · full resolution` chip beside it."
+    },
+    "toolbarDivider": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06"
+      ],
+      "from": "span 1 x 20",
+      "selector": ".ppx-divider",
+      "css": {
+        "width": "1px",
+        "height": "20px",
+        "backgroundColor": "token:toolbarDivider"
+      }
+    },
+    "compareGroup": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "05",
+        "06"
+      ],
+      "from": ".tr[aria-label=Compare]",
+      "selector": ".ppx-toolbar [aria-label=View]",
+      "css": {
+        "keys": [
+          "Before",
+          "After",
+          "Split",
+          "Side by side"
+        ]
+      },
+      "note": "Board 03 draws the shortened `Side` key in a narrow row; the APP keeps its own text (R2)."
+    },
+    "pictureFrame": {
+      "board_source": [
+        "01",
+        "05",
+        "06"
+      ],
+      "from": "div 1000 x 562",
+      "selector": ".ppx-stage canvas",
+      "css": {},
+      "note": "R33: the frame is drawn inside the canvas (radius 4, 1 px ring, inset), so no computed style can show it. It is asserted on pixels of a CDP screenshot clip, by one function in boards, stub and host modes (checkPictureFrame). Bounds without the ring: on a board, the geometry of the frame element (the div with a solid outline and radius 4, 1000 x 562); in the APP, the stage canvas box with the picture's size (read from the status bar's `preview W x H`) fitted and rounded to whole pixels. (a) each outer corner differs from the edge colour 8 px along the edge by more than 12 in some channel; (b) at 4 points on each edge, away from corners, labels and the split line, the outermost pixel equals 0.9 x the pixel one step inside + 25.5, within 6 per channel; (c) skipped: there is no unframed reference, and the picture is a smooth gradient, so the pixel two steps in is not compared. Every sampled value is in the check's detail. R35: on the boards the ring check (b) is not run, because a board's own render does not show the outline: its frame div declares `outline: 1px solid rgba(255,255,255,.1)` but its only child, the picture's svg, is `position: absolute` and paints over the parent's outline, so the outermost row equals the row inside it (see c2-stub/run2/boards/results.json). On the boards the declared CSS is asserted on the frame element (radius 4px, outline 1px solid rgba(255,255,255,0.1), offset -1px, overflow hidden) with the corner check (a); the APP keeps (a) and (b).",
+      "scenarios": [
+        "01",
+        "05",
+        "06"
+      ],
+      "driver": "pixel check (checkPictureFrame), not a computed style"
+    },
+    "splitLine": {
+      "board_source": [
+        "01",
+        "05",
+        "06"
+      ],
+      "from": "div 2 px",
+      "selector": ".ppx-split-line",
+      "css": {
+        "width": "2px",
+        "backgroundColor": "token:splitLine"
+      },
+      "geometry": {
+        "centeredOnSplit": true
+      },
+      "scenarios": [
+        "01",
+        "05",
+        "06"
+      ]
+    },
+    "splitHandle": {
+      "board_source": [
+        "01",
+        "05",
+        "06"
+      ],
+      "from": "button.gl 32",
+      "selector": ".ppx-split-handle",
+      "css": {
+        "width": "32px",
+        "height": "32px",
+        "borderTopLeftRadius": "16px",
+        "backgroundColor": "token:glassFill",
+        "backdropFilter": "blur(24px) saturate(180%)",
+        "color": "token:text"
+      },
+      "boxShadow": "token:shadowGlass",
+      "icon": {
+        "size": "14px",
+        "glyph": "two chevrons"
+      },
+      "scenarios": [
+        "01",
+        "05",
+        "06"
+      ]
+    },
+    "compareLabel": {
+      "board_source": [
+        "01",
+        "05",
+        "06"
+      ],
+      "from": "span.c.gl",
+      "selector": ".ppx-compare",
+      "css": {
+        "height": "20px",
+        "borderTopLeftRadius": "10px",
+        "backgroundColor": "token:glassFill",
+        "backdropFilter": "blur(24px) saturate(180%)",
+        "color": "token:text"
+      },
+      "boxShadow": "token:shadowGlass",
+      "geometry": {
+        "beforeAt": {
+          "top": 12,
+          "left": 12
+        },
+        "afterAt": {
+          "top": 12,
+          "right": 12
+        }
+      },
+      "note": "No colored dot on the board's labels (`Before`, `After`).",
+      "scenarios": [
+        "01",
+        "05",
+        "06"
+      ]
+    },
+    "emptyCard": {
+      "board_source": [
+        "02"
+      ],
+      "from": ".g width 440",
+      "selector": ".ppx-empty",
+      "css": {
+        "width": "440px",
+        "paddingTop": "24px",
+        "paddingLeft": "24px",
+        "rowGap": "12px",
+        "alignItems": "flex-start",
+        "backgroundColor": "token:group",
+        "borderTopLeftRadius": "12px"
+      },
+      "scenarios": [
+        "02"
+      ]
+    },
+    "emptyCardIcon": {
+      "board_source": [
+        "02"
+      ],
+      "from": "span 44",
+      "selector": ".ppx-empty-icon",
+      "css": {
+        "width": "44px",
+        "height": "44px",
+        "borderTopLeftRadius": "12px",
+        "backgroundColor": "token:infoFill",
+        "color": "token:info"
+      },
+      "icon": {
+        "size": "22px"
+      },
+      "scenarios": [
+        "02"
+      ]
+    },
+    "emptyCardText": {
+      "board_source": [
+        "02"
+      ],
+      "from": "h2, p, strong, p.m",
+      "selector": null,
+      "css": {
+        "titleFontSize": "17px",
+        "titleLineHeight": "22px",
+        "titleFontWeight": "600",
+        "bodyFontSize": "13px",
+        "bodyLineHeight": "18px",
+        "bodyColor": "token:label",
+        "strongColor": "token:text",
+        "strongWeight": "600",
+        "noteFontSize": "11px",
+        "noteColor": "token:meta"
+      },
+      "note": "Texts are the APP's (`emptyState`): title, lead, strong origin, tail, note.",
+      "scenarios": [
+        "02"
+      ],
+      "driver": "measured part by part (emptyCardParts)"
+    },
+    "statusBar": {
+      "board_source": [
+        "01",
+        "02",
+        "05",
+        "06",
+        "07"
+      ],
+      "from": "div flex none height 44",
+      "selector": ".ppx-status",
+      "css": {
+        "height": "44px",
+        "paddingLeft": "14px",
+        "paddingRight": "14px",
+        "backgroundColor": "token:group",
+        "boxShadow": "0 -1px 0 token:ringGroup",
+        "display": "flex",
+        "alignItems": "center",
+        "columnGap": "10px",
+        "flex": "none"
+      },
+      "geometry": {
+        "height": 44,
+        "oneLine": true,
+        "neverWraps": true
+      },
+      "note": "R25: the status message is empty while a waiting chip shows. R15: the bar never wraps. Board 03 and 07 draw the same rows standalone (bg #17181b, radius 8, inset ring) as illustrations."
+    },
+    "statusIcon": {
+      "board_source": [
+        "01",
+        "02",
+        "07"
+      ],
+      "from": "svg.v 16",
+      "selector": ".ppx-source-icon .ppx-icon",
+      "css": {
+        "width": "16px",
+        "height": "16px",
+        "color": "token:meta"
+      },
+      "note": "Image icon for image sources, video icon (frame with a play triangle) for video and decoder sources."
+    },
+    "sourceLabel": {
+      "board_source": [
+        "01",
+        "02",
+        "07"
+      ],
+      "from": ".l color #f5f5f7",
+      "selector": ".ppx-source-label",
+      "css": {
+        "fontSize": "12px",
+        "lineHeight": "16px",
+        "fontWeight": "500",
+        "color": "token:text"
+      }
+    },
+    "sourceChip": {
+      "board_source": [
+        "07"
+      ],
+      "from": ".c after the label",
+      "selector": null,
+      "css": {
+        "tones": {
+          "none shown": "exact",
+          "Approximate": "chipWarn",
+          "Cached": "chipInfo",
+          "Fallback": "chipWarn",
+          "No preview": "chipNone"
+        }
+      },
+      "scenarios": [
+        "07a",
+        "07b",
+        "07c",
+        "07d",
+        "07e"
+      ],
+      "driver": "measured through the tone roles it names (sourceChip)"
+    },
+    "resolutionMeta": {
+      "board_source": [
+        "01",
+        "02",
+        "07"
+      ],
+      "from": ".m after the label or chip",
+      "selector": ".ppx-resolution",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta"
+      }
+    },
+    "statusMessage": {
+      "board_source": [
+        "01",
+        "03",
+        "07"
+      ],
+      "from": ".m before the preview chip",
+      "selector": ".ppx-message",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta",
+        "whiteSpace": "nowrap",
+        "overflow": "hidden",
+        "textOverflow": "ellipsis"
+      },
+      "note": "R15: one line, ellipsis, the full text in `title` and in the live region."
+    },
+    "statusSpinner": {
+      "board_source": [
+        "03"
+      ],
+      "from": "svg.v 14 color #58b0f0",
+      "selector": ".ppx-spinner svg",
+      "css": {
+        "width": "14px",
+        "height": "14px",
+        "color": "token:info"
+      },
+      "note": "Before `Rendering full resolution…`.",
+      "scenarios": [
+        "03"
+      ]
+    },
+    "previewChip": {
+      "board_source": [
+        "01",
+        "02",
+        "03",
+        "07"
+      ],
+      "from": "span.c role=status at the right end",
+      "selector": ".ppx-parity",
+      "css": {
+        "role": "status"
+      },
+      "geometry": {
+        "rightmostInStatusBar": true
+      },
+      "note": "R24: one color per chip. Red when the reason is a failure; otherwise the label decides: green Exact, amber Approximate, blue Fast and the waiting chips. R36: `Exact · Server busy` (D-a) is green, `Approximate · Server busy` (R-e) is amber, `Fast · Server busy` is blue; board 03 draws no Server busy chip."
+    },
+    "curveEditor": {
+      "board_source": [
+        "05"
+      ],
+      "from": "svg 296 x 296",
+      "selector": ".ppx-curves-canvas",
+      "css": {
+        "width": "296px",
+        "height": "296px",
+        "display": "block",
+        "marginLeft": "auto",
+        "marginRight": "auto"
+      },
+      "frame": {
+        "rx": 9,
+        "fill": "token:well",
+        "stroke": "token:fieldLine",
+        "strokeWidth": "1"
+      },
+      "grid": {
+        "stroke": "token:ringGroup",
+        "lines": "at 25, 50 and 75 percent of each axis"
+      },
+      "diagonal": {
+        "stroke": "token:curveDiagonal",
+        "dash": "4 5"
+      },
+      "curve": {
+        "stroke": "token:text",
+        "strokeWidth": "2",
+        "fill": "none"
+      },
+      "point": {
+        "r": 5,
+        "fill": "token:base",
+        "stroke": "token:text",
+        "strokeWidth": "2"
+      },
+      "pointSelected": {
+        "r": 6,
+        "fill": "token:focusLine",
+        "stroke": "token:primaryText",
+        "strokeWidth": "2"
+      },
+      "note": "Drawing and editing are unchanged (plan 2.4). The canvas sits in the well, radius 9.",
+      "scenarios": [
+        "05"
+      ]
+    },
+    "curveResetRow": {
+      "board_source": [
+        "05"
+      ],
+      "from": "div grid 2",
+      "selector": ".ppx-curves-reset",
+      "css": {
+        "display": "grid",
+        "gridTemplateColumns": "2 equal columns",
+        "columnGap": "8px"
+      },
+      "geometry": {
+        "oneRow": true,
+        "equalWidths": true,
+        "tol": 1,
+        "children": [
+          "Reset channel",
+          "Reset all"
+        ]
+      },
+      "scenarios": [
+        "05"
+      ]
+    },
+    "curveHint": {
+      "board_source": [
+        "05"
+      ],
+      "from": "p.m centered",
+      "selector": ".ppx-curves-hint",
+      "css": {
+        "fontSize": "11px",
+        "lineHeight": "14px",
+        "color": "token:meta",
+        "textAlign": "center"
+      },
+      "note": "Text: `Click to add • drag points • double-click a point to delete`.",
+      "scenarios": [
+        "05"
+      ]
+    },
+    "colorSwatchButton": {
+      "board_source": [
+        "06"
+      ],
+      "from": "button 32 with a 24 swatch",
+      "selector": ".ppx-swatch",
+      "css": {
+        "width": "32px",
+        "height": "32px",
+        "paddingTop": "4px",
+        "borderTopLeftRadius": "7px",
+        "backgroundColor": "token:well",
+        "boxShadow": "inset 0 0 0 1px token:fieldLine"
+      },
+      "swatch": {
+        "width": "24px",
+        "height": "24px",
+        "borderTopLeftRadius": "4px",
+        "boxShadow": "token:shadowSwatch"
+      },
+      "scenarios": [
+        "06"
+      ]
+    },
+    "colorHexField": {
+      "board_source": [
+        "06"
+      ],
+      "from": "input.f",
+      "selector": ".ppx-hex",
+      "css": {
+        "height": "32px",
+        "backgroundColor": "token:well",
+        "boxShadow": "inset 0 0 0 1px token:fieldLine",
+        "fontVariantNumeric": "tabular-nums"
+      },
+      "geometry": {
+        "fillsRestOfRow": true,
+        "gapFromSwatch": 8
+      },
+      "scenarios": [
+        "06"
+      ]
+    }
+  },
+  "global_assertions": [
+    "APP_TOKENS equals `tokens` above (node:test).",
+    "Backdrop filter only on titleBar, viewToolbar, compareLabel and splitHandle; nowhere else.",
+    "Under prefers-reduced-transparency: reduce the four glass roles are solid token:glassSolid with no backdrop filter.",
+    "The first resolved font family is a system font; no Inter.",
+    "No computed font size below 11px; no text-transform uppercase on a label.",
+    "Sidebar width 400; title bar height 48 at an 8px inset; toolbar 12px from the stage top and centered; status bar height 44.",
+    "A single button's right edge equals its container's content edge within 1px; a row of two or more buttons is one line with widths equal within 1px.",
+    "Text contrast pairs at least 4.5:1; field boundary at least 3:1; switch knob against its track at least 3:1."
+  ],
+  "scenarios_note": "C2: a role with `scenarios` is measured in each listed scenario (02 Film Grain empty, 03 states, 05 Curves, 06 Photo Filter, 07a-e input row); a role without it is a board-01 role (C1). Roles marked `driver` are structural: the driver measures their parts."
+}

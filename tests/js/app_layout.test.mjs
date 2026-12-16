@@ -271,12 +271,13 @@ test("each accessible name contains the visible label", () => {
   assert.equal(core.accessibleName({ label: "Amount", name: "Sharpen" }), "Sharpen amount");
 });
 
-test("a switch shows one pressed option and reports booleans", () => {
+test("a switch is a toggle with its state in words, and reports booleans", () => {
   class Element {
     children = [];
     attributes = {};
     listeners = {};
-    constructor(text) { this.text = text; }
+    textContent = "";
+    constructor(text) { this.textContent = text ?? ""; }
     append(...nodes) { this.children.push(...nodes); }
     appendChild(node) { this.children.push(node); }
     setAttribute(name, value) { this.attributes[name] = String(value); }
@@ -284,19 +285,19 @@ test("a switch shows one pressed option and reports booleans", () => {
   }
   const createSwitch = new Function("makeEl", "makeButton",
     `${between("function createSwitch(", "// A hex color as text")}\nreturn createSwitch;`,
-  )((tag, className, text) => new Element(text), (className, text) => new Element(text));
+  )((tag, className, text) => new Element(text), () => new Element());
   const values = [];
   const { wrap, set } = createSwitch("Monochrome", false, (value) => values.push(value), "Monochrome grain");
-  const group = wrap.children[1];
-  const [off, on] = group.children;
-  const pressed = () => [off.attributes["aria-pressed"], on.attributes["aria-pressed"]];
-  assert.equal(group.attributes["aria-label"], "Monochrome grain");
-  assert.deepEqual([off.text, on.text, ...pressed()], ["Off", "On", "true", "false"]);
-  on.listeners.click();
-  assert.deepEqual(pressed(), ["false", "true"]);
-  off.listeners.click();
+  const [meta, toggle] = wrap.children[1].children;
+  const shown = () => [toggle.attributes["aria-checked"], meta.textContent];
+  assert.equal(toggle.attributes.role, "switch");
+  assert.equal(toggle.attributes["aria-label"], "Monochrome grain");
+  assert.deepEqual(shown(), ["false", "Off"]);
+  toggle.listeners.click();
+  assert.deepEqual(shown(), ["true", "On"]);
+  toggle.listeners.click();
   set(true);
-  assert.deepEqual(pressed(), ["false", "true"]);
+  assert.deepEqual(shown(), ["true", "On"]);
   assert.deepEqual(values, [true, false]);
 });
 
@@ -341,14 +342,19 @@ test("text and boundary colors of the design meet WCAG contrast", (context) => {
     return (high + 0.05) / (low + 0.05);
   };
   // [minimum, foreground, backgrounds it is drawn on]
+  // The H3 surfaces (M2-07): the window, the cards, the wells, the troughs and the button and key faces. Disabled
+  // text is outside the audit (R21). The chips draw on 14% tints of their color; their pairs are in m2_07_conformance.
   const pairs = [
-    [4.5, "text", ["panel", "bar"]], [4.5, "bright", ["field", "fieldHover", "raised", "bar"]],
-    [4.5, "label", ["sidebar", "bar"]], [4.5, "range", ["sidebar", "bar"]], [4.5, "title", ["sidebar"]],
-    [4.5, "muted", ["panel", "bar"]], [4.5, "chipText", ["panel"]], [4.5, "soft", ["field", "bar"]],
-    [4.5, "buttonText", ["field"]], [4.5, "ghostText", ["bar"]], [4.5, "iconText", ["panel"]],
-    [4.5, "accentText", ["accent"]], [4.5, "info", ["sidebar", "bar"]], [4.5, "invalidText", ["sidebar"]],
-    [4.5, "modified", ["sidebar", "bar"]], [4.5, "primaryText", ["primary"]],
-    [3, "fieldBorder", ["sidebar", "bar"]], [3, "accent", ["sidebar", "bar", "panel"]], [3, "invalid", ["sidebar"]],
+    [4.5, "text", ["base", "group", "well", "trough", "hover", "buttonTop", "buttonBottom", "segmentTop", "segmentBottom",
+      "segmentOnBottom", "glassSolid"]],
+    [4.5, "label", ["base", "group", "segmentTop", "segmentBottom", "glassSolid"]],
+    [4.5, "meta", ["base", "group", "well", "trough"]],
+    [4.5, "accentText", ["base", "group", "well", "iconTileBottom"]],
+    [4.5, "ok", ["group", "well"]], [4.5, "info", ["group", "well"]], [4.5, "warn", ["group", "well"]],
+    [4.5, "invalid", ["group", "well"]],
+    [4.5, "primaryText", ["primaryTop", "primaryBottom"]], [4.5, "destructiveText", ["destructiveTop", "destructiveBottom"]],
+    [3, "fieldLine", ["group", "well"]], [3, "focusLine", ["well"]],
+    [3, "knobBottom", ["switchOff", "primaryTop"]], [3, "knobTop", ["primaryTop"]],
   ];
   for (const [minimum, foreground, backgrounds] of pairs) {
     for (const background of backgrounds) {

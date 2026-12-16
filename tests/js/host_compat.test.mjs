@@ -57,10 +57,10 @@ test("a node inside a subgraph never reads the node-id route", async () => {
   const scale = { id: 3, type: "ImageScale", widgets: [] };
   const inner = () => ({ inputs: [{ name: "image", link: 1 }], graph: graphOf({ 1: { origin_id: 3 } }, [scale]), appGraph: graphOf({}, []) });
   for (const options of [{}, { token: "abc", stored: false }]) {
-    const { images, message } = await open("Orion4D_FXMax_Clarity", { ...inner(), ...options });
+    const { images, overlay } = await open("Orion4D_FXMax_Clarity", { ...inner(), ...options });
     await drain();
     assert.deepEqual(images, []);
-    assert.equal(message(), "Waiting for a run");
+    assert.equal(overlay.one("ppx-parity").textContent, "Waiting for a run");
   }
   const { images } = await open("Orion4D_FXMax_Clarity", { ...inner(), token: "abc" });
   await drain();
@@ -71,9 +71,7 @@ test("edited settings mark the preset widget, and saving clears the mark", async
   const { overlay, node } = await open("Orion4D_FXMax_Clarity");
   const preset = node.widgets[0];
   assert.equal(preset.label, undefined);
-  const select = [...overlay.all("ppx-section")[0].walk()].find((el) => el.tagName === "SELECT");
-  select.value = "Luma";
-  select.fire("change");
+  overlay.all("ppx-section")[0].all("ppx-key")[0].click(); // Color mode is a two-way segmented control (R7)
   assert.equal(preset.label, "preset • modified");
   overlay.all("ppx-secondary")[1].click();
   await drain();

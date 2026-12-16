@@ -623,6 +623,24 @@ export function scaleLabel(previewWidth, sourceWidth) {
 export const PREVIEW_LONG_EDGE = 1024;
 export const REGION_MAX_AREA = 3840 * 2160;
 
+// Where the whole picture is drawn on the canvas, in canvas pixels: the fit rectangle (scaled by `zoom`, moved by the pan),
+// snapped to whole pixels. `scale` stays the exact fit scale.
+// Guard: this is the ONE rectangle of a picture. The image draw, the full-resolution tile, the clip, the ring, the
+// comparison labels, the split line and the pointer mapping all take it from here. A fractional rectangle painted under
+// a whole-pixel clip leaves the outermost row of the picture partly covered, blended with the stage, so the 1 px outline
+// reads dark on bright pictures (found on a 96 x 64 picture at fit: height 709.333, a row at 0.67). Do not paint into the
+// unsnapped rectangle, or map pointer positions with a different one: the two then disagree by up to half a pixel.
+export function pictureRect(srcW, srcH, dstW, dstH, zoom = 1, panX = 0, panY = 0) {
+  const scale = Math.min(dstW / srcW, dstH / srcH) * zoom;
+  const w = srcW * scale;
+  const h = srcH * scale;
+  const left = (dstW - w) / 2 + panX;
+  const top = (dstH - h) / 2 + panY;
+  const x = Math.round(left);
+  const y = Math.round(top);
+  return { x, y, w: Math.round(left + w) - x, h: Math.round(top + h) - y, scale };
+}
+
 // The whole source pixels on the canvas, or null. `rect` is where the whole picture is drawn, in canvas pixels.
 export function visibleRegion(rect, canvas, source) {
   const scaleX = source.width / rect.w;
@@ -702,18 +720,76 @@ export function createExactQueue({ render, apply, fail }) {
 
 // ---------------------------------------------------------------- APP presentation
 
-// Colors of the approved APP design; fieldBorder and range carry the owner's contrast fixes. The APP
-// sets each as a --ppx-* custom property on its root, and node:test checks the contrast pairs.
+// Colors and materials of the H3 APP design (M2-07). The one token table: tests/m2_07_design_spec.json lists the same
+// names and values, and node:test checks that the two are equal. The APP sets each as a --ppx-* custom property on its
+// root; no rule outside this table carries a color. fieldLine is owner decision D2 (3:1 against the cards).
 export const APP_TOKENS = Object.freeze({
-  panel: "#15171c", panelBorder: "#2a2e37", sidebar: "#111317", bar: "#121419", canvas: "#0c0d10", dot: "#1a1d23",
-  field: "#1b1e25", fieldHover: "#1f232b", fieldBorder: "#596275", fieldBorderHover: "#7a8396",
-  divider: "#22262e", dividerStrong: "#262a33", sectionLine: "#1d2027", buttonBorder: "#343a46", raised: "#2c313c",
-  text: "#e6e9ef", bright: "#f2f4f8", label: "#d5dae3", buttonText: "#dfe3ea", ghostText: "#c9cfd9",
-  soft: "#aeb5c1", iconText: "#b9c0cc", chipText: "#9aa3b2", title: "#8e97a8", muted: "#8b94a5", range: "#7d8697",
-  accent: "#6ea8fe", accentText: "#0b1220", ring: "rgba(110,168,254,.28)", info: "#9cc2ff", infoBorder: "#2c4570",
-  modified: "#f2b14c", modifiedBorder: "#b07a2a", approximateBorder: "#5c4521", ok: "#5fcf8a",
-  invalid: "#ff6b6b", invalidText: "#ff8a8a", invalidRing: "rgba(255,107,107,.22)",
-  primary: "#e9edf5", primaryText: "#0f1218",
+  base: "#17181b",
+  well: "#101114",
+  group: "#1f2024",
+  trough: "#0c0d0f",
+  fieldLine: "#6b6e76",
+  hover: "#34363c",
+  text: "#f5f5f7",
+  label: "#c3c6cf",
+  meta: "#9a9ea9",
+  accentFill: "#2468e8",
+  accentText: "#6ea8ff",
+  focusLine: "#2c6ceb",
+  focusGlow: "rgba(44,108,235,.35)",
+  primaryTop: "#2c6ceb",
+  primaryBottom: "#1b52c9",
+  primaryEdge: "#133f9e",
+  primaryText: "#ffffff",
+  buttonTop: "#3c3e45",
+  buttonBottom: "#2c2d32",
+  buttonPressed: "#2a2b30",
+  destructiveTop: "#5c2f31",
+  destructiveBottom: "#45262a",
+  destructiveText: "#ffa39e",
+  segmentTop: "#26272b",
+  segmentBottom: "#1e1f22",
+  segmentOnTop: "#52545d",
+  segmentOnBottom: "#3c3e45",
+  switchOff: "#131417",
+  knobTop: "#f5f5f7",
+  knobBottom: "#d9dadf",
+  iconTileTop: "#393b42",
+  iconTileBottom: "#2a2b30",
+  ok: "#3ecf8e",
+  info: "#58b0f0",
+  warn: "#e8b13a",
+  invalid: "#ff6961",
+  okFill: "rgba(62,207,142,.14)",
+  infoFill: "rgba(88,176,240,.14)",
+  warnFill: "rgba(232,177,58,.14)",
+  invalidFill: "rgba(255,105,97,.14)",
+  noneFill: "rgba(154,158,169,.14)",
+  clampLine: "rgba(232,177,58,.6)",
+  invalidGlow: "rgba(255,105,97,.22)",
+  ringGroup: "rgba(255,255,255,.06)",
+  ringWell: "rgba(255,255,255,.1)",
+  footerLine: "rgba(255,255,255,.08)",
+  toolbarDivider: "rgba(255,255,255,.12)",
+  splitLine: "rgba(255,255,255,.85)",
+  curveDiagonal: "rgba(255,255,255,.16)",
+  faceDisabled: "#232428",
+  textDisabled: "#6f737d",
+  disabledShadow: "0 0 0 1px rgba(0,0,0,.35)",
+  glassFill: "rgba(34,35,40,.62)",
+  glassSolid: "#222328",
+  shadowGlass: "inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(255,255,255,.07), 0 10px 24px rgba(0,0,0,.35)",
+  shadowTile: "inset 0 1px 0 rgba(255,255,255,.16), 0 0 0 1px rgba(0,0,0,.5)",
+  shadowButton: "inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.4)",
+  shadowPrimary: "inset 0 1px 0 rgba(255,255,255,.3), inset 0 -1px 0 rgba(0,0,0,.25), 0 0 0 1px #133f9e, 0 2px 5px rgba(16,60,160,.45)",
+  shadowDestructive: "inset 0 1px 0 rgba(255,160,150,.2), inset 0 -1px 0 rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.4)",
+  shadowPressed: "inset 0 1px 3px rgba(0,0,0,.65), 0 0 0 1px rgba(0,0,0,.5)",
+  shadowTrough: "inset 0 1px 3px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.06)",
+  shadowKey: "inset 0 1px 0 rgba(255,255,255,.07), 0 0 0 1px rgba(0,0,0,.4)",
+  shadowKeyOn: "inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 1px rgba(0,0,0,.5), 0 2px 4px rgba(0,0,0,.5)",
+  shadowSwitch: "inset 0 1px 2px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.08)",
+  shadowKnob: "0 1px 2px rgba(0,0,0,.5)",
+  shadowSwatch: "inset 0 0 0 1px rgba(0,0,0,.25)",
 });
 
 // The accessible name of a control: its full name, which must contain the visible label (WCAG 2.5.3).
@@ -779,4 +855,60 @@ export function emptyState(source) {
     tail: `, which has no frames until the workflow runs. ${after}`,
     note,
   };
+}
+
+// ---------------------------------------------------------------- APP layout rules (M2-07)
+
+// R7: a choice of three or fewer options is a segmented control, more stay a list; a boolean is a switch.
+export const SEGMENTED_MAX = 3;
+export function controlKind(item) {
+  if (item.kind === "select") return item.options.length <= SEGMENTED_MAX ? "segmented" : "list";
+  return item.kind;
+}
+
+// R4: where the selected preset comes from and how many there are. `sources` is the preset list route's
+// `sources` map; a server that sends none gives the count alone.
+export function presetOrigin(sources, presets, name) {
+  const count = `${presets.length} preset${presets.length === 1 ? "" : "s"}`;
+  const source = sources?.[name]?.source;
+  if (!source) return count;
+  return `${source === "bundled" ? "Bundled" : "User"} · ${count}`;
+}
+
+// R5: the keys of `keys` whose value differs from the stored preset's. Both objects are normalized settings.
+export function changedKeys(state, stored, keys) {
+  if (!stored) return [];
+  return keys.filter((key) => JSON.stringify(state[key]) !== JSON.stringify(stored[key]));
+}
+
+// R6: where each section sits among its neighbours. An open section is a card of its own; consecutive closed
+// sections share one card, so the first of a run has the card's top and the last its bottom.
+export function sectionRuns(openFlags) {
+  return openFlags.map((open, i) => {
+    if (open) return "open";
+    const before = i > 0 && !openFlags[i - 1];
+    const after = i < openFlags.length - 1 && !openFlags[i + 1];
+    if (before && after) return "mid";
+    if (before) return "last";
+    return after ? "first" : "only";
+  });
+}
+
+// R6: the meta of a section header. A closed Mask row lists its labels, as board 01 draws it.
+export function sectionMeta({ id, controls }, open) {
+  if (id === "mask" && !open) return controls.map(({ label }, i) => (i ? label.toLowerCase() : label)).join(", ");
+  return `${controls.length} setting${controls.length === 1 ? "" : "s"}`;
+}
+
+const INFO_REASONS = new Set([
+  "Run once for exact preview", "Run again for exact preview", "The loader changes this frame", "No longer stored",
+  "Server busy", "Too large for full-resolution view", "Full resolution no longer stored",
+]);
+
+// R24: one color for a whole preview chip. A failure turns it red, whatever its label; otherwise the label decides.
+// A reason this list does not know is the server's own error text, which is a failure.
+export function chipTone(label, reason = "") {
+  if (reason && !INFO_REASONS.has(reason)) return "invalid";
+  if (label.startsWith("Exact")) return "ok";
+  return label === "Approximate" ? "warn" : "info";
 }
