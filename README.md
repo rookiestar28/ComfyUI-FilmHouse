@@ -1,82 +1,226 @@
-# 🌌 Orion4D FXMax for ComfyUI
+# ComfyUI-FilmHouse
 
-A professional post-production, color grading, and sharpness suite for ComfyUI, featuring a **custom built-in web application** for real-time adjustments.
+Post-production nodes for ComfyUI: sharpness, color grading, tone mapping and film simulation.
+There are 16 nodes. Each one has its own APP, a browser editor with a preview and JSON presets, and each
+one saves its settings inside the workflow.
 
-Bring the Lightroom and DaVinci Resolve experience directly into your ComfyUI workflow. Stop guessing values and queuing prompts: adjust your settings visually with real-time split-screen previews.
+![The APP of the Sharpness node in Split view: the original on the left, the sharpened picture on the right](docs/images/app-sharpness-split.png)
 
-<img width="1521" height="952" alt="image" src="https://github.com/user-attachments/assets/6c30076a-621a-4ab1-a5c4-fb265911e736" />
-<img width="2546" height="1418" alt="image" src="https://github.com/user-attachments/assets/dd642988-a145-42cf-b6a2-329ffcae5b53" />
-<img width="1341" height="913" alt="image" src="https://github.com/user-attachments/assets/62943d2d-7eb3-424e-937c-777ed43564b8" />
+## Installation
 
+1. Clone this repository into `ComfyUI/custom_nodes/`.
+2. Restart ComfyUI.
 
-## ✨ Key Features
+The only listed dependency is Pillow. PyTorch, NumPy and aiohttp come with ComfyUI.
 
-* **🖥️ The "APP" Interface:** Click the `Open APP` button on any node to launch a full-screen or windowed editor. Features include Pan, Zoom, Before/After toggle, and an interactive split-screen comparison slider.
-* **⚡ Real-Time Client-Side Preview:** Adjust sliders and see the result instantly without triggering a ComfyUI generation queue.
-* **📦 100% Portable Workflows:** When you tweak a preset in the APP, the mathematical configuration is injected into a hidden `raw_settings` widget. When you share your workflow (PNG/JSON), your friends will get the exact same result, even if they don't have your local JSON presets.
-* **🔬 Advanced Sharpness Algorithms:** Edge-aware masks, guided filters, and midtone protections to sharpen images without introducing artifacts.
-* **🎨 Cinema-Grade Color Processing:** DCTL-inspired Tone Mapping, Catmull-Rom Curves, proper Skin Tone protection in Vibrance, and mathematical Film Grain.
+## Nodes
 
----
+### Sharpness
 
-## 🛠️ Installation
+| Node | What it does |
+| --- | --- |
+| Sharpness | The five effects below in one node, with a choice of pipeline |
+| Clarity | Local contrast in the midtones |
+| Texture | Fine detail, up or down |
+| Smart Sharpen | Edge-aware sharpening with noise reduction and shadow and highlight fade |
+| Unsharp Mask | Amount, radius and threshold |
+| High Pass | High pass sharpening with an Overlay or Soft Light blend |
 
-1. Navigate to your ComfyUI `custom_nodes` folder.
-2. Clone this repository:
-   ```bash
-   git clone https://github.com/orion4d/Orion4D_FXMax.git
-   ```
-3. Restart ComfyUI.
+The sharpness nodes work on luminance or on RGB.
 
-> **Note:** This package requires `Pillow` and `numpy`, which are already included in standard ComfyUI installations.
+### Color and film
 
----
+| Node | What it does |
+| --- | --- |
+| Channel Mixer | Each output channel from the three source channels, or monochrome |
+| Color Balance | Cyan/Red, Magenta/Green and Yellow/Blue for shadows, midtones or highlights |
+| CSS Filters | Blur, brightness, contrast, saturate, grayscale, sepia, hue rotate and invert |
+| DCTL Tone Mapper | Filmic Soft, Filmic Strong, ACES Approx, Reinhard or Cineon-ish, with exposure, contrast and roll-off |
+| HSL | Hue, saturation and lightness for the whole image or one color range; colorize |
+| Matrix 3x3 | A color matrix with offsets |
+| Photo Filter | A color filter with a density |
+| Vibrance | Vibrance and saturation, with skin tone protection |
+| Curves | RGB and per-channel curves, smooth or linear |
+| Film Grain | Grain, halation, vignette, chromatic aberration and lens distortion |
 
-## 📦 Available Nodes
+![The APP of the Curves node with an S-curve on the RGB channel, in Split view](docs/images/app-color-node.png)
 
-The suite is divided into two distinct categories: Sharpness and Color FX.
+## Inputs and outputs
 
-### 1. Sharpness Suite
-* SharpnessMax (All-in-one pipeline)
-* Clarity
-* Texture
-* Smart Sharpen
-* Unsharp Mask
-* High Pass
+| Name | Meaning |
+| --- | --- |
+| `image` | The image or batch to process |
+| `preset` | The preset to use |
+| `mask` (optional) | White: the effect applies. Black: the original stays |
+| `image` output | The result, at the input's size |
+| `mask` output | The mask as applied, after invert and blur. All white when no mask is connected |
 
-### 2. Color & Filters Suite
-* Film Grain (Poisson, Perlin, Gaussian, Halation, Lens Distortion)
-* DCTL Tone Mapper (ACES, Filmic, Reinhard, Cineon)
-* Curves (Catmull-Rom interpolation for RGB channels)
-* HSL & Vibrance
-* Color Balance & Channel Mixer
-* CSS Filters & Photo Filter
-* Matrix 3x3
+**Channels.** RGB in, RGB out. With RGBA, the alpha passes through unchanged. A one- or two-channel input is
+processed as gray and returns RGB, or RGB plus alpha. Five or more channels are refused.
 
----
+**Masks.** A mask of another size is resized to the image. One mask frame applies to every frame of a batch;
+otherwise the mask needs as many frames as the image. Invert, blur and opacity are in the APP's Mask section.
 
-## ⚠️ Performance & Optimization (Important)
+## The APP
 
-To achieve maximum visual fidelity, this suite uses two different processing engines. Please read this if you are generating videos (AnimateDiff) or processing large batches of 4K images.
+Click **Open APP** on a node.
 
-### 🟢 Lightning Fast (100% GPU)
-All nodes in the Sharpness Suite are written natively in PyTorch. The image data never leaves your VRAM. They benefit from full CUDA/Tensor acceleration and will run near-instantly, making them perfect for Video and Batch processing.
+- **Settings** are grouped in sections in a sidebar. A section can be opened or closed; a closed section lists
+  its number of settings and shows a **Changed** mark when one of them differs from the selected preset.
+  A choice of up to three options is a segmented control, a longer choice is a list, and an on/off setting is
+  a switch.
+- **Number fields** show the accepted range. Enter, or leaving the field, applies. Escape restores. The arrow
+  keys step, ten steps with Shift. A value outside the range is set to the nearest limit, with a note.
+- **Views:** Before, After, Split and Side by side. Pan, the zoom tool or the mouse wheel, `Fit` and `100%`.
+- **Zoom** is counted in source pixels: `100%` shows one source pixel per screen pixel.
+- **Presets:** New, Save and Delete. The preset card says whether the preset is bundled or yours and shows
+  **Modified** when the settings differ from it. **Save & close** saves the preset and updates the node.
 
-### 🟡 Moderate Processing (CPU / NumPy)
-Nodes like HSL, Vibrance, DCTL Tone Mapper, Color Balance, Channel Mixer, Matrix 3x3, and Photo Filter transfer the image to the CPU to process complex mathematical color transformations via NumPy.
-* **Impact:** Barely noticeable on single images. May add a slight delay on video batches.
+### What the preview shows
 
-### 🔴 Heavy Processing (CPU Bottleneck)
-Nodes that require complex spatial rendering or format conversions use NumPy and PIL on the CPU.
-* **Film Grain:** Generates procedural noise (Poisson/Perlin) pixel-by-pixel and calculates bilinear interpolations for Lens Distortion.
-* **CSS Filters & Curves:** Require continuous conversions between arrays and PIL objects for blur algorithms and look-up tables (LUTs).
-* **Impact:** Expect significant slowdowns on high-resolution images or large video batches.
-* **Advice:** For video workflows, use these specific nodes sparingly or rely on native PyTorch alternatives. They are entirely fine for standard image generation.
+The status bar names the source of the picture:
 
----
+- the connected image;
+- the first frame of a video, before any run, for the VideoHelperSuite load nodes and the core Load Video node.
+  It is labeled **Approximate** when the loader's settings (skipped frames, start time, custom size) can make the
+  run's first frame differ;
+- the first frame of the last run, for other batch sources and for video the browser cannot decode.
 
-## 💾 Presets System
+The badge says how the picture was made:
 
-Orion4D FXMax uses a JSON-based preset system stored locally in `presets/`.
+| Badge | Meaning |
+| --- | --- |
+| Fast | Computed in the browser, at preview size (long edge at most 1024 px) |
+| Approximate | The browser preview of Film Grain |
+| Exact 1:n | Rendered by the server at preview size, shortly after a change, once the node has run |
+| Exact · full resolution | The visible part of the first frame, rendered at source size, when you zoom in past fit on a source larger than 1024 px |
 
-However, you do not need to share your JSON files when sharing your ComfyUI workflows. The custom UI automatically binds your current settings into the node's metadata. Anyone loading your workflow will see the exact same result, and the node will label it as an *"Embedded workflow setting"*.
+- The browser preview follows the same math as the render and is tested to within 2/255 per pixel at preview
+  size, for every effect except Film Grain.
+- A source larger than 1024 px is shown downscaled, so sharpening looks different at full size. Zoom in to see
+  the full-resolution view. It works for sources up to 4096 x 4096 pixels of area. It is kept in memory only
+  (at most 384 MiB), one full-resolution render runs at a time, and a render needs extra memory while it runs
+  (see [Devices and performance](#devices-and-performance)).
+- The exact views need a run. If you choose another input file without queueing, they are off until you queue.
+  A file overwritten under the same name is not noticed. After the server has released a node's stored frame,
+  only a run that executes the node stores it again: a queue in which nothing changed reuses ComfyUI's cache
+  and does not.
+- While you drag a curve point or the color picker, or hold an arrow key, the preview is computed at half size,
+  and in full when you let go. In a timing of the preview code (see below), the half-size computation took at most
+  0.87 of the time that the previous version needed for the preview at full size, for every one of the 16 nodes.
+
+![The APP zoomed in to 200 %, with the Exact · full resolution badge](docs/images/app-full-resolution.png)
+
+## Film Grain
+
+- **Grain types:** gaussian, poisson (default), perlin, uniform and laplacian.
+- **Motion:** `Per frame` (default) gives every frame of a batch its own grain. `Static` repeats the first
+  frame's grain. The frame number is the position in the batch of one node call, so a video processed in chunks
+  restarts the sequence at each chunk.
+- **Noise:** `Legacy` (default) makes the noise on the CPU. `Fast` computes it on the device: a different grain
+  pattern, the same on CPU and GPU. The browser preview does not imitate it; the exact preview is rendered with it.
+  With `Fast`, Poisson grain takes each cell's brightness from its center pixel.
+- The same settings, seed and input give the same grain. Grain finer than one preview pixel is drawn at one
+  pixel in the preview.
+
+## Presets
+
+- Your presets are stored in `<ComfyUI user directory>/default/filmhouse/presets/`, one folder per node type.
+- The presets that ship with the package are read only. Saving under one of their names makes your own version;
+  deleting it brings the shipped one back.
+- On first use, presets you had added or changed in the package folder are copied to the user directory. The
+  originals stay.
+- A workflow carries its settings, so it renders the same on a machine without your preset files. A node whose
+  preset is missing and that carries no settings is refused with a message.
+- Limits: 500 presets per node type, 64 KiB per save. Names that Windows reserves for devices are refused.
+
+## Devices and performance
+
+- Both engines are PyTorch and run on the ComfyUI device: the GPU when there is one, otherwise the CPU. Results
+  return on ComfyUI's intermediate device, which is normally system memory. Loaded models are not unloaded, so
+  on a GPU these nodes share its memory with them.
+- A batch is processed in chunks. On the GPU a chunk is sized from the free device memory (at most 80 % of it)
+  and halved when memory runs out; a single frame that still does not fit is computed on the CPU.
+- On the CPU a chunk holds at most about 256 MiB of working data: one frame at 2048 x 2048, two at 1024 x 1024.
+  A smaller frame still batches. Free memory bounds a chunk too.
+- Film Grain's `Legacy` noise is made on CPU worker threads, one frame per thread, so with `Legacy` and a grain
+  amount above 0 a CPU chunk keeps 8 frames. `Fast` noise, and every other node, use the 256 MiB bound.
+- **Memory.** On a CPU-only machine, Film Grain `Legacy` with the optics settings on 16 frames of 2048 x 2048
+  peaked at about 13 GB in the benchmark (12.88 GB for that case; the next highest case, Film Grain with
+  default settings on the same frames, 8.23 GB). Plan for it on a machine with little memory; a batch of fewer
+  than 8 frames holds fewer frames per chunk.
+- **Full resolution view.** At 3840 x 2160, on the CPU, one full-resolution render of the first frame took 2.01 s
+  for Sharpness, 0.17 s for Curves and 1.64 s for Film Grain. The process's working set rose from about 339 MB
+  to a peak of 1439 MB, 846 MB and 1199 MB.
+- **CSS Filters blur** is a true Gaussian. On a CPU-only machine a large blur is slower than the 8-bit blur it
+  replaced: on a 2048 x 2048 frame, blur 10 took 0.41 s (0.23 s before) and blur 20 took 0.76 s (0.22 s before).
+  On the GPU, the node with all filters on took 0.049 s for one frame of 2048 x 2048.
+
+### Measured speed-ups
+
+Every figure is the speed-up over the previous version of these nodes, which computed on the CPU in ComfyUI
+(a node worked on the device its input arrived on, and ComfyUI hands nodes CPU images). Each is the median of
+7 runs after 2 warm-ups. They are not speed-ups over an earlier GPU version, and they are measured on one machine
+(below); another machine gives other figures. Some CPU cells ran while another process made a light load, so
+their speed-ups are lower bounds.
+
+On the CPU, the best and worst case of each group, default settings and a few heavier ones (Smart Sharpen
+radius 50, Clarity radius 36, the Sharpness node's maximum stack, CSS Filters with all filters, Film Grain with
+the optics settings):
+
+| Group | 1024 x 1024, 1 frame | 1024 x 1024, 16 frames | 2048 x 2048, 1 frame | 2048 x 2048, 16 frames |
+| --- | --- | --- | --- | --- |
+| Sharpness nodes | 1.41x to 15.87x | 2.05x to 21.46x | 1.21x to 15.29x | 1.43x to 19.45x |
+| Color effects other than Film Grain | 2.30x to 5.29x | 2.51x to 5.46x | 1.13x to 3.66x | 1.94x to 4.26x |
+| Film Grain | 1.33x to 1.41x | 1.92x to 3.16x | 1.33x to 1.37x | 2.94x with default settings |
+
+The largest figures, 15x to 21x, are Smart Sharpen with radius 50. Two cases are not quoted as a speed-up
+because they show no slowdown only: CSS Filters with all filters, and Film Grain with the optics settings, both on
+16 frames of 2048 x 2048. The baseline of each case is the faster of two runs of the previous version.
+
+On the GPU, 2048 x 2048 pixels, 16 frames, default settings:
+
+| Sharpness node | Speed-up |
+| --- | --- |
+| Sharpness | 33.24x |
+| Clarity | 18.75x |
+| Texture | 15.86x |
+| Smart Sharpen | 17.19x |
+| Unsharp Mask | 17.15x |
+| High Pass | 17.35x |
+
+On the GPU, 1024 x 1024 pixels, 16 frames, default settings:
+
+| Color node | Speed-up |
+| --- | --- |
+| Channel Mixer | 9.64x |
+| Color Balance | 16.64x |
+| CSS Filters | 9.04x (17.23x with all filters) |
+| DCTL Tone Mapper | 15.93x |
+| HSL | 36.10x |
+| Matrix 3x3 | 12.30x |
+| Photo Filter | 16.30x |
+| Vibrance | 34.80x |
+| Curves | 13.36x |
+| Film Grain | 4.79x (4.89x with the optics settings) |
+
+Film Grain gains least; its `Legacy` noise is still made on the CPU.
+
+**Preview speed.** The browser preview code was timed in Node at 1024 x 1024 (median of 20 runs). While you drag,
+the half-size computation of each of the 16 nodes took 9.3 ms to 106.4 ms. The full-size computation when you
+let go took 35.7 ms (Channel Mixer) to 424.2 ms (Sharpness); Clarity took 141.4 ms. That is up to 3.0x the
+previous version's time for the sharpness nodes, which the preview now computes with the render's own math.
+
+**Host of the measurements.** A 16-core desktop CPU (32 logical cores, 16 torch threads), Windows 11. CPU figures:
+Python 3.13.9, PyTorch 2.10.0+cpu. GPU figures: an NVIDIA Blackwell workstation GPU, Python 3.12.12,
+PyTorch 2.10.0+cu130, ComfyUI revision 8211077f.
+
+## Known limitations
+
+- A node that has not run in this browser tab can show the last frame of another workflow's node with the same
+  id, until the next run.
+- The exact preview needs a run (see [What the preview shows](#what-the-preview-shows)).
+
+## Credits and license
+
+Derived from Orion4D_FXMax by Philippe Joye. MIT License; see [LICENSE](LICENSE).
