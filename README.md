@@ -217,8 +217,6 @@ PyTorch 2.10.0+cu130, ComfyUI revision 8211077f.
 
 ## Known limitations
 
-- A node that has not run in this browser tab can show the last frame of another workflow's node with the same
-  id, until the next run.
 - The exact preview needs a run (see [What the preview shows](#what-the-preview-shows)).
 
 ## Credits and license

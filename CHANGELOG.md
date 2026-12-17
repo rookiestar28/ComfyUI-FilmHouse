@@ -61,8 +61,10 @@
 - The browser preview computes the same math as the render for every effect except Film Grain, uses the same
   mask (before, a mask could be inverted or ignored) and scales pixel settings with the preview size.
 - After a run, a node shows only its own workflow's preview, even when another workflow has a node with the
-  same id. The older per-node preview addresses still work and are deprecated; they will be removed after one
-  release.
+  same id. A node that has not run in its workflow shows no preview frame and says "Waiting for a run", even
+  when another workflow has run a node with the same id. After the page is reloaded, a node waits for a run
+  again until the workflow is queued once. The older per-node preview addresses still work and are deprecated;
+  they will be removed after one release.
 - Film Grain with a grain size just above 1 no longer fails for the gaussian, uniform and laplacian types.
 - Images smaller than a filter radius no longer raise an error.
 - The APP reads and writes settings exactly as the render does. A hand-edited preset or workflow with an unknown
@@ -71,8 +73,6 @@
 
 ### Known limitations
 
-- A node that has not run in this browser tab can show the last frame of another workflow's node with the same
-  id, until the next run.
 - On a CPU-only machine, a large CSS Filters blur is slower than the 8-bit blur it replaced (2048 x 2048, blur 20:
   0.76 s against 0.22 s). On a GPU the node takes a few hundredths of a second.
 - Film Grain with `Legacy` noise and the optics settings on 16 frames of 2048 x 2048 needs about 13 GB on a
