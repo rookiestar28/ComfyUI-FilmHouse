@@ -58,6 +58,7 @@ PROMPT_TIMEOUT = 60.0
 MISSING_PRESET = "E2E No Such Preset"
 PATH_PREFIX = "/comfy"  # where lane H6's reverse proxy serves the host
 LEGACY_PRESET = ("clarity", "E2E Legacy")  # planted in the package before the host starts; lane H7
+LINKS_SKIPPED = "<links skipped>"  # a key of pycache_state that no relative path can take
 
 
 class EnvironmentFailure(Exception):
@@ -120,6 +121,90 @@ def host_environment(python: Path, environ: dict) -> dict:
     # No bytecode may be written into the host checkout or the host environment.
     env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
     return env
+
+
+def with_numba_cache(env: dict, cache_dir: Path) -> tuple[dict, str]:
+    """A copy of `env` whose NUMBA_CACHE_DIR is the caller's value, else `cache_dir`; and which of the two it is.
+
+    Numba's `@njit(cache=True)` writes its index next to the source file, into the host checkout's `__pycache__`,
+    and PYTHONDONTWRITEBYTECODE does not reach it: only NUMBA_CACHE_DIR moves that write. Environment names are
+    case-insensitive on Windows, and numba reads an empty value as unset, so both are handled here, and the child
+    always sees exactly one key.
+    """
+    copy = dict(env)
+    if any(key.upper() == "NUMBA_CACHE_DIR" and value for key, value in copy.items()):
+        return copy, "caller"
+    for key in [key for key in copy if key.upper() == "NUMBA_CACHE_DIR"]:
+        del copy[key]
+    copy["NUMBA_CACHE_DIR"] = str(cache_dir)
+    return copy, "run"
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
+def pycache_state(root: Path) -> dict[str, int]:
+    """The mtime of every `__pycache__` directory under `root`, by relative path; read-only (stat and walk only).
+
+    Links and junctions are not entered, because they can lead out of the checkout; their number is kept under
+    LINKS_SKIPPED so that the report shows the walk stayed inside. `.git` is skipped. os.walk(followlinks=False)
+    does not stop at a junction (os.path.islink is False for one), so the junction test is explicit.
+    """
+    state: dict[str, int] = {}
+    links = 0
+    for current, names, _files in os.walk(root, followlinks=False, onerror=_raise_walk_error):
+        kept = []
+        for name in names:
+            path = os.path.join(current, name)
+            if os.path.islink(path) or os.path.isjunction(path):
+                links += 1
+            elif name != ".git":
+                kept.append(name)
+        names[:] = kept
+        if os.path.basename(current) == "__pycache__":
+            state[Path(current).relative_to(root).as_posix()] = os.stat(current).st_mtime_ns
+    state[LINKS_SKIPPED] = links
+    return state
+
+
+def pycache_diff(before: dict[str, int], after: dict[str, int]) -> dict[str, list[str]]:
+    """Which `__pycache__` directories were added, removed or touched between two pycache_state results."""
+    old = {key: value for key, value in before.items() if key != LINKS_SKIPPED}
+    new = {key: value for key, value in after.items() if key != LINKS_SKIPPED}
+    return {
+        "added": sorted(new.keys() - old.keys()),
+        "removed": sorted(old.keys() - new.keys()),
+        "changed": sorted(key for key in old.keys() & new.keys() if old[key] != new[key]),
+    }
+
+
+def check_pycache(report: dict, root: Path, before: dict[str, int], before_seconds: float, *, fail: bool) -> None:
+    """Record what the run did to the checkout's `__pycache__` directories; raise on a change when `fail`.
+
+    `fail` is False while an earlier exception is propagating: that failure must stay the run's error, and the
+    difference is in the report anyway.
+    """
+    directories = sum(key != LINKS_SKIPPED for key in before)
+    started = time.perf_counter()
+    try:
+        after = pycache_state(root)
+    except OSError as error:
+        report["host_pycache"] = {"directories": directories, "error": str(error)}
+        if fail:
+            raise LaneFailure(f"cannot verify the checkout's __pycache__ directories after the run: {error}") from error
+        return
+    walk_seconds = {"before": round(before_seconds, 2), "after": round(time.perf_counter() - started, 2)}
+    difference = pycache_diff(before, after)
+    report["host_pycache"] = {
+        "directories": directories,
+        "links_skipped": before[LINKS_SKIPPED],
+        "walk_seconds": walk_seconds,
+        **difference,
+    }
+    if fail and any(difference.values()):
+        named = "; ".join(f"{kind} {names}" for kind, names in difference.items() if names)
+        raise LaneFailure(f"the host run changed __pycache__ under the checkout: {named}")
 
 
 def host_info(python: Path, env: dict) -> dict:
@@ -1035,7 +1120,23 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
 
 
 def run(options, environ: dict, evidence: Path, report: dict) -> None:
+    """The host run, inside a before/after check of the checkout's `__pycache__` directories (acceptance 3)."""
     config = preflight(environ)
+    walk_started = time.perf_counter()
+    try:
+        before = pycache_state(config["root"])
+        before_seconds = time.perf_counter() - walk_started
+    except OSError as error:
+        raise EnvironmentFailure(f"cannot read the host checkout's __pycache__ directories: {error}") from error
+    try:
+        run_host(options, environ, evidence, report, config)
+    except BaseException:
+        check_pycache(report, config["root"], before, before_seconds, fail=False)
+        raise
+    check_pycache(report, config["root"], before, before_seconds, fail=True)
+
+
+def run_host(options, environ: dict, evidence: Path, report: dict, config: dict) -> None:
     env = host_environment(config["python"], environ)
     report["host"] = {
         "revision": config["revision"],
@@ -1050,6 +1151,16 @@ def run(options, environ: dict, evidence: Path, report: dict) -> None:
             return
 
     with tempfile.TemporaryDirectory(prefix="fxmax-e2e-", ignore_cleanup_errors=True) as tmp:
+        # Every host-interpreter child below gets this env. The cache directory is a sibling of `base` (the host's
+        # --base-directory), never inside the checkout, and goes away with the temporary directory.
+        cache_dir = Path(tmp) / "numba-cache"
+        env, numba_source = with_numba_cache(env, cache_dir)
+        if numba_source == "run":
+            cache_dir.mkdir()
+        report["numba_cache"] = {
+            "dir": next(value for key, value in env.items() if key.upper() == "NUMBA_CACHE_DIR"),
+            "source": numba_source,
+        }
         base = Path(tmp) / "base"
         base.mkdir()
         directories = make_directories(base)

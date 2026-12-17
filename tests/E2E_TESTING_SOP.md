@@ -18,6 +18,23 @@ Local paths and machine details are not recorded in this file.
 
 Run the harness itself with the repository `.venv` (see `tests/TEST_SOP.md`).
 
+### Numba's cache and the checkout's `__pycache__`
+
+Numba writes its compiled-code cache next to the source file, which for the host's own modules is the checkout's
+`__pycache__`; `PYTHONDONTWRITEBYTECODE` does not stop that. The harness therefore gives the host process and the video
+fixture generator its own `NUMBA_CACHE_DIR`, a `numba-cache` folder inside the run's temporary directory that is deleted
+with it. A `NUMBA_CACHE_DIR` the caller already exports is kept as it is, and the report says which one applied
+(`numba_cache`: `dir` and `source`, `run` or `caller`).
+
+The harness also records the modification time of every `__pycache__` directory under `COMFYUI_ROOT` before the run
+and after it (links and junctions are not entered, `.git` is skipped) and writes the result as `host_pycache` in
+`evidence.json`. A directory that was added, removed or touched fails the run (exit 1), unless an earlier failure
+already ended it. The report also gives the time of the two walks (`walk_seconds`).
+
+The harness does not check where a caller's `NUMBA_CACHE_DIR` points. Numba writes there in folders of its own, not in
+`__pycache__`, so a value inside the checkout is caught only if it lies in a `__pycache__` directory. Do not point it
+into the checkout.
+
 ## 3. Before a run
 
 1. Book a window with every active project on the machine, and send a START note when it begins.

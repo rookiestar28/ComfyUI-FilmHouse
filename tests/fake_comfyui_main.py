@@ -15,6 +15,7 @@ import hashlib
 import importlib.util
 import inspect
 import json
+import os
 import sys
 import types
 import uuid
@@ -92,6 +93,24 @@ def executor(classes: dict, inputs: Path, outputs: Path):
     return execute
 
 
+def numba_standin() -> None:
+    """Write the way numba's `cache=True` does, so the harness's numba redirect can be tested without a real host.
+
+    Numba writes a temporary file next to the compiled source and then replaces the index file with it. Here the source's
+    directory is the fake checkout's (this file is copied there as main.py) and NUMBA_CACHE_DIR, when set, moves the write.
+    FAKE_NUMBA_INTO_CHECKOUT=1 ignores NUMBA_CACHE_DIR: the defect the harness's check must catch. Replacing a file inside an
+    existing directory changes that directory's mtime, which is the real case of a checkout that already has a `__pycache__`.
+    """
+    configured = os.environ.get("NUMBA_CACHE_DIR")
+    forced = os.environ.get("FAKE_NUMBA_INTO_CHECKOUT") == "1"
+    target = Path(configured) if configured and not forced else Path(__file__).parent / "__pycache__"
+    target.mkdir(parents=True, exist_ok=True)
+    temporary = target / "standin.nbi.tmp"
+    temporary.write_bytes(b"index")
+    os.replace(temporary, target / "standin.nbi")
+    print(f"FAKE-NUMBA NUMBA_CACHE_DIR={configured or '-'}", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     names = ("--base-directory", "--user-directory", "--input-directory", "--output-directory", "--listen")
@@ -99,6 +118,7 @@ def main() -> None:
         parser.add_argument(name, required=True)
     parser.add_argument("--port", type=int, required=True)
     options, _ = parser.parse_known_args()
+    numba_standin()
     base, inputs, outputs = map(Path, (options.base_directory, options.input_directory, options.output_directory))
 
     package_dir = base / "custom_nodes" / "Orion4D_FXMax"

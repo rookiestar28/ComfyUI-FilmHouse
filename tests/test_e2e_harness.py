@@ -368,3 +368,154 @@ def test_h0_fails_when_a_web_module_is_not_served(tmp_path):
 
     with pytest.raises(e2e.LaneFailure, match="H0: fxmax_preview_core.js answered 404"):
         e2e.lane_h0(Host(), {}, log, tmp_path)
+
+
+# ---------------------------------------------------------------- M0-05: numba's cache stays out of the host checkout
+
+NUMBA_LINE = re.compile(r"^FAKE-NUMBA NUMBA_CACHE_DIR=(.*)$", re.MULTILINE)
+
+
+def numba_seen_by_host(tmp_path) -> str:
+    """What the host child itself received, from its own log line (not what the harness meant to send)."""
+    return NUMBA_LINE.search((tmp_path / "evidence" / "host.log").read_text(encoding="utf-8")).group(1).strip()
+
+
+def test_with_numba_cache_keeps_the_callers_value_and_never_mutates(tmp_path):
+    cache = tmp_path / "cache"
+    original = {"A": "1"}
+    env, source = e2e.with_numba_cache(original, cache)
+    assert (source, env["NUMBA_CACHE_DIR"]) == ("run", str(cache))
+    assert env is not original and original == {"A": "1"}
+    for key in ("NUMBA_CACHE_DIR", "numba_cache_dir", "Numba_Cache_Dir"):
+        env, source = e2e.with_numba_cache({key: "mine", "A": "1"}, cache)
+        assert (source, env) == ("caller", {key: "mine", "A": "1"})
+    for empty in ("", None):
+        env, source = e2e.with_numba_cache({"numba_cache_dir": empty, "NUMBA_CACHE_DIR": ""}, cache)
+        assert source == "run" and env == {"NUMBA_CACHE_DIR": str(cache)}, "an empty value is unset: one key stays"
+
+
+def test_the_host_child_gets_a_cache_directory_of_the_run(tmp_path, fake_checkout, monkeypatch):
+    monkeypatch.delenv("NUMBA_CACHE_DIR", raising=False)
+    code, report = run(tmp_path, fake_checkout)
+    assert code == e2e.EXIT_PASS, report.get("error")
+    seen = numba_seen_by_host(tmp_path)
+    assert seen == report["numba_cache"]["dir"] != "-"
+    assert report["numba_cache"]["source"] == "run"
+    cache = Path(seen)
+    assert cache.name == "numba-cache" and cache.parent.name.startswith("fxmax-e2e-")
+    assert fake_checkout not in cache.parents
+    assert not (fake_checkout / "__pycache__" / "standin.nbi").exists(), "numba wrote into the checkout"
+    assert not (fake_checkout / "__pycache__").exists()
+    walk = report["host_pycache"].pop("walk_seconds")
+    assert set(walk) == {"before", "after"} and all(isinstance(v, float) and v >= 0 for v in walk.values())
+    assert report["host_pycache"] == {"directories": 0, "links_skipped": 0, "added": [], "removed": [], "changed": []}
+
+
+def test_a_callers_numba_cache_is_kept_and_not_created_by_the_harness(tmp_path, fake_checkout, monkeypatch):
+    mine = tmp_path / "mine"
+    monkeypatch.setenv("NUMBA_CACHE_DIR", str(mine))
+    existed_at_start = []
+    start = e2e.start_host
+
+    def spy(command, env, cwd, log_path):
+        existed_at_start.append(mine.exists())
+        return start(command, env, cwd, log_path)
+
+    monkeypatch.setattr(e2e, "start_host", spy)
+    code, report = run(tmp_path, fake_checkout)
+    assert code == e2e.EXIT_PASS, report.get("error")
+    assert report["numba_cache"] == {"dir": str(mine), "source": "caller"}
+    assert numba_seen_by_host(tmp_path) == str(mine)
+    assert existed_at_start == [False], "the harness must not create a directory it did not choose"
+    assert (mine / "standin.nbi").is_file(), "the child created it"
+
+
+def make_link(link: Path, target: Path) -> str | None:
+    """A directory link inside tmp_path, or the reason it cannot be made here. Returns the kind made."""
+    if os.name == "nt":
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=False)
+        return "junction" if made.returncode == 0 else None
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        return None
+    return "symlink"
+
+
+def test_pycache_state_and_diff(tmp_path):
+    root = tmp_path / "checkout"
+    for name in ("a/__pycache__", "b/c/__pycache__", ".git/__pycache__", "plain"):
+        (root / name).mkdir(parents=True)
+    before = e2e.pycache_state(root)
+    assert sorted(before) == sorted(["a/__pycache__", "b/c/__pycache__", e2e.LINKS_SKIPPED]), ".git is not walked"
+    assert before[e2e.LINKS_SKIPPED] == 0
+    assert e2e.pycache_diff(before, e2e.pycache_state(root)) == {"added": [], "removed": [], "changed": []}
+
+    touched = root / "a" / "__pycache__"
+    os.utime(touched, ns=(1_700_000_000 * 10**9, 1_700_000_000 * 10**9))
+    assert e2e.pycache_diff(before, e2e.pycache_state(root)) == {
+        "added": [],
+        "removed": [],
+        "changed": ["a/__pycache__"],
+    }
+    (root / "plain" / "__pycache__").mkdir()
+    shutil.rmtree(root / "b" / "c" / "__pycache__")
+    assert e2e.pycache_diff(before, e2e.pycache_state(root)) == {
+        "added": ["plain/__pycache__"],
+        "removed": ["b/c/__pycache__"],
+        "changed": ["a/__pycache__"],
+    }
+
+
+def test_pycache_state_does_not_enter_a_link(tmp_path):
+    """Both the link and its target are inside tmp_path; the test removes the link itself and checks the target is intact."""
+    root, outside = tmp_path / "checkout", tmp_path / "elsewhere"
+    (outside / "__pycache__").mkdir(parents=True)
+    (outside / "__pycache__" / "kept.txt").write_text("data", encoding="utf-8")
+    root.mkdir()
+    link = root / "linked"
+    kind = make_link(link, outside)
+    if kind is None:
+        pytest.skip("this account cannot make a directory link here (no privilege for a symlink, mklink /J failed)")
+    try:
+        state = e2e.pycache_state(root)
+        assert state == {e2e.LINKS_SKIPPED: 1}, "the link was entered or not counted"
+    finally:
+        # A junction and (on Windows) a directory symlink are removed as a directory entry: this removes the link only,
+        # never what it points to. On POSIX a symlink is unlinked.
+        if os.name == "nt":
+            os.rmdir(link)
+        else:
+            os.unlink(link)
+    assert not os.path.lexists(link)
+    assert (outside / "__pycache__" / "kept.txt").read_text(encoding="utf-8") == "data"
+
+
+def test_a_host_that_writes_into_a_new_checkout_pycache_fails_the_run(tmp_path, fake_checkout, monkeypatch):
+    monkeypatch.setenv("FAKE_NUMBA_INTO_CHECKOUT", "1")
+    code, report = run(tmp_path, fake_checkout)
+    assert code == e2e.EXIT_LANE_FAILURE
+    assert report["host_pycache"]["added"] == ["__pycache__"] and not report["host_pycache"]["changed"]
+    assert "changed __pycache__ under the checkout" in report["error"] and "__pycache__" in report["error"]
+
+
+def test_a_host_that_touches_an_existing_checkout_pycache_fails_the_run(tmp_path, fake_checkout, monkeypatch):
+    monkeypatch.setenv("FAKE_NUMBA_INTO_CHECKOUT", "1")
+    directory = fake_checkout / "__pycache__"
+    directory.mkdir()
+    (directory / "old.nbi").write_bytes(b"first sighting")
+    older = 1_600_000_000 * 10**9
+    os.utime(directory, ns=(older, older))
+    assert directory.stat().st_mtime_ns == older, "the older mtime must be in place before the run"
+    code, report = run(tmp_path, fake_checkout)
+    assert code == e2e.EXIT_LANE_FAILURE
+    assert report["host_pycache"]["added"] == [] and report["host_pycache"]["changed"] == ["__pycache__"]
+    assert report["host_pycache"]["directories"] == 1
+
+
+def test_the_pycache_check_never_hides_an_earlier_failure(tmp_path, fake_checkout, monkeypatch):
+    monkeypatch.setenv("FAKE_NUMBA_INTO_CHECKOUT", "1")
+    code, report = run(tmp_path, fake_checkout, "--negative-control")
+    assert code == e2e.EXIT_LANE_FAILURE
+    assert "Orion4D_FXMax_NegativeControl: not registered" in report["error"]
+    assert report["host_pycache"]["added"] == ["__pycache__"]
