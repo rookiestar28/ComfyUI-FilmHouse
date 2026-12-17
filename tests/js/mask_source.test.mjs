@@ -1,4 +1,4 @@
-// M3-01, Y4: the preview's mask from ComfyUI's image loaders, and an input that comes from outside the
+// The preview's mask from ComfyUI's image loaders, and an input that comes from outside the
 // node's subgraph.
 import assert from "node:assert/strict";
 import { test } from "node:test";

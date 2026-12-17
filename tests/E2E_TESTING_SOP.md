@@ -50,7 +50,7 @@ into the checkout.
 | --- | --- |
 | Host checks H0 to H8 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
 | Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
-| GPU run (H0, H1 and H3) | the same with `--gpu-lane` |
+| GPU run (H0, H1 and H3) | the same with `--gpu` |
 | Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
 | Host kept up for the browser checklist | `... scripts/run_comfyui_e2e.py --serve --evidence-dir <dir>` (below) |
 
@@ -115,7 +115,7 @@ environment it is reported as unavailable, not failed. It records the GPU model 
 ## 6. Evidence
 
 Each run writes `evidence.json` (revision, library versions, command, port, check results, durations,
-leftover processes) and `host.log` to `.planning/evidence/<date>-M0-02/<time>/`, which Git ignores.
+leftover processes) and `host.log` to `.tmp/evidence/<yymmdd>-host-e2e/<HHMMSS>/`, which Git ignores.
 `--evidence-dir` changes the place.
 
 A run is not evidence unless `leftover_processes` is empty.

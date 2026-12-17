@@ -1,4 +1,4 @@
-"""M1-06: the PyTorch Color FX against the NumPy implementation they replace."""
+"""The PyTorch Color FX against the NumPy implementation they replace."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M5-02: the full-resolution frame, its caps, and the region routes."""
+"""The full-resolution frame, its caps, and the region routes."""
 
 from __future__ import annotations
 

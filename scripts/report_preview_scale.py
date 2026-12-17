@@ -1,4 +1,4 @@
-"""How far a preview computed on a downscaled frame is from the downscaled render (REF-03 V8).
+"""How far a preview computed on a downscaled frame is from the downscaled render.
 
     .venv/Scripts/python.exe -B scripts/report_preview_scale.py
 

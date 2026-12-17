@@ -1,4 +1,4 @@
-// M5-02: zoomed past the preview's size, the APP asks for the visible part of the frame at source size.
+// Zoomed past the preview's size, the APP asks for the visible part of the frame at source size.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

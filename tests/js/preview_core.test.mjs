@@ -1,4 +1,4 @@
-// M3-01: web/filmhouse_preview_core.js, the preview math on plain {data, width, height} objects. Node has
+// web/filmhouse_preview_core.js: the preview math on plain {data, width, height} objects. Node has
 // no DOM and no ImageData, so these also show that neither module needs one.
 import assert from "node:assert/strict";
 import { test } from "node:test";

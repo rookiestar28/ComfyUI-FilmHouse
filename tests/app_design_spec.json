@@ -2,16 +2,6 @@
   "format": 1,
   "item": "M2-07",
   "stage": "C2. Board 01 roles were bound to selectors at C1 and boards 02-07 at C2. Rulings R18-R37 are applied (R21 disabled face, R24 chip tones, R27 native select, R28 general card, R29 user-preset delete).",
-  "plan": {
-    "file": ".planning/261214-M2-07_APP_H3_SPEC_REDESIGN_PLAN.md",
-    "sha256": "sha256:968fd0ea89e7b125919ff6a6e1f4ee18191600deeb5dbd9d844a7a684e886d57",
-    "revision": 9,
-    "earlier_sha256": [
-      "sha256:62ee5b5e0e84a832cd41f86ea30a016ed17ae132aacbd6462cf37fc915fa2802",
-      "sha256:cd1232cdb478601dfac2c966d100619a07a7ce7ecc38b189aba5ab50fefa804d"
-    ]
-  },
-  "authority": ".planning/design/261214-M2-07_REV2/",
   "boards": {
     "01": {
       "file": "Main.dc.html",

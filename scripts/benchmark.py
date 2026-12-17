@@ -539,7 +539,7 @@ def parse(argv) -> argparse.Namespace:
     mode.add_argument("--estimate", action="store_true")
     mode.add_argument("--compare", nargs=2, type=Path, metavar=("FIRST", "SECOND"), help="two results.json files")
     mode.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--output", type=Path, help="evidence directory (full run default: .planning/evidence/)")
+    parser.add_argument("--output", type=Path, help="evidence directory (full run default: .tmp/evidence/)")
     parser.add_argument("--devices", nargs="+", choices=("cpu", "cuda"), help="default: cpu, and cuda when present")
     parser.add_argument("--only", nargs="+", metavar="PATTERN", help="case ids to run, e.g. 'smart_sharpen:*'")
     parser.add_argument("--budget-sec", type=float, default=RUN_BUDGET_SECONDS, help="start no case after this")
@@ -591,7 +591,7 @@ def main(argv=None) -> int:
         report["host_readings"] = options.host_readings.read_text(encoding="utf-8", errors="replace")
     output = options.output
     if output is None and not calibrating:
-        output = REPO_ROOT / ".planning" / "evidence" / f"{started:%y%m%d}-M0-03" / f"{started:%H%M%S}"
+        output = REPO_ROOT / ".tmp" / "evidence" / f"{started:%y%m%d}-benchmark" / f"{started:%H%M%S}"
 
     def save(results):
         report["results"] = results

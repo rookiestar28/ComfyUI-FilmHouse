@@ -1,4 +1,4 @@
-// M2-03: a path prefix, subgraphs, and the modified mark that both node renderers draw.
+// A path prefix, subgraphs, and the modified mark that both node renderers draw.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -71,7 +71,7 @@ test("edited settings mark the preset widget, and saving clears the mark", async
   const { overlay, node } = await open("FilmHouse_Clarity");
   const preset = node.widgets[0];
   assert.equal(preset.label, undefined);
-  overlay.all("ppx-section")[0].all("ppx-key")[0].click(); // Color mode is a two-way segmented control (R7)
+  overlay.all("ppx-section")[0].all("ppx-key")[0].click(); // Color mode is a two-way segmented control
   assert.equal(preset.label, "preset • modified");
   overlay.all("ppx-secondary")[1].click();
   await drain();
@@ -97,7 +97,7 @@ test("the web files send no root-absolute request of their own", async () => {
   assert.match(ui, /url: toUrl\(route\)/);
 });
 
-// M2-08: the APP never asks the server's node-id routes (deprecated; they answer with the latest run of an id, which may
+// The APP never asks the server's node-id routes (deprecated; they answer with the latest run of an id, which may
 // belong to another workflow). A node's cache is reached by its own run's token only. Two shapes would bring it back:
 // a route built from a node id, and a route prefix held as a string to turn one cache root into another.
 const ID_ROUTE_TEMPLATE = /\/(?:image|status)\/\$\{/;

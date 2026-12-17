@@ -1,4 +1,4 @@
-"""M2-01: every execution stores its preview under its own token."""
+"""Every execution stores its preview under its own token."""
 
 from __future__ import annotations
 

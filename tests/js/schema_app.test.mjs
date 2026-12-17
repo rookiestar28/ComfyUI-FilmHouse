@@ -1,4 +1,4 @@
-// M4-01: the APP takes every setting from the server's schema. Without it there are no controls and no
+// The APP takes every setting from the server's schema. Without it there are no controls and no
 // made-up settings; the node's own preset sync needs none.
 import assert from "node:assert/strict";
 import { test } from "node:test";

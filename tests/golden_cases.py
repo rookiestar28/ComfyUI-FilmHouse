@@ -250,7 +250,7 @@ def _boundary_cases(node_type: str) -> list[Case]:
             *_value_cases("grain_seed", 999999.0),
             Case("monochrome", {"grain_monochrome": True}),
             Case("bright_halation", {"halation_strength": 0.5}, fixture="rgb_bright"),
-            # Frame-to-frame behavior today; M1-02 compares its Static mode with these.
+            # Frame-to-frame behavior today; the Static mode of Film Grain is compared with these.
             *[Case(f"batch2_{g}", {"grain_type": g}, fixture="batch2") for g in grain_types],
             *[Case(f"type_{g}", {"grain_type": g}) for g in grain_types],
             # The hash noise of `grain_noise` Fast, which is another pattern than Legacy.

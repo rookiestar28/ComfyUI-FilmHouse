@@ -1,5 +1,5 @@
-// M2-01: the token a run reports, and which server cache the APP reads.
-// M2-08: that cache is the node's own run or none, never the latest run of its node id.
+// The token a run reports, and which server cache the APP reads.
+// That cache is the node's own run or none, never the latest run of its node id.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

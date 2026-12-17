@@ -1,4 +1,4 @@
-"""Device-resident sharpness engine (M1-05): any-size reflect padding, separable filters, chunking.
+"""Device-resident sharpness engine: any-size reflect padding, separable filters, chunking.
 
 CUDA is not needed: ComfyUI's `model_management` is stood in for, and a second CPU device name
 exercises the out-of-memory path. The file name sorts after test_import on purpose (F-ORDER).
@@ -79,7 +79,7 @@ def dense_guided_float64(loaded):
 
 
 def test_the_wide_window_golden_is_near_the_float64_reference(loaded, monkeypatch):
-    # The dense float32 window left this array 1.9e-05 from the reference; M1-05 replaced it.
+    # The dense float32 window left this array 1.9e-05 from the reference; the current window replaced it.
     case = next(c for c in golden_cases.cases_for(loaded, "smart_sharpen") if c.name == "smart_radius=50")
     stored = golden_cases.read_golden(golden_cases.golden_path("smart_sharpen"))[1][f"{case.name}|nomask|image"]
     monkeypatch.setattr(loaded.core, "guided_smooth", dense_guided_float64(loaded))

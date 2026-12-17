@@ -280,7 +280,7 @@ const BADGE_TITLES = {
   Full: "Rendered by the server at source resolution",
 };
 const FULL_BADGE = "Exact · full resolution";
-const WAITING = ["Waiting for a run", "Waiting for an input"]; // the chip while there is no frame (R10)
+const WAITING = ["Waiting for a run", "Waiting for an input"]; // the chip while there is no frame
 // Guard: a queue that changes nothing is served from ComfyUI's cache and does not execute the node, so a frame
 // the server released is not stored again by queueing. Do not word these as "Run again".
 const FRAME_GONE = "No longer stored";
@@ -471,7 +471,7 @@ function createSelect(label, options, value, onChange, ariaLabel = label) {
   return { wrap, select, setValue: (next) => { select.value = next; } };
 }
 
-// R7: a choice of three or fewer options as a trough of keys. The value stays the option's own string.
+// A choice of three or fewer options as a trough of keys. The value stays the option's own string.
 function createSegmented(label, options, value, onChange, ariaLabel = label) {
   const wrap = makeEl("div", "ppx-row");
   const group = makeEl("div", "ppx-segmented");
@@ -494,7 +494,7 @@ function createSegmented(label, options, value, onChange, ariaLabel = label) {
   return { wrap, setValue };
 }
 
-// R7: an on/off setting as a toggle switch, with its state in words at the left. The value stays a boolean.
+// An on/off setting as a toggle switch, with its state in words at the left. The value stays a boolean.
 function createSwitch(label, value, onChange, ariaLabel = label) {
   const wrap = makeEl("div", "ppx-row");
   const cell = makeEl("span", "ppx-ctl");
@@ -562,7 +562,7 @@ function createCurvesEditor(value, identity, getMode, onChange, onAdjust) {
   const edited = new Set(); // the channels the user changed
   let dragging = -1;
   const wrap = makeEl("div", "ppx-curves");
-  // Board 05: a `Channel` row with the list, then the two resets in one row of equal widths, then the editor.
+  // A `Channel` row with the list, then the two resets in one row of equal widths, then the editor.
   const channelRow = makeEl("label", "ppx-row");
   const channelBox = makeEl("span", "ppx-selectbox");
   const channel = document.createElement("select");
@@ -775,7 +775,7 @@ function forceComfyRefreshAfterPresetSave(node) {
 
 function makeOverlay() {
   const overlay = makeEl("div", "ppx-overlay");
-  // R11: a browser without backdrop blur gets the solid glass fill.
+  // A browser without backdrop blur gets the solid glass fill.
   if (!globalThis.CSS?.supports?.("backdrop-filter", "blur(1px)") && !globalThis.CSS?.supports?.("-webkit-backdrop-filter", "blur(1px)")) {
     overlay.classList.add("ppx-solid-glass");
   }
@@ -1400,7 +1400,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       const identity = typeSchema(schema, nodeType).fields.find((f) => f.key === key).default;
       const editor = createCurvesEditor(state[key], identity, mode, set, setAdjusting);
       const wrap = makeEl("div", "ppx-curves-block");
-      // Board 05 draws no label above the editor: the group is named for assistive technology only.
+      // The design draws no label above the editor: the group is named for assistive technology only.
       wrap.setAttribute("role", "group");
       wrap.setAttribute("aria-label", ariaLabel);
       wrap.append(editor.wrap);
@@ -1410,7 +1410,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     return built.wrap;
   }
 
-  // R5: a closed section says when one of its settings differs from the selected preset's saved value.
+  // A closed section says when one of its settings differs from the selected preset's saved value.
   function refreshChanged() {
     for (const view of sectionViews) {
       const differs = changedKeys(state, stored, view.items.map(({ key }) => key)).length > 0;
@@ -1418,7 +1418,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     }
   }
 
-  // R6: an open section is a card; consecutive closed sections share one. Moving the nodes keeps their listeners; a
+  // An open section is a card; consecutive closed sections share one. Moving the nodes keeps their listeners; a
   // header that had the keyboard focus gets it back.
   function regroup(focus = null) {
     const runs = sectionRuns(sectionViews.map((view) => view.isOpen()));
@@ -1444,8 +1444,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   function buildSection(section) {
     const { id, title, open, controls: items } = section;
     const box = makeEl("section", "ppx-section");
-    // R28: board 01 draws `general` as a group card with its title only. It never collapses: no chevron, no meta, no
-    // disclosure button, and no stored open or closed state applies to it. Every other section is a disclosure (R6).
+    // The design draws `general` as a group card with its title only. It never collapses: no chevron, no meta, no
+    // disclosure button, and no stored open or closed state applies to it. Every other section is a disclosure.
     if (id === "general") {
       const heading = makeEl("h2", "ppx-section-title ppx-group-title", title);
       const body = makeEl("div", "ppx-section-body");
@@ -1791,7 +1791,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const source = resolvePreviewSource(node, previewGraph, "image");
     const maskSource = resolvePreviewSource(node, previewGraph, "mask");
     const inRootGraph = !node.graph || node.graph === app.graph;
-    // Guard (M2-08): the APP reads a node's cache only by a token it got from a run (its own onExecuted, or the
+    // Guard: the APP reads a node's cache only by a token it got from a run (its own onExecuted, or the
     // frontend's output store, which is per workflow). The frontend rebuilds a workflow's nodes when its tab is opened
     // again, so a token kept only on the node is lost, and this read gets it back. A missing token means "not run yet"
     // and never a reason to look the node id up: the server's node-id routes answer with the latest run of that id,

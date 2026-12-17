@@ -1,4 +1,4 @@
-// M2-07 C2: a picture has ONE whole-pixel rectangle (pictureRect). Found on the real host: a 96 x 64 picture at fit on a
+// A picture has ONE whole-pixel rectangle (pictureRect). Found on the real host: a 96 x 64 picture at fit on a
 // 1064 x 768 stage is 1064 x 709.333, and painting it into that fractional rectangle under a whole-pixel clip left the
 // outermost row partly covered (0.67), so the 1 px outline read dark on bright pictures.
 import test from "node:test";

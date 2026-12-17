@@ -1,4 +1,4 @@
-"""M3-01: the gate's js stage exports the parity fixtures and lets the report neither fail quietly nor skip."""
+"""The gate's js stage exports the parity fixtures and lets the report neither fail quietly nor skip."""
 
 from __future__ import annotations
 

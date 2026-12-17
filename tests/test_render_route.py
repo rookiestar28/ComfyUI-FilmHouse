@@ -1,4 +1,4 @@
-"""M3-03: the exact preview is the render, run on the stored preview frame."""
+"""The exact preview is the render, run on the stored preview frame."""
 
 from __future__ import annotations
 

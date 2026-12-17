@@ -1,5 +1,5 @@
-// M3-02: the preview core against the Python render. The 15 deterministic types must stay within the
-// tolerance; Film Grain has its own noise, so only its statistics are reported (M3-03).
+// The preview core against the Python render. The 15 deterministic types must stay within the
+// tolerance; Film Grain has its own noise, so only its statistics are reported.
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

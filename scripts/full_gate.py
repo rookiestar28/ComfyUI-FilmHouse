@@ -313,7 +313,7 @@ def stage_bench(work: Path, env: dict) -> str:
 
 def stage_host(work: Path, env: dict) -> str:
     run(python("scripts/run_comfyui_e2e.py"), env)
-    return "evidence under .planning/evidence/"
+    return "evidence under .tmp/evidence/"
 
 
 STAGES = {
@@ -358,7 +358,7 @@ def versions() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", nargs="+", choices=STAGES, help="run some stages; the result is not a Full Gate")
-    parser.add_argument("--with-host", action="store_true", help="also run the real ComfyUI host lanes")
+    parser.add_argument("--with-host", action="store_true", help="also run the real ComfyUI host checks")
     args = parser.parse_args()
 
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}

@@ -1,5 +1,5 @@
 // The real APP source of a web directory, opened against a minimal fake DOM and server. Used by
-// app_open.test.mjs, and by app_urls.mjs for the host's path-prefix lane.
+// app_open.test.mjs, and by app_urls.mjs for the host's path-prefix check.
 import { readFile } from "node:fs/promises";
 
 // The schema the server sends, as scripts/export_schema.py wrote it; test_settings_schema.py holds it equal

@@ -1,4 +1,4 @@
-// Lane H6 of scripts/run_comfyui_e2e.py: the APP of a web directory, run against a real server behind a
+// Check H6 of scripts/run_comfyui_e2e.py: the APP of a web directory, run against a real server behind a
 // reverse proxy. It opens presets and both kinds of preview, and prints every URL it used with the
 // server's answer.
 //   node app_prefix.mjs <web dir> <server address> <path prefix> <preview token> <input image> <preset>

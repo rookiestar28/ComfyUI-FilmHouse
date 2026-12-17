@@ -1,4 +1,4 @@
-"""Alpha and channel counts (M1-01, OD-6): effects get exactly 3 channels; alpha passes untouched.
+"""Alpha and channel counts : effects get exactly 3 channels; alpha passes untouched.
 
 These replace the D4 pins of test_known_defects.py and its test of the silent 0/1-channel outputs.
 

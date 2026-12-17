@@ -1,4 +1,4 @@
-"""Test-only copies of the four Film Grain helpers as they were before M1-03, which worked on 8-bit images."""
+"""Test-only copies of the four Film Grain helpers as they were before the noise maps moved to float32, when they worked on 8-bit images."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from PIL import Image, ImageFilter
 
 
 def install(fx, fx_torch, monkeypatch) -> None:
-    """Make `fx` (color_fx_common) and `fx_torch` (color_fx_torch) render as they did before M1-03."""
+    """Make `fx` (color_fx_common) and `fx_torch` (color_fx_torch) render as they did before that change."""
 
     def resize_map(map_array, width, height, mode="bilinear"):
         src = map_array.astype(np.float32)

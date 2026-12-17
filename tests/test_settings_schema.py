@@ -1,4 +1,4 @@
-"""The settings schema (filmhouse_schema.py): one definition for the render path and the APP (M4-01)."""
+"""The settings schema (filmhouse_schema.py): one definition for the render path and the APP."""
 
 from __future__ import annotations
 

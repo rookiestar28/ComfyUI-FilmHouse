@@ -61,4 +61,4 @@
 | Browser preview against the Python render | none | not covered |
 | Real ComfyUI host: registration, one workflow per node type, preset and preview routes | `scripts/run_comfyui_e2e.py`, gate option `--with-host` | covered on CPU, one approved host revision; not part of the default gate |
 | Harness logic without a host | `test_e2e_harness.py` | covered against a stand-in host |
-| GPU execution | `run_comfyui_e2e.py --gpu-lane` | check implemented, not yet run |
+| GPU execution | `run_comfyui_e2e.py --gpu` | check implemented, not yet run |

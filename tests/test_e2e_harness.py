@@ -43,13 +43,13 @@ def run(tmp_path, root, *args):
 def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout)
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert list(report["lanes"]) == ["H0", "H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8"]
-    assert report["lanes"]["H6"]["prefix"] == e2e.PATH_PREFIX
-    assert report["lanes"]["H4"]["embedded settings"]["max"] <= 1
-    assert len(report["lanes"]["H3"]["chains"]) == 2
-    assert len(report["lanes"]["H1"]["cases"]) == 32
-    assert max(case["max"] for case in report["lanes"]["H1"]["cases"]) <= 1
-    assert len(report["lanes"]["H8"]["cases"]) == 16
+    assert list(report["checks"]) == ["H0", "H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8"]
+    assert report["checks"]["H6"]["prefix"] == e2e.PATH_PREFIX
+    assert report["checks"]["H4"]["embedded settings"]["max"] <= 1
+    assert len(report["checks"]["H3"]["chains"]) == 2
+    assert len(report["checks"]["H1"]["cases"]) == 32
+    assert max(case["max"] for case in report["checks"]["H1"]["cases"]) <= 1
+    assert len(report["checks"]["H8"]["cases"]) == 16
     assert report["leftover_processes"] == []
     assert report["port"] != e2e.OWNER_PORT
     assert (tmp_path / "evidence" / "host.log").is_file()
@@ -57,7 +57,7 @@ def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
 
 def test_negative_control_fails_h0(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout, "--negative-control")
-    assert code == e2e.EXIT_LANE_FAILURE
+    assert code == e2e.EXIT_CHECK_FAILURE
     assert "FilmHouse_NegativeControl: not registered" in report["error"]
     assert report["leftover_processes"] == []
 
@@ -69,14 +69,14 @@ def test_serve_runs_until_stopped_and_leaves_nothing(tmp_path, fake_checkout, ca
         (tmp_path / "evidence" / "stop").touch()
     code, report = run(tmp_path, fake_checkout, "--serve", "--serve-cap", "600" if stop_file else "1")
     assert code == e2e.EXIT_PASS, report.get("error")
-    assert report["lanes"]["serve"]["stopped_by"] == stopped_by
-    assert report["lanes"]["serve"]["url"] == f"http://127.0.0.1:{report['port']}"
+    assert report["checks"]["serve"]["stopped_by"] == stopped_by
+    assert report["checks"]["serve"]["url"] == f"http://127.0.0.1:{report['port']}"
     assert report["port"] != e2e.OWNER_PORT
     assert report["leftover_processes"] == []
     assert f"SERVING http://127.0.0.1:{report['port']}/" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("args", [["--gpu-lane"], ["--negative-control"], ["--serve-cap", "1801"]])
+@pytest.mark.parametrize("args", [["--gpu"], ["--negative-control"], ["--serve-cap", "1801"]])
 def test_serve_refuses_lanes_and_a_longer_cap(args):
     with pytest.raises(SystemExit) as exit_:
         e2e.main(["--serve", *args], {})
@@ -158,7 +158,7 @@ def test_image_difference_compares_with_the_floor():
     assert e2e.image_difference(np.array([[[127, 254, 255]]], dtype=np.uint8), golden) == (0, 0)
     assert e2e.image_difference(np.array([[[128, 254, 255]]], dtype=np.uint8), golden) == (1, 1)
     assert e2e.image_difference(np.array([[[129, 254, 255]]], dtype=np.uint8), golden)[0] == 2
-    with pytest.raises(e2e.LaneFailure, match="shape"):
+    with pytest.raises(e2e.CheckFailure, match="shape"):
         e2e.image_difference(np.zeros((2, 2, 3), dtype=np.uint8), golden)
 
 
@@ -208,8 +208,8 @@ def test_h3_fails_when_the_mask_switches_the_effect_off(tmp_path, loaded, monkey
         return {"2": {"images": [{"filename": "saved.png", "subfolder": ""}]}}
 
     monkeypatch.setattr(e2e, "queue_and_wait", untouched)
-    with pytest.raises(e2e.LaneFailure, match="H3: clarity masked by color_fx_vibrance's MASK output"):
-        e2e.lane_h3(None, loaded, directories)
+    with pytest.raises(e2e.CheckFailure, match="H3: clarity masked by color_fx_vibrance's MASK output"):
+        e2e.check_h3(None, loaded, directories)
 
 
 def test_h4_fails_when_the_host_accepts_what_it_must_refuse(tmp_path, loaded, monkeypatch):
@@ -221,15 +221,15 @@ def test_h4_fails_when_the_host_accepts_what_it_must_refuse(tmp_path, loaded, mo
         return None, {"status": {"status_str": "success"}}
 
     def unused(client, prompt):
-        raise e2e.LaneFailure("not run")
+        raise e2e.CheckFailure("not run")
 
     monkeypatch.setattr(e2e, "queue_refusal", accepted)
     monkeypatch.setattr(e2e, "queue_and_wait", unused)
     with pytest.raises(
-        e2e.LaneFailure,
+        e2e.CheckFailure,
         match="H4: wrong link type: accepted at queue time, then success; missing preset: accepted at queue time",
     ):
-        e2e.lane_h4(None, loaded, directories)
+        e2e.check_h4(None, loaded, directories)
 
 
 def test_h5_fails_when_a_run_reports_no_token(tmp_path, loaded, monkeypatch):
@@ -237,8 +237,8 @@ def test_h5_fails_when_a_run_reports_no_token(tmp_path, loaded, monkeypatch):
     for path in directories.values():
         path.mkdir()
     monkeypatch.setattr(e2e, "queue_and_wait", lambda client, prompt: {})
-    with pytest.raises(e2e.LaneFailure, match="H5: the run reports no preview token"):
-        e2e.lane_h5(None, loaded, directories)
+    with pytest.raises(e2e.CheckFailure, match="H5: the run reports no preview token"):
+        e2e.check_h5(None, loaded, directories)
 
 
 class TokenHost:
@@ -271,10 +271,10 @@ def test_h5_requires_the_per_node_addresses_to_answer_404(tmp_path, loaded, monk
 
     monkeypatch.setattr(e2e, "queue_and_wait", queue)
     if message is None:
-        assert e2e.lane_h5(TokenHost(removed), loaded, directories)["per_node_addresses"] == 404
+        assert e2e.check_h5(TokenHost(removed), loaded, directories)["per_node_addresses"] == 404
     else:
-        with pytest.raises(e2e.LaneFailure, match=message):
-            e2e.lane_h5(TokenHost(removed), loaded, directories)
+        with pytest.raises(e2e.CheckFailure, match=message):
+            e2e.check_h5(TokenHost(removed), loaded, directories)
 
 
 def a_a_b_a(tmp_path, loaded) -> list:
@@ -359,8 +359,8 @@ def h7_directories(tmp_path):
 
 
 def test_h7_fails_when_the_legacy_preset_was_not_copied(tmp_path, loaded):
-    with pytest.raises(e2e.LaneFailure, match="H7: the legacy preset was not copied"):
-        e2e.lane_h7(None, loaded, h7_directories(tmp_path))
+    with pytest.raises(e2e.CheckFailure, match="H7: the legacy preset was not copied"):
+        e2e.check_h7(None, loaded, h7_directories(tmp_path))
 
 
 def test_h7_fails_when_an_override_leaves_the_cached_render(tmp_path, loaded, monkeypatch):
@@ -382,8 +382,8 @@ def test_h7_fails_when_an_override_leaves_the_cached_render(tmp_path, loaded, mo
         def json(self, *_args):
             return {}
 
-    with pytest.raises(e2e.LaneFailure, match="H7: a user override of the preset did not change the render"):
-        e2e.lane_h7(Host(), loaded, directories)
+    with pytest.raises(e2e.CheckFailure, match="H7: a user override of the preset did not change the render"):
+        e2e.check_h7(Host(), loaded, directories)
 
 
 def test_h0_fails_when_a_web_module_is_not_served(tmp_path):
@@ -397,11 +397,11 @@ def test_h0_fails_when_a_web_module_is_not_served(tmp_path):
         def request(self, _method, path, _body=None):
             return (404 if path.endswith("filmhouse_preview_core.js") else 200), b""
 
-    with pytest.raises(e2e.LaneFailure, match="H0: filmhouse_preview_core.js answered 404"):
-        e2e.lane_h0(Host(), {}, log, tmp_path)
+    with pytest.raises(e2e.CheckFailure, match="H0: filmhouse_preview_core.js answered 404"):
+        e2e.check_h0(Host(), {}, log, tmp_path)
 
 
-# ---------------------------------------------------------------- M0-05: numba's cache stays out of the host checkout
+# ---------------------------------------------------------------- numba's cache stays out of the host checkout
 
 NUMBA_LINE = re.compile(r"^FAKE-NUMBA NUMBA_CACHE_DIR=(.*)$", re.MULTILINE)
 
@@ -525,7 +525,7 @@ def test_pycache_state_does_not_enter_a_link(tmp_path):
 def test_a_host_that_writes_into_a_new_checkout_pycache_fails_the_run(tmp_path, fake_checkout, monkeypatch):
     monkeypatch.setenv("FAKE_NUMBA_INTO_CHECKOUT", "1")
     code, report = run(tmp_path, fake_checkout)
-    assert code == e2e.EXIT_LANE_FAILURE
+    assert code == e2e.EXIT_CHECK_FAILURE
     assert report["host_pycache"]["added"] == ["__pycache__"] and not report["host_pycache"]["changed"]
     assert "changed __pycache__ under the checkout" in report["error"] and "__pycache__" in report["error"]
 
@@ -539,7 +539,7 @@ def test_a_host_that_touches_an_existing_checkout_pycache_fails_the_run(tmp_path
     os.utime(directory, ns=(older, older))
     assert directory.stat().st_mtime_ns == older, "the older mtime must be in place before the run"
     code, report = run(tmp_path, fake_checkout)
-    assert code == e2e.EXIT_LANE_FAILURE
+    assert code == e2e.EXIT_CHECK_FAILURE
     assert report["host_pycache"]["added"] == [] and report["host_pycache"]["changed"] == ["__pycache__"]
     assert report["host_pycache"]["directories"] == 1
 
@@ -547,6 +547,6 @@ def test_a_host_that_touches_an_existing_checkout_pycache_fails_the_run(tmp_path
 def test_the_pycache_check_never_hides_an_earlier_failure(tmp_path, fake_checkout, monkeypatch):
     monkeypatch.setenv("FAKE_NUMBA_INTO_CHECKOUT", "1")
     code, report = run(tmp_path, fake_checkout, "--negative-control")
-    assert code == e2e.EXIT_LANE_FAILURE
+    assert code == e2e.EXIT_CHECK_FAILURE
     assert "FilmHouse_NegativeControl: not registered" in report["error"]
     assert report["host_pycache"]["added"] == ["__pycache__"]

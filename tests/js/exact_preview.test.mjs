@@ -1,4 +1,4 @@
-// M3-03: the APP asks the server for the exact render of the stored frame, and only when that frame is
+// The APP asks the server for the exact render of the stored frame, and only when that frame is
 // the one on screen.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -85,7 +85,7 @@ test("without a run there is no exact preview, and the badge says why", async ()
 // The status line's sentence for a frame the server released: a queue that changes nothing cannot bring it back.
 const GONE = /no longer holds this run's frame .* A queue that changes nothing reuses the cache/;
 
-// The node ran on a connected file and the server has since released that run. M2-08: the frame on screen comes from the
+// The node ran on a connected file and the server has since released that run. The frame on screen comes from the
 // file; with no input there would be no frame at all, and no other run of the node id stands in for it.
 test("a token the server no longer holds is named as such, without promising that a queue restores it", async () => {
   const app = await afterRun(fed(), () => {}, { stored: false });

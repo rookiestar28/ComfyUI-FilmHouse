@@ -1,4 +1,4 @@
-"""Every golden, computed on a GPU, within 1e-4 of the stored CPU result (roadmap M1-05 and M1-06).
+"""Every golden, computed on a GPU, within 1e-4 of the stored CPU result (the device-resident engines).
 
 The Color FX goldens are NumPy results, so for them this is also the GPU parity with that reference
 (Film Grain's `Fast` cases excepted: they are also computed on the CPU here and must match exactly).

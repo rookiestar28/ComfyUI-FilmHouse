@@ -1,4 +1,4 @@
-// M3-02: the settings measured in pixels follow the preview's scale, and a dragged control is computed
+// The settings measured in pixels follow the preview's scale, and a dragged control is computed
 // at half size.
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -50,7 +50,7 @@ def frames_per_chunk(device: torch.device, height: int, width: int, frames: int,
     fitting = frames if management is None else int(management.get_free_memory(device) * MEMORY_FRACTION) // frame_bytes
     # Guard: CPU chunks stay small. Every operation of a chunk walks tensors of all its frames, and a whole batch of
     # them is far larger than the caches (2 GB of intermediates at 1024 x 1024 x 16), so the work is memory-bound:
-    # batch 16 cost up to 7.7x more per frame than batch 1 (BATCH-1 FIX-5). Do not remove this bound because the CPU
+    # batch 16 cost up to 7.7x more per frame than batch 1. Do not remove this bound because the CPU
     # "has plenty of memory": free memory says whether a chunk fits, not how fast it runs. The GPU branch is
     # unchanged on purpose: there the cost per frame falls with the batch.
     # A caller that must have several frames per chunk (Film Grain's threads) may raise the CPU bound, never the memory bound.

@@ -346,8 +346,8 @@ test("text and boundary colors of the design meet WCAG contrast", (context) => {
     return (high + 0.05) / (low + 0.05);
   };
   // [minimum, foreground, backgrounds it is drawn on]
-  // The H3 surfaces (M2-07): the window, the cards, the wells, the troughs and the button and key faces. Disabled
-  // text is outside the audit (R21). The chips draw on 14% tints of their color; their pairs are in m2_07_conformance.
+  // The surfaces of the APP design: the window, the cards, the wells, the troughs and the button and key faces. Disabled
+  // text is outside the audit. The chips draw on 14% tints of their color; their pairs are in app_conformance.
   const pairs = [
     [4.5, "text", ["base", "group", "well", "trough", "hover", "buttonTop", "buttonBottom", "segmentTop", "segmentBottom",
       "segmentOnBottom", "glassSolid"]],

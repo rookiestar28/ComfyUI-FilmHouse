@@ -1,4 +1,4 @@
-"""M1-03: CSS Filters, Curves and the Film Grain noise maps and halation work in float32."""
+"""CSS Filters, Curves and the Film Grain noise maps and halation work in float32."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import pytest
 import torch
 from PIL import Image, ImageFilter
 
-# The commit before M1-03, whose goldens the legacy reference must reproduce (a full hash, checked by test_commit_references.py).
+# The commit before the float32 change, whose goldens the legacy reference must reproduce (a full hash, checked by test_commit_references.py).
 BASE = "10ef09d114eecae58a5efbe6c0645399eaac4b3d"  # pragma: allowlist secret
 REPO_ROOT = golden_cases.GOLDEN_DIR.parents[1]
 

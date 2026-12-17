@@ -1,7 +1,7 @@
 """A stand-in for ComfyUI's main.py, so the E2E harness can be tested without a host.
 
 It implements only what the harness uses: startup arguments, loading the node package from
---base-directory, /system_stats, /object_info, /prompt (with the refusals the lanes look for),
+--base-directory, /system_stats, /object_info, /prompt (with the refusals the host checks look for),
 /history, LoadImage, EmptyLatentImage, SaveImage, a node's `ui` output and, for a class with
 HAS_INTERMEDIATE_OUTPUT, its replay when the node is answered from the cache, the package's own routes,
 their /api copies, /view for an input file, the package's web directory, a `folder_paths` with the user
@@ -131,7 +131,7 @@ def main() -> None:
     history: dict = {}
 
     def node_errors(prompt: dict) -> dict:
-        """The host's rules for a link's type and for VALIDATE_INPUTS, as far as the lanes use them."""
+        """The host's rules for a link's type and for VALIDATE_INPUTS, as far as the host checks use them."""
         core_outputs = {"LoadImage": ("IMAGE", "MASK"), "EmptyLatentImage": ("LATENT",)}
         errors: dict = {}
         for node_id, node in prompt.items():

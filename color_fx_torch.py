@@ -112,7 +112,7 @@ def _css_filters(batch, p):
     if abs(brightness - 100.0) > 0.01:
         result = (result * (brightness / 100.0)).clamp(0.0, 1.0)
     if abs(contrast - 100.0) > 0.01:
-        # The pivot is each frame's mean luma, as in Pillow, not the CSS 0.5 (decision OD-2).
+        # The pivot is each frame's mean luma, as in Pillow, not the CSS 0.5.
         mean = _frame_mean(_luma601(result)).view(-1, 1, 1, 1)
         result = (mean + (result - mean) * (contrast / 100.0)).clamp(0.0, 1.0)
     if abs(saturate - 100.0) > 0.01:

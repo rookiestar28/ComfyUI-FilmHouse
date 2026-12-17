@@ -1255,7 +1255,6 @@ class _PresetAppNodeBase:
         # Guard: the APP inverts and blurs the mask itself, so it gets the input mask. Storing the
         # prepared one made its preview invert the mask a second time.
         token = _store_preview(unique_id, rgb_bhwc, out_bhwc, input_mask, self.NODE_TYPE)
-        # Interim name, like the routes; M6-02 renames them together.
         ui = {} if token is None else {"filmhouse_preview": [{"token": token}]}
         return {"ui": ui, "result": (merge_channels(out_bhwc, alpha), out_mask)}
 

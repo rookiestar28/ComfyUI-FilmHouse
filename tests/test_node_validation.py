@@ -1,4 +1,4 @@
-"""M1-04: what VALIDATE_INPUTS accepts, what a render refuses, and what the APP's routes say."""
+"""What VALIDATE_INPUTS accepts, what a render refuses, and what the APP's routes say."""
 
 from __future__ import annotations
 

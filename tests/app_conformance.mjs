@@ -1,16 +1,18 @@
-// M2-07 (plan 62ee5b5e, R12): the design conformance run.
+// The design conformance run.
 //
 // It drives an installed Chrome or Edge over the DevTools protocol with Node's own WebSocket: no Playwright, no npm,
 // no pip. The browser runs with a throwaway profile, a window of 1480 x 900 and every host but 127.0.0.1 unreachable.
-// It reads tests/m2_07_design_spec.json and asserts, in the running APP, every role that has a selector there:
+// It reads tests/app_design_spec.json and asserts, in the running APP, every role that has a selector there:
 // computed styles (the expected value is assigned to a probe element and read back, so colors, shadows and gradients
 // compare in the browser's own serialization), the named geometry, the glass roles, the reduced-transparency
 // fallback, and the first resolved font.
 //
-//   node tests/m2_07_conformance.mjs --mode stub --out <dir>            the APP against a stand-in server (no ComfyUI)
-//   node tests/m2_07_conformance.mjs --mode host --url <url> --out <dir> the APP in the isolated --serve host
-//   ... --mode host --scenarios --node-ids shared        every scenario's nodes restart at id 1, so an unrun node can meet an earlier run (M2-08)
-//   ... --mode host --scenarios --scenario 08            the two-workflow scenarios 08a-08d (M2-08), host only
+//   node tests/app_conformance.mjs --mode stub --out <dir>              the APP against a stand-in server (no ComfyUI)
+//   node tests/app_conformance.mjs --mode host --url <url> --out <dir>  the APP in the isolated --serve host
+//   node tests/app_conformance.mjs --mode boards --boards <dir> --pair <png> --out <dir>
+//                                                                       the design boards in <dir>, compared with an APP capture; only with --boards
+//   ... --mode host --scenarios --node-ids shared        every scenario's nodes restart at id 1, so an unrun node can meet an earlier run
+//   ... --mode host --scenarios --scenario 08            the two-workflow scenarios 08a-08d, host only
 //
 // Every capture is taken after a DOM assertion of its state, and its sha256 goes into manifest.json. The run exits 1
 // when any assertion fails. It never connects to port 8188.
@@ -40,9 +42,16 @@ const mode = options.mode ?? "stub";
 // missing element is a recorded failure, not a crash, so the run on the base ends with its list of failures.
 const WEB = resolve(options["web-root"] ?? join(ROOT, "web"));
 const expectRed = options["expect-red"] === "true";
-const out = resolve(options.out ?? join(ROOT, ".planning", "evidence", "261214-M2-07", "conformance"));
+// Without --out the evidence goes to .tmp/evidence/<yymmdd>-app-conformance/<HHMMSS> (git-ignored).
+const stamp = new Date();
+const two = (n) => String(n).padStart(2, "0");
+const day = `${two(stamp.getFullYear() % 100)}${two(stamp.getMonth() + 1)}${two(stamp.getDate())}`;
+const time = `${two(stamp.getHours())}${two(stamp.getMinutes())}${two(stamp.getSeconds())}`;
+const out = resolve(options.out ?? join(ROOT, ".tmp", "evidence", `${day}-app-conformance`, time));
 mkdirSync(out, { recursive: true });
-const spec = JSON.parse(readFileSync(join(HERE, "m2_07_design_spec.json"), "utf8"));
+const SPEC_FILE = join(HERE, "app_design_spec.json");
+const spec = JSON.parse(readFileSync(SPEC_FILE, "utf8"));
+const specHash = `sha256:${createHash("sha256").update(readFileSync(SPEC_FILE)).digest("hex")}`;
 
 // ---------------------------------------------------------------- a minimal PNG, for the stand-in server
 
@@ -140,7 +149,7 @@ function stubServer() {
 }
 
 // The page of the stub mode: the real APP source, as app_stand_in.mjs builds it, in a real browser.
-const STUB_PAGE = `<!doctype html><meta charset="utf-8"><title>m2-07 stand-in</title>
+const STUB_PAGE = `<!doctype html><meta charset="utf-8"><title>APP stand-in</title>
 <style>html,body{margin:0;height:100%;background:#000}</style>
 <script type="module">
 import * as ui from "/web/filmhouse_ui_core.js";
@@ -190,7 +199,7 @@ function findBrowser() {
 }
 
 async function launch() {
-  const profile = join(tmpdir(), `m2-07-profile-${randomBytes(6).toString("hex")}`);
+  const profile = join(tmpdir(), `app-conformance-profile-${randomBytes(6).toString("hex")}`);
   mkdirSync(profile, { recursive: true });
   const args = [
     "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1560,1000", "--hide-scrollbars",
@@ -253,7 +262,7 @@ const MEASURE = `(({ selector, css, tokens }) => {
   for (const [name, expected] of Object.entries(css)) {
     // Grid tracks compute to used sizes; the geometry checks measure those.
     if (typeof expected !== "string" || name === "gridTemplateColumns") { result.skipped.push(name); continue; }
-    // R34: an \`auto\` margin has no computed value to compare (the probe resolves it to 0); it is asserted by symmetry and centring.
+    // An \`auto\` margin has no computed value to compare (the probe resolves it to 0); it is asserted by symmetry and centring.
     if (expected === "auto" && /^margin(Left|Right)$/.test(name)) { result.auto = true; continue; }
     const text = resolveToken(expected);
     // A border width computes to 0 without a border style, so the probe gets one for those properties only: in a page that
@@ -285,11 +294,13 @@ const record = (id, ok, detail) => { checks.push({ id, ok, detail }); if (!ok) c
 const capture = [];
 
 // --mode boards --boards <dir> --pair <APP capture png>: renders each board of the design folder on file:// (the network
-// is blocked), writes B0x-board.png and hashes, and for board 01 composes the side-by-side and the overlay pair with
-// the APP capture.
+// is blocked), writes B0x-board.png and hashes, and for the Main board composes the side-by-side and the overlay pair with
+// the APP capture. It runs only with --boards: the design boards are not part of the repository.
+
 const BOARDS = ["Main", "FilmGrain", "States", "Foundations", "Curves", "PhotoFilter", "InputRow"];
 async function renderBoards(cdp) {
-  const dir = resolve(options.boards ?? join(ROOT, ".planning", "design", "261214-M2-07_REV2"));
+  if (!options.boards || options.boards === "true") throw new Error("--mode boards needs --boards <dir>, the folder with the design boards");
+  const dir = resolve(options.boards);
   for (const [index, name] of BOARDS.entries()) {
     const file = join(dir, `${name}.dc.html`);
     await cdp.send("Page.navigate", { url: pathToFileURL(file).href });
@@ -300,11 +311,11 @@ async function renderBoards(cdp) {
     writeFileSync(join(out, out_), bytes);
     capture.push({ board: `0${index + 1}`, state: "board render", file: out_, sha256: createHash("sha256").update(bytes).digest("hex"), source: `${name}.dc.html`, size });
     record(`board 0${index + 1} renders`, Boolean(size), JSON.stringify(size));
-    if ([0, 4, 5].includes(index)) { // R33: the frame of the picture on boards 01, 05 and 06, by the function the APP runs
+    if ([0, 4, 5].includes(index)) { // the frame of the picture on the Main, Curves and PhotoFilter boards, by the function the APP runs
       const frame = await cdp.evaluate(`(() => { const d = [...document.querySelectorAll("div")].find((e) => { const s = getComputedStyle(e); return s.outlineStyle === "solid" && s.borderTopLeftRadius === "4px" && e.getBoundingClientRect().width >= 900; }); if (!d) return null; const r = d.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
       if (!frame) record(`board 0${index + 1}: pictureFrame element`, false, "no div with a solid outline and radius 4");
       else {
-        // R35: the board declares the frame in CSS (its render hides the outline under the positioned svg), so the declared values are
+        // The board declares the frame in CSS (its render hides the outline under the positioned svg), so the declared values are
         // asserted on the frame element, and the corner pixels are checked as on the APP. The ring pixel check (b) is the APP's.
         const declared = await cdp.evaluate(`(() => { const d = [...document.querySelectorAll("div")].find((e) => { const s = getComputedStyle(e); return s.outlineStyle === "solid" && s.borderTopLeftRadius === "4px" && e.getBoundingClientRect().width >= 900; }); const s = getComputedStyle(d); return { radius: s.borderTopLeftRadius, outline: [s.outlineWidth, s.outlineStyle, s.outlineColor].join(" "), offset: s.outlineOffset, overflow: s.overflow }; })()`);
         for (const [name, want, got] of [["borderTopLeftRadius", "4px", declared.radius], ["outline", "1px solid rgba(255, 255, 255, 0.1)", declared.outline], ["outlineOffset", "-1px", declared.offset], ["overflow", "hidden", declared.overflow]]) {
@@ -357,7 +368,7 @@ async function main() {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1560, height: 1000, deviceScaleFactor: 1, mobile: false });
     if (mode === "host") await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }); // :focus needs a focused page; the real frontend is not the stand-in
     if (mode === "boards") await renderBoards(cdp);
-    else if (options.scenarios === "true" && mode === "stub") await runScenarios(cdp, base); // C2: boards 02-07 (--scenarios [--scenario 05,06])
+    else if (options.scenarios === "true" && mode === "stub") await runScenarios(cdp, base); // the other boards, one scenario each (--scenarios [--scenario 05,06])
     else if (options.opentypes === "true" && mode === "host") { await navigateHost(cdp, base); await hostPrepare(cdp, options.renderer ?? "canvas"); await openAllTypes(cdp); }
     else if (options.scenarios === "true" && mode === "host") { await navigateHost(cdp, base); await hostPrepare(cdp, options.renderer ?? "canvas"); await runScenarios(cdp, base); }
     else await runApp(cdp, base);
@@ -375,7 +386,7 @@ async function main() {
     server?.close();
   }
   const failed = checks.filter((c) => !c.ok);
-  writeFileSync(join(out, "results.json"), JSON.stringify({ mode, spec: spec.plan, checks, captures: capture }, null, 2));
+  writeFileSync(join(out, "results.json"), JSON.stringify({ mode, spec: specHash, checks, captures: capture }, null, 2));
   console.log(`${checks.length - failed.length}/${checks.length} checks pass; ${capture.length} captures; out ${out}`);
   process.exitCode = failed.length ? 1 : 0;
 }
@@ -397,7 +408,7 @@ async function runApp(cdp, base) {
   await board01(cdp);
 }
 
-// Board 01's state: Texture open with Strength 1.6 (clamped, with its notice); Unsharp mask edited, so its closed row says
+// The Main board's state: Texture open with Strength 1.6 (clamped, with its notice); Unsharp mask edited, so its closed row says
 // Changed; Clarity, Unsharp mask, Smart sharpen and High pass closed (Mask is closed by default); General is always open.
 async function setBoard01State(cdp) {
   try {
@@ -418,7 +429,7 @@ async function setBoard01State(cdp) {
     })()`);
   } catch (error) {
     if (!expectRed) throw error;
-    record("state setup", false, `board 01's state could not be set: ${String(error.message).split("\n")[0]}`);
+    record("state setup", false, `the Main board's state could not be set: ${String(error.message).split("\n")[0]}`);
   }
   await new Promise((r) => setTimeout(r, 1800));
 }
@@ -442,7 +453,7 @@ async function layers(cdp, tag) {
 async function hostPrepare(cdp, renderer) {
   const until = (expression, what, seconds) => untilIn(cdp, expression, what, seconds);
   await until(`Boolean(window.app?.graph && window.LiteGraph)`, "the ComfyUI frontend", 30);
-  // The isolated host's own user directory: one user preset, so R29's destructive face can be measured.
+  // The isolated host's own user directory: one user preset, so the destructive face can be measured.
   await cdp.evaluate(`fetch("/api/filmhouse/preset/sharpness/My%20Look", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: {} }) }).then((r) => r.status)`);
   await cdp.evaluate(`(async () => { for (const id of ["Comfy.TutorialCompleted", "Comfy.Release.Status"]) { try { await window.app.extensionManager.setting.set(id, id === "Comfy.TutorialCompleted" ? true : "skipped"); } catch {} } })()`);
   await cdp.evaluate(`(async () => {
@@ -487,11 +498,11 @@ async function openInHost(cdp, renderer) {
 
 async function measureRole(cdp, role, entry, scenario = "01") {
   const selector = entry.selector;
-  const tag = scenario === "01" ? "" : `${scenario}:`; // board 01 keeps the names C1 recorded
+  const tag = scenario === "01" ? "" : `${scenario}:`; // the Main board keeps its original names
   // A role states its box shadow or mask beside its css: they are assertions too.
   const css = { ...entry.css, ...(entry.boxShadow ? { boxShadow: entry.boxShadow } : {}), ...(entry.maskImage ? { maskImage: entry.maskImage } : {}) };
   // Only properties a computed style can answer; the table's prose and structural entries are skipped by the measure.
-  for (const name of entry.excused?.properties ?? []) delete css[name]; // R27: the native select; geometry checks follow
+  for (const name of entry.excused?.properties ?? []) delete css[name]; // the native select; geometry checks follow
   const measured = await cdp.evaluate(`${MEASURE}(${JSON.stringify({ selector, css, tokens: spec.tokens })})`);
   if (!measured.found) { record(`${tag}role:${role}`, false, `no element for ${selector}`); return; }
   if (measured.autoMargins) {
@@ -510,7 +521,7 @@ async function measureRole(cdp, role, entry, scenario = "01") {
   }
 }
 
-// R33: the picture's frame (radius 4, a 1 px rgba(255,255,255,.1) ring) is drawn, so it is asserted on pixels. One function for the
+// The picture's frame (radius 4, a 1 px rgba(255,255,255,.1) ring) is drawn, so it is asserted on pixels. One function for the
 // boards and the APP: it takes the frame's bounds (page pixels, whole numbers) and reads a CDP screenshot clip of it. The bounds
 // never come from the ring. See the note of the role `pictureFrame` in the spec.
 async function pixelsAt(cdp, b64, points) {
@@ -558,7 +569,7 @@ async function checkPictureFrame(cdp, id, b, { ring = true } = {}) {
   });
   record(`${id}: pictureFrame corners are rounded`, cornerFacts.every((c) => c.diff > 12),
     `${W} x ${H} at ${b.x0},${b.y0}; ${cornerFacts.map((c) => `${c.name} diff ${c.diff} (${fmt(`corner ${c.name}`)}; ${fmt(`edge beside ${c.name}`)})`).join("; ")}`);
-  if (!ring) return; // R35: a board's render hides its own outline under the positioned svg; its declared CSS is asserted instead
+  if (!ring) return; // A board's render hides its own outline under the positioned svg; its declared CSS is asserted instead
   const rows = [], flatCount = { top: 0, bottom: 0, left: 0, right: 0 };
   let worst = 0;
   for (const n of names.filter((n) => /^(top|bottom|left|right) \d+$/.test(n))) {
@@ -588,7 +599,7 @@ async function appFrame(cdp, id) {
   await checkPictureFrame(cdp, id, { x0: Math.round(b.x) + Math.round(x), y0: Math.round(b.y) + Math.round(y), x1: Math.round(b.x) + Math.round(x + w), y1: Math.round(b.y) + Math.round(y + h) });
 }
 
-// R29: Delete is disabled for a bundled preset (board 01's state, asserted as buttonDisabled). The destructive face is
+// Delete is disabled for a bundled preset (the Main board's state, asserted as buttonDisabled). The destructive face is
 // asserted in a state where a user preset is selected; it runs after the capture because loading a preset resets the state.
 async function destructiveWithUserPreset(cdp) {
   await cdp.evaluate(`(async () => {
@@ -598,11 +609,11 @@ async function destructiveWithUserPreset(cdp) {
     for (let i = 0; i < 40 && document.querySelector(".ppx-destructive")?.disabled; i += 1) await new Promise((r) => setTimeout(r, 50));
   })()`);
   const enabled = await cdp.evaluate(`document.querySelector(".ppx-destructive") ? !document.querySelector(".ppx-destructive").disabled : null`);
-  record("buttonDestructive is enabled for a user preset (R29)", enabled === true, String(enabled));
+  record("buttonDestructive is enabled for a user preset", enabled === true, String(enabled));
   await measureRole(cdp, "buttonDestructive", spec.roles.buttonDestructive);
 }
 
-// A role is measured in board 01's state unless it names its scenarios (C2): those run in their own scenario.
+// A role is measured in the Main board's state unless it names its scenarios: those run in their own scenario.
 const inScenario = (entry, id) => (entry.scenarios ? entry.scenarios.includes(id) : id === "01");
 
 async function board01(cdp) {
@@ -610,7 +621,7 @@ async function board01(cdp) {
     if (!entry.selector || role === "buttonDestructive" || !inScenario(entry, "01")) continue; // see destructiveWithUserPreset
     await measureRole(cdp, role, entry);
   }
-  // Board 01's own texts, read the way the scenarios read theirs (the names are the ids the matrix cites).
+  // The Main board's own texts, read the way the scenarios read theirs (the names are the ids the matrix cites).
   await expectTexts(cdp, "01", [["title", ".ppx-title", /\S/], ["category", ".ppx-category", /^Node #\d+ · .+$/], ["compare mode", '[aria-label="View"] [aria-pressed="true"]', /^Split$/],
     ["source label", ".ppx-source-label", /^Connected image · \S+\.png$/], ["resolution meta", ".ppx-resolution", /^\d+ × \d+ → preview \d+ × \d+$/],
     ["status message", ".ppx-message", /^Exact preview updated$/], ["preview chip", ".ppx-parity", /^Exact 1:\d(\.\d)?$/], ["preset chip", ".ppx-preset-state", /^(Modified|Saved)$/], ...SHELL_TEXTS]);
@@ -632,7 +643,7 @@ async function board01(cdp) {
   try { await destructiveWithUserPreset(cdp); } catch (error) { if (!expectRed) throw error; record("buttonDestructive", false, `no such element: ${String(error.message).split("\n")[0]}`); }
 }
 
-// ---------------------------------------------------------------- C2: the other boards, one scenario each
+// ---------------------------------------------------------------- the other boards, one scenario each
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GIF_LOADER = (start) => ({ type: "VHS_LoadVideo", title: "Load Video", id: 44, widgets: [{ name: "video", value: "clip_0412.gif" }, { name: "start_time", value: start }] });
@@ -647,7 +658,7 @@ async function emptyCardParts(cdp) {
   ];
   for (const [selector, css] of parts) await measureRole(cdp, `emptyCardText ${selector}`, { selector, css }, "02");
 }
-// The input row's chip: tones as board 07 draws them (none shown for an exact image).
+// The input row's chip: tones as the InputRow board draws them (none shown for an exact image).
 const sourceChip = (id, tone) => async (cdp) => {
   if (!tone) {
     const hidden = await cdp.evaluate(`(() => { const b = document.querySelector(".ppx-source-badge"); return b ? getComputedStyle(b).display === "none" : null; })()`);
@@ -656,7 +667,7 @@ const sourceChip = (id, tone) => async (cdp) => {
   }
   await measureRole(cdp, `sourceChip ${tone}`, { selector: ".ppx-source-badge", css: spec.roles[tone].css }, id);
 };
-// The texts every APP page carries, whatever its state: asserted in every scenario and on board 01, so a matrix row for one of them
+// The texts every APP page carries, whatever its state: asserted in every scenario and on the Main board, so a matrix row for one of them
 // can name the assertion that reads its text.
 const SHELL_TEXTS = [["footer caption", ".ppx-footer", /Saves the JSON preset and syncs the node/], ["preset origin meta", ".ppx-preset-meta", /^(Bundled|User) · \d+ presets?$/],
   ["section meta", ".ppx-section-meta", /^\d+ settings?$/], ["zoom readout", ".ppx-zoom", /^(—|\d+%)$/]];
@@ -668,7 +679,7 @@ const SCENARIOS = [
     texts: [...COMMON("Film Grain", "Color · Film emulation"), ["empty card title", ".ppx-empty h2", /^Video decoder output$/], ["empty card names the node", ".ppx-empty-text", /VAE Decode \(#\d+\)/],
       ["empty card note", ".ppx-empty-note", /^Settings stay editable meanwhile\.$/], ["source label", ".ppx-source-label", /^Video decoder output · queue the workflow once$/],
       ["source chip", ".ppx-source-badge", /^No preview$/], ["resolution meta", ".ppx-resolution", /^No cached frame yet$/], ["preview chip", ".ppx-parity", /^Waiting for a run$/], ["preset chip", ".ppx-preset-state", /^Saved$/],
-      ["status message is empty while a waiting chip shows (R25)", ".ppx-message", /^$/], ["Monochrome switch is off", ".ppx-toggle", /^false$/, "aria-checked"]] },
+      ["status message is empty while a waiting chip shows", ".ppx-message", /^$/], ["Monochrome switch is off", ".ppx-toggle", /^false$/, "aria-checked"]] },
   { id: "05", board: "05", name: "Curves, exact preview", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["t", "FilmHouse_Curves"], ["s", "SaveImage"]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["FilmHouse_Curves", {}],
     texts: [...COMMON("Curves", "Color · Tone curves"), ["preset chip", ".ppx-preset-state", /^Saved$/], ["curve mode Smooth is selected", '[aria-label="Curve mode"] [aria-pressed="true"]', /^Smooth$/],
       ["Reset channel", ".ppx-curves-reset .ppx-secondary", /^Reset channel$/], ["curve hint", ".ppx-curves-hint", /^Click to add • drag points • double-click a point to delete$/], ["preview chip", ".ppx-parity", /^Exact 1:\d(\.\d)?$/]] },
@@ -700,7 +711,7 @@ async function openScenarioHost(cdp, scenario) {
     app.graph.clear();
     for (const key of Object.keys(app.nodeOutputs ?? {})) delete app.nodeOutputs[key]; // node ids restart: a leftover token would belong to the last scenario's node
     // Each scenario gets its own node ids, unless --node-ids shared asks for the ids to restart at 1 in every scenario. Shared ids
-    // are how 07e met an earlier scenario's run before M2-08 (the APP then asked the server's node-id route and showed that run
+    // are how 07e met an earlier scenario's run before the fix (the APP then asked the server's node-id route and showed that run
     // under an unrun node): the run of the base tree uses them to reproduce it, the candidate must pass with either.
     app.graph.last_node_id = ${options["node-ids"] === "shared" ? 0 : (SCENARIOS.indexOf(scenario) + 1) * 100};
     const made = {};
@@ -748,7 +759,7 @@ async function runScenario(cdp, base, scenario) {
   }
   if (scenario.extra) await scenario.extra(cdp);
   if (scenario.texts) await expectTexts(cdp, scenario.id, scenario.texts);
-  await geometry(cdp, scenario.id); // the plan's named geometry and the global assertions, in every state
+  await geometry(cdp, scenario.id); // the spec's named geometry and the global assertions, in every state
   await cdp.send("Page.bringToFront");
   if (["05", "06"].includes(scenario.id)) await appFrame(cdp, scenario.id);
   const panel = await cdp.evaluate(`(() => { const b = document.querySelector(".ppx-panel").getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`);
@@ -759,7 +770,7 @@ async function runScenario(cdp, base, scenario) {
   capture.push({ board: scenario.board, state: scenario.name, file, sha256: createHash("sha256").update(bytes).digest("hex") });
 }
 
-// Board 03, "Controls and states": the states a live APP can be put in. Film Grain has an integer field (Seed), switches and
+// The States board, "Controls and states": the states a live APP can be put in. Film Grain has an integer field (Seed), switches and
 // a chip that reads Approximate. Each measure below is a role the board draws in that state.
 async function stateRoles(cdp, names, scenario = "03") {
   for (const role of names) await measureRole(cdp, role, spec.roles[role], scenario);
@@ -769,7 +780,7 @@ async function key(cdp, name, code) {
   for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code, windowsVirtualKeyCode: code === "Tab" ? 9 : 0 });
 }
 
-// Plan 4.3: before a capture the script asserts the state in the DOM. Each entry is [what, selector, pattern, attribute?]: the first
+// Before a capture the script asserts the state in the DOM. Each entry is [what, selector, pattern, attribute?]: the first
 // element's text (or the attribute) must match the pattern.
 async function expectTexts(cdp, id, list) {
   for (const [what, selector, pattern, attribute] of list) {
@@ -786,7 +797,7 @@ async function panelShot(cdp, file, board, state) {
   writeFileSync(join(out, file), bytes);
   capture.push({ board, state, file, sha256: createHash("sha256").update(bytes).digest("hex") });
 }
-// The state in the DOM before its capture (plan 4.3): the preview chip's text and tone, the status message, the spinner.
+// The state in the DOM before its capture: the preview chip's text and tone, the status message, the spinner.
 async function chipState(cdp, name, expect) {
   const got = await cdp.evaluate(`(() => {
     const p = document.querySelector(".ppx-parity"), m = document.querySelector(".ppx-message"), s = document.querySelector(".ppx-spinner");
@@ -844,8 +855,8 @@ async function scenario03(cdp) {
     if (await cdp.evaluate(`document.activeElement?.matches(".ppx-secondary:focus-visible")`)) break;
   }
   await stateRoles(cdp, ["focusRing"]);
-  // Board 03's status chips and the status bar, each reached by a real action: the exact render answers late, busy (429) or badly
-  // (500), and the full-resolution view (zoom to 100% of a 1920 x 1080 source) answers, late, busy or badly. Tones are R14/R24's:
+  // The States board's status chips and the status bar, each reached by a real action: the exact render answers late, busy (429) or badly
+  // (500), and the full-resolution view (zoom to 100% of a 1920 x 1080 source) answers, late, busy or badly. Tones are the design's:
   // green exact, blue information (busy, waiting), amber approximate, red failed.
   const setAmount = (value) => here(`const f = [...document.querySelectorAll(".ppx-row")].find((r) => r.querySelector(".ppx-row-label")?.textContent === "Amount").querySelector(".ppx-num"); f.focus(); f.value = ${JSON.stringify(String(value))}; f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));`);
   const zoomTo = async (name) => { await here(`[...document.querySelectorAll(".ppx-ghost")].find((b) => b.textContent === ${JSON.stringify(name)}).click();`); };
@@ -904,7 +915,7 @@ async function scenario03(cdp) {
   await zoomTo("Fit");
 }
 
-// Plan section 11: every one of the 16 node types opens its APP in the real frontend with no console error or exception and with no
+// Every one of the 16 node types opens its APP in the real frontend with no console error or exception and with no
 // upstream name in the APP's text (visible text, button names and tooltips). Each APP is closed with a real click on Close.
 async function openAllTypes(cdp) {
   const types = await cdp.evaluate(`Object.keys(window.LiteGraph.registered_node_types).filter((k) => k.startsWith("FilmHouse_")).sort()`);
@@ -943,10 +954,10 @@ async function openAllTypes(cdp) {
   }
 }
 
-// ---------------------------------------------------------------- M2-08: two workflows share a node id (host mode only)
+// ---------------------------------------------------------------- two workflows share a node id (host mode only)
 //
 // A node id is not unique across workflows, and the server's node-id routes (deprecated) answer with the latest run of an id. Before
-// M2-08 an unrun node of workflow B showed workflow A's frame under B's label, the defect scenario 07e hit. These scenarios make the
+// the fix an unrun node of workflow B showed workflow A's frame under B's label, the defect scenario 07e hit. These scenarios make the
 // collision on purpose, in one browser tab strip: A runs its target node (id 803), B is a new workflow tab whose target has the same
 // id and has not run, then B runs, then A's tab is opened again. The assertions are on text, on requests and on PNG bytes, not on
 // screen pixels. At the base tree 08a goes red (the foreign frame and the node-id request); at the candidate all of them pass.
@@ -1023,7 +1034,7 @@ async function scenario08(cdp) {
     const wf = window.app.extensionManager?.workflow;
     return { path: wf?.activeWorkflow?.path ?? null, open: (wf?.openWorkflows ?? []).map((w) => w.path), keys: Object.keys(store), target: store[${T_ID}]?.filmhouse_preview?.[0]?.token ?? null };
   })()`);
-  // Probes, never assertions: what A's workflow object and the output store hold at a given moment (planner's 08c questions).
+  // Probes, never assertions: what A's workflow object and the output store hold at a given moment (the questions of scenario 08c).
   const wfProbe = () => cdp.evaluate(`(() => {
     const wf = window.app.extensionManager?.workflow, a = window.__wfA, tracked = a?.changeTracker?.nodeOutputs ?? null, live = window.app.nodeOutputs ?? {};
     const token = (output) => output?.filmhouse_preview?.[0]?.token ?? null, file = (output) => output?.images?.[0]?.filename ?? null;
@@ -1065,7 +1076,7 @@ async function scenario08(cdp) {
     probes.B = await state();
     await probe("A-tracker-after-B-created");
     record("08a: workflow B is another tab than workflow A", probes.B.path !== null && probes.B.path !== wfA, `A ${wfA}, B ${probes.B.path}`);
-    // Plan 6.1 step 3: what the frontend's output store holds for B's target while B is the active tab.
+    // What the frontend's output store holds for B's target while B is the active tab.
     record("08a: the output store of B holds no token for B's target (the frontend keeps the store per workflow)", !probes.B.keys.includes(String(T_ID)), JSON.stringify(probes.B.keys));
 
     mark = requests.length;
@@ -1161,7 +1172,7 @@ async function scenario08(cdp) {
     record("08c: A made no request to a node-id route", !askedA.some((url) => ID_ROUTE.test(url)), askedA.filter((url) => ID_ROUTE.test(url)).join(" "));
   });
 
-  // Plan 6.1 step 4, a probe and not a check: what the output store holds after the page is loaded again.
+  // A probe and not a check: what the output store holds after the page is loaded again.
   await segment("08d", async () => {
     await cdp.evaluate(`document.querySelector(".ppx-overlay")?.remove(); window.__m208Marker = 1`);
     await cdp.send("Page.reload");
@@ -1181,13 +1192,13 @@ async function runScenarios(cdp, base) {
     if (only && !only.includes(scenario.id)) continue;
     try { await runScenario(cdp, base, scenario); } catch (error) { record(`${scenario.id}: ${scenario.name}`, false, String(error.message).split("\n")[0]); }
   }
-  // M2-08: the two-workflow scenarios need the real frontend's workflow tabs, so they run in host mode only, and last (08d reloads the page).
+  // The two-workflow scenarios need the real frontend's workflow tabs, so they run in host mode only, and last (08d reloads the page).
   if (mode === "host" && (!only || only.some((id) => id.startsWith("08")))) {
     try { await scenario08(cdp); } catch (error) { record("08: two workflows share a node id", false, String(error.message).split("\n")[0]); }
   }
 }
 
-// R27: the native select is the list control. Its drawn result must still match board 01's closed control.
+// The native select is the list control. Its drawn result must still match the Main board's closed control.
 async function listGeometry(cdp) {
   const m = await cdp.evaluate(`(() => {
     const box = document.querySelector(".ppx-selectbox");
@@ -1196,12 +1207,12 @@ async function listGeometry(cdp) {
     const s = select.getBoundingClientRect(), c = chevron.getBoundingClientRect();
     return { right: s.right - c.right, padding: parseFloat(getComputedStyle(select).paddingRight), width: c.width, center: (c.y + c.height / 2) - (s.y + s.height / 2) };
   })()`);
-  record("choiceList.R27 chevron right inset 10 +-0.5", Math.abs(m.right - 10) <= 0.5, JSON.stringify(m));
-  record("choiceList.R27 padding-right >= chevron + 10 + 8", m.padding >= m.width + 18, JSON.stringify(m));
-  record("choiceList.R27 chevron vertically centered +-0.5", Math.abs(m.center) <= 0.5, JSON.stringify(m));
+  record("choiceList chevron right inset 10 +-0.5", Math.abs(m.right - 10) <= 0.5, JSON.stringify(m));
+  record("choiceList padding-right >= chevron + 10 + 8", m.padding >= m.width + 18, JSON.stringify(m));
+  record("choiceList chevron vertically centered +-0.5", Math.abs(m.center) <= 0.5, JSON.stringify(m));
 }
 
-// R28: the section `general` is an always-open, title-only group card: an h2, no disclosure button, no chevron, no meta,
+// The section `general` is an always-open, title-only group card: an h2, no disclosure button, no chevron, no meta,
 // and the face of a group card.
 async function generalCard(cdp) {
   const m = await cdp.evaluate(`(() => {
@@ -1216,7 +1227,7 @@ async function generalCard(cdp) {
       font: [t.fontSize, t.lineHeight, t.fontWeight], face: [s.backgroundColor, s.borderTopLeftRadius, s.paddingTop, s.paddingLeft], presetFace: [preset.backgroundColor, preset.borderTopLeftRadius, preset.paddingTop, preset.paddingLeft],
     };
   })()`);
-  const g = (id, ok, detail) => record(`general card (R28).${id}`, ok, detail);
+  const g = (id, ok, detail) => record(`general card.${id}`, ok, detail);
   g("exists as an h2 group card", m !== null, JSON.stringify(m));
   if (!m) return;
   g("no disclosure button, chevron or meta", m.head === 0 && m.chevron === 0 && m.meta === 0, JSON.stringify(m));
@@ -1225,7 +1236,7 @@ async function generalCard(cdp) {
   g("face equals the preset group card", JSON.stringify(m.face) === JSON.stringify(m.presetFace), JSON.stringify([m.face, m.presetFace]));
 }
 
-// The geometry the plan names (4.2): measured on the real elements, in CSS pixels.
+// The geometry the spec names: measured on the real elements, in CSS pixels.
 async function geometry(cdp, tag = "") {
   const m = await cdp.evaluate(`(() => {
     const q = (selector) => document.querySelector(selector);

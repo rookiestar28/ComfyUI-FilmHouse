@@ -1,4 +1,4 @@
-// M2-02: the APP shows where a preset comes from, and deletes only the user's.
+// The APP shows where a preset comes from, and deletes only the user's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

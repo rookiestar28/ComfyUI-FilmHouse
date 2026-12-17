@@ -1,4 +1,4 @@
-// M1-04: what the APP says about a missing preset, and the node titles Python's message uses.
+// What the APP says about a missing preset, and the node titles Python's message uses.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -21,7 +21,7 @@ test("no notice when nothing was replaced", () => {
   }
 });
 
-// Python's messages take the same titles from the schema (M4-01).
+// Python's messages take the same titles from the schema.
 test("the APP names each node type by the schema's title", () => {
   for (const type of Object.keys(SCHEMA.types)) assert.equal(core.appLayout(SCHEMA, type).appName, SCHEMA.types[type].title);
 });

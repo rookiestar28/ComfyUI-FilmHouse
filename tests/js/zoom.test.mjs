@@ -1,4 +1,4 @@
-// M5-03: the zoom readout and "100%" count render pixels, per canvas (device) pixel.
+// The zoom readout and "100%" count render pixels, per canvas (device) pixel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

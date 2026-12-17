@@ -1,6 +1,6 @@
 """Test-only float64 reference of CSS Filters and Curves.
 
-With `legacy=True` it adds the 8-bit steps of the render path before M1-03: the input floored to uint8,
+With `legacy=True` it adds the 8-bit steps of the render path before it moved to float32: the input floored to uint8,
 Pillow's own blur, its truncating blends, and an 8-bit curve table. That reproducing the old goldens,
 and the plain form matching the new output, shows the change is precision only.
 """

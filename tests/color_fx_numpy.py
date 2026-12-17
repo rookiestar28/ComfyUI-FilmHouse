@@ -178,7 +178,7 @@ def _apply_css_filters(img: np.ndarray, params: dict) -> np.ndarray:
         result = np.clip(result * (brightness / 100.0), 0.0, 1.0)
 
     if abs(contrast - 100.0) > 0.01:
-        # The pivot is the mean luma of the frame, as in Pillow, not the CSS 0.5 (decision OD-2).
+        # The pivot is the mean luma of the frame, as in Pillow, not the CSS 0.5.
         mean = float(_luma601(result).mean(dtype=np.float64))
         result = np.clip(mean + (result - mean) * (contrast / 100.0), 0.0, 1.0)
 

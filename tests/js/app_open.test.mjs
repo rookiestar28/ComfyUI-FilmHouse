@@ -44,7 +44,7 @@ test("the APP opens for every node type and every control applies", async () => 
       const { id, open: startsOpen, controls } = layout.sections[index];
       const [head, content] = section.children;
       if (id === "general") {
-        // R28: the group card of the general controls is always open and has no disclosure button, chevron or meta.
+        // The group card of the general controls is always open and has no disclosure button, chevron or meta.
         assert.equal(head.tagName, "H2", `${type} ${id}`);
         assert.equal(head.attributes["aria-expanded"], undefined, `${type} ${id}`);
         assert.equal(content.hidden, false, `${type} ${id}`);
@@ -127,7 +127,7 @@ test("without a frame the APP shows the empty card and a waiting chip, and no me
   assert.equal(overlay.one("ppx-empty").hidden, false);
   assert.equal(overlay.one("ppx-empty").children[1].textContent, "No input connected");
   assert.equal(overlay.one("ppx-resolution").textContent, "No cached frame yet");
-  // R10 and R25: the chip says what is awaited, in the information tone, and the status message stays empty.
+  // The chip says what is awaited, in the information tone, and the status message stays empty.
   assert.equal(overlay.one("ppx-parity").hidden, false);
   assert.equal(overlay.one("ppx-parity").textContent, "Waiting for an input");
   assert.equal(overlay.one("ppx-parity").dataset.tone, "info");
@@ -169,7 +169,7 @@ test("the APP reads the frame and its mask from the node's own run", async () =>
   assert.deepEqual(await cacheReads({ token: "abc" }), ["preview/abc?kind=original", "preview/abc?kind=mask"]);
 });
 
-// M2-08: the server's node-id routes answer with the latest run of an id, which may be another workflow's. Not asked, ever.
+// The server's node-id routes answer with the latest run of an id, which may be another workflow's. Not asked, ever.
 const NODE_ID_ROUTE = /\/filmhouse\/(?:image|status)\//;
 
 test("an evicted token, or none, reads nothing, and asks no node-id route", async () => {

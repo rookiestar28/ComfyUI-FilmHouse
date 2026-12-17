@@ -1,4 +1,4 @@
-"""M2-02: the two preset layers, the copy-only migration, and what a write may not do.
+"""The two preset layers, the copy-only migration, and what a write may not do.
 
 Every tree here is synthetic. The layout follows an install that has user presets in several folders
 and one bundled preset edited in place.

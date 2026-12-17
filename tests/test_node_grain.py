@@ -1,4 +1,4 @@
-"""Per-frame film grain (M1-02, OD-1). The file name sorts after test_import on purpose (F-ORDER)."""
+"""Per-frame film grain. The file name sorts after test_import on purpose."""
 
 from __future__ import annotations
 

@@ -504,7 +504,7 @@ export function storedPreviewToken(outputs, nodeId, subgraphId = null) {
 }
 
 // Where the APP reads a node's server cache: the run that gave this node its token, while the server still stores it,
-// else null ("not run yet"). INVARIANT (M2-08): never the latest run of the node id. A node id is not unique across
+// else null ("not run yet"). INVARIANT: never the latest run of the node id. A node id is not unique across
 // workflows, and the server's node-id routes (deprecated, kept for scripts) answer with whichever workflow ran that id last,
 // so an unrun node of workflow B would show workflow A's frame under B's label. That is why this takes no node id: a caller
 // cannot ask for it. Inside a subgraph node.id is only a local number, which makes the same rule right there as well.
@@ -719,9 +719,9 @@ export function createExactQueue({ render, apply, fail }) {
 
 // ---------------------------------------------------------------- APP presentation
 
-// Colors and materials of the H3 APP design (M2-07). The one token table: tests/m2_07_design_spec.json lists the same
+// Colors and materials of the APP design. The one token table: tests/app_design_spec.json lists the same
 // names and values, and node:test checks that the two are equal. The APP sets each as a --ppx-* custom property on its
-// root; no rule outside this table carries a color. fieldLine is owner decision D2 (3:1 against the cards).
+// root; no rule outside this table carries a color. fieldLine is 3:1 against the cards.
 export const APP_TOKENS = Object.freeze({
   base: "#17181b",
   well: "#101114",
@@ -856,16 +856,16 @@ export function emptyState(source) {
   };
 }
 
-// ---------------------------------------------------------------- APP layout rules (M2-07)
+// ---------------------------------------------------------------- APP layout rules
 
-// R7: a choice of three or fewer options is a segmented control, more stay a list; a boolean is a switch.
+// A choice of three or fewer options is a segmented control, more stay a list; a boolean is a switch.
 export const SEGMENTED_MAX = 3;
 export function controlKind(item) {
   if (item.kind === "select") return item.options.length <= SEGMENTED_MAX ? "segmented" : "list";
   return item.kind;
 }
 
-// R4: where the selected preset comes from and how many there are. `sources` is the preset list route's
+// Where the selected preset comes from and how many there are. `sources` is the preset list route's
 // `sources` map; a server that sends none gives the count alone.
 export function presetOrigin(sources, presets, name) {
   const count = `${presets.length} preset${presets.length === 1 ? "" : "s"}`;
@@ -874,13 +874,13 @@ export function presetOrigin(sources, presets, name) {
   return `${source === "bundled" ? "Bundled" : "User"} · ${count}`;
 }
 
-// R5: the keys of `keys` whose value differs from the stored preset's. Both objects are normalized settings.
+// The keys of `keys` whose value differs from the stored preset's. Both objects are normalized settings.
 export function changedKeys(state, stored, keys) {
   if (!stored) return [];
   return keys.filter((key) => JSON.stringify(state[key]) !== JSON.stringify(stored[key]));
 }
 
-// R6: where each section sits among its neighbours. An open section is a card of its own; consecutive closed
+// Where each section sits among its neighbours. An open section is a card of its own; consecutive closed
 // sections share one card, so the first of a run has the card's top and the last its bottom.
 export function sectionRuns(openFlags) {
   return openFlags.map((open, i) => {
@@ -893,7 +893,7 @@ export function sectionRuns(openFlags) {
   });
 }
 
-// R6: the meta of a section header. A closed Mask row lists its labels, as board 01 draws it.
+// The meta of a section header. A closed Mask row lists its labels, as the design draws it.
 export function sectionMeta({ id, controls }, open) {
   if (id === "mask" && !open) return controls.map(({ label }, i) => (i ? label.toLowerCase() : label)).join(", ");
   return `${controls.length} setting${controls.length === 1 ? "" : "s"}`;
@@ -904,7 +904,7 @@ const INFO_REASONS = new Set([
   "Server busy", "Too large for full-resolution view", "Full resolution no longer stored",
 ]);
 
-// R24: one color for a whole preview chip. A failure turns it red, whatever its label; otherwise the label decides.
+// One color for a whole preview chip. A failure turns it red, whatever its label; otherwise the label decides.
 // A reason this list does not know is the server's own error text, which is a failure.
 export function chipTone(label, reason = "") {
   if (reason && !INFO_REASONS.has(reason)) return "invalid";

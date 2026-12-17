@@ -1,5 +1,5 @@
-// M2-07: the H3 design's token table, the layout rules as pure functions, and the spec table that drives the host
-// conformance run (tests/m2_07_conformance.mjs). No browser here.
+// The APP design's token table, the layout rules as pure functions, and the spec table that drives the host
+// conformance run (tests/app_conformance.mjs). No browser here.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { SCHEMA, loadModules } from "./app_stand_in.mjs";
 
 const { core } = await loadModules();
-const spec = JSON.parse(await readFile(new URL("../m2_07_design_spec.json", import.meta.url), "utf8"));
+const spec = JSON.parse(await readFile(new URL("../app_design_spec.json", import.meta.url), "utf8"));
 const app = await readFile(new URL("../../web/filmhouse.js", import.meta.url), "utf8");
 
 test("APP_TOKENS is the spec table's token table, name for name", () => {
@@ -39,7 +39,7 @@ test("no rule colors anything outside the token table, but the scrim and the win
   assert.deepEqual(stripped.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g) ?? [], []);
 });
 
-test("R7: a choice of three or fewer is segmented, more is a list, a boolean is a switch", () => {
+test("a choice of three or fewer is segmented, more is a list, a boolean is a switch", () => {
   const counts = {};
   for (const type of Object.keys(SCHEMA.types)) {
     for (const section of core.appLayout(SCHEMA, type).sections) {
@@ -51,7 +51,7 @@ test("R7: a choice of three or fewer is segmented, more is a list, a boolean is 
   assert.deepEqual([3, 4].map((n) => core.controlKind(choice(n))), ["segmented", "list"]);
 });
 
-test("R4: the origin and the count of the presets", () => {
+test("the origin and the count of the presets", () => {
   const sources = { A: { source: "bundled" }, B: { source: "user" }, C: { source: "package" } };
   const names = ["A", "B", "C", "D", "E"];
   assert.equal(core.presetOrigin(sources, names, "A"), "Bundled · 5 presets");
@@ -61,7 +61,7 @@ test("R4: the origin and the count of the presets", () => {
   assert.equal(core.presetOrigin(null, names, "A"), "5 presets");
 });
 
-test("R5: a section is changed when any of its keys differs from the stored preset", () => {
+test("a section is changed when any of its keys differs from the stored preset", () => {
   const stored = { a: 1, b: "Luma", c: '{"rgb":[[0,0],[1,1]]}' };
   assert.deepEqual(core.changedKeys({ ...stored }, stored, ["a", "b", "c"]), []);
   assert.deepEqual(core.changedKeys({ ...stored, b: "RGB" }, stored, ["a", "b"]), ["b"]);
@@ -69,7 +69,7 @@ test("R5: a section is changed when any of its keys differs from the stored pres
   assert.deepEqual(core.changedKeys({ a: 9 }, null, ["a"]), []);
 });
 
-test("R6: closed sections share a card, an open one is its own; the meta of a row", () => {
+test("closed sections share a card, an open one is its own; the meta of a row", () => {
   assert.deepEqual(core.sectionRuns([true, true]), ["open", "open"]);
   assert.deepEqual(core.sectionRuns([false, false, false]), ["first", "mid", "last"]);
   assert.deepEqual(core.sectionRuns([false, true, false]), ["only", "open", "only"]);
@@ -81,7 +81,7 @@ test("R6: closed sections share a card, an open one is its own; the meta of a ro
   assert.equal(core.sectionMeta(mask, false), "Mask, blur, opacity");
 });
 
-test("R24: one color for a whole preview chip", () => {
+test("one color for a whole preview chip", () => {
   const tone = core.chipTone;
   assert.deepEqual(["Exact 1:2", "Exact · full resolution", "Exact"].map((label) => tone(label)), ["ok", "ok", "ok"]);
   assert.equal(tone("Approximate"), "warn");
@@ -95,7 +95,7 @@ test("R24: one color for a whole preview chip", () => {
     assert.equal(tone("Approximate", reason), "invalid", reason);
   }
   assert.equal(tone("Fast"), "info");
-  // R36: the label decides for every reason that is not a failure, so a busy server does not turn the Exact or Approximate chip blue.
+  // The label decides for every reason that is not a failure, so a busy server does not turn the Exact or Approximate chip blue.
   assert.equal(tone("Exact · full resolution", "Server busy"), "ok");
   assert.equal(tone("Exact 1:2", "Server busy"), "ok");
   assert.equal(tone("Approximate", "Server busy"), "warn");

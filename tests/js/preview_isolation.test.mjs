@@ -1,4 +1,4 @@
-// M2-08: a node that has not run shows no frame of another workflow's run.
+// A node that has not run shows no frame of another workflow's run.
 //
 // A node id is not unique across workflows, and the server's deprecated node-id routes answer with the latest run of an
 // id, whichever workflow it came from. A fake server models both: the token routes (a run's own cache) and a node-id
@@ -82,7 +82,7 @@ test("an unrun node shows no frame of another workflow that ran the same node id
   assert.equal(shown.row.tone, "none");
   assert.equal(shown.mask, null);
   assert.equal(shown.root, null);
-  // The point of M2-08: not one request to a node-id route, and none to A's cache either.
+  // The point of this file: not one request to a node-id route, and none to A's cache either.
   assert.deepEqual(server.requests, []);
   assert.equal(server.requests.some((url) => ID_ROUTE.test(url) || url.includes(tokenA)), false);
 });
@@ -93,7 +93,7 @@ test("the unrun node does show that frame through the deprecated route, which is
   assert.equal(await server.get(`${BACKEND}/image/5?kind=original`), FRAME_A.original);
 });
 
-test("the M2-07 case holds: a node that ran reads its own run, and so does the node it shares an id with", async () => {
+test("the shared-id case holds: a node that ran reads its own run, and so does the node it shares an id with", async () => {
   const server = fakeServer();
   const tokenA = server.run(5, FRAME_A);
   const tokenB = server.run(5, FRAME_B); // B ran later: the id route now answers with B's run
