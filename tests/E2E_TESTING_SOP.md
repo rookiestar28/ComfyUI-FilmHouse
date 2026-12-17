@@ -61,7 +61,7 @@ The package under test is a copy of the working tree's package files. Each run r
 
 ## Runtime deployment
 
-`scripts/deploy_runtime.py` writes the runtime files of an accepted commit (one on `dev/filmhouse`)
+`scripts/deploy_runtime.py` writes the runtime files of an accepted commit (one on `main`)
 into a folder directly inside `<COMFYUI_ROOT>\custom_nodes`. It is light work, but writing into an
 installation is done only by whoever the maintainer named for it.
 

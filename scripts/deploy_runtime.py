@@ -28,9 +28,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXIT_DONE, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
-# The last upstream commit: its bundled presets are what an existing install started from.
-UPSTREAM_COMMIT = "7048e8423ad7d1a6a52119d0d4870c2b7fc2885f"  # pragma: allowlist secret
-ACCEPTED_BRANCH = "dev/filmhouse"  # only commits on this branch have been reviewed and accepted
+# The import commit, the root of `main`: its tree is identical to the last upstream commit (7048e84), whose bundled
+# presets are what an existing install started from.
+UPSTREAM_COMMIT = "a842aef04cf44bdd323b200ed32e740689d1f6e3"  # pragma: allowlist secret
+ACCEPTED_BRANCH = "main"  # `main` is the line of reviewed and accepted commits
 RUNTIME_PATHS = (
     "__init__.py",
     "filmhouse_nodes.py",

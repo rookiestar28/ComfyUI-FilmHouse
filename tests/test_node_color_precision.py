@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 
 import color_reference
@@ -15,8 +16,8 @@ import pytest
 import torch
 from PIL import Image, ImageFilter
 
-# The commit before M1-03, whose goldens the legacy reference must reproduce.
-BASE = "eb703207"
+# The commit before M1-03, whose goldens the legacy reference must reproduce (a full hash, checked by test_commit_references.py).
+BASE = "10ef09d114eecae58a5efbe6c0645399eaac4b3d"  # pragma: allowlist secret
 REPO_ROOT = golden_cases.GOLDEN_DIR.parents[1]
 
 
@@ -24,6 +25,9 @@ def base_goldens(node_type: str) -> tuple[dict, dict]:
     path = f"tests/goldens/{node_type}.npz"
     shown = subprocess.run(["git", "show", f"{BASE}:{path}"], check=False, cwd=REPO_ROOT, capture_output=True)
     if shown.returncode:
+        # On GitHub a missing base commit is a defect of the checkout (it needs the full history), never a skip.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail(f"the base commit {BASE} is not in this checkout")
         pytest.skip("the base commit is not in this clone")
     with np.load(io.BytesIO(shown.stdout)) as archive:
         arrays = {name: archive[name] for name in archive.files}

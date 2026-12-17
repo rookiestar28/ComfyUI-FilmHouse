@@ -55,6 +55,8 @@ def workflow_problems(text: str) -> list[str]:
     uses = {str(step["uses"]).split("@")[0]: step for step in steps if "uses" in step}
     if (uses.get("actions/checkout", {}).get("with") or {}).get("persist-credentials") is not False:
         problems.append("checkout does not set persist-credentials: false")
+    if (uses.get("actions/checkout", {}).get("with") or {}).get("fetch-depth") != 0:
+        problems.append("checkout does not fetch the full history")
     if str((uses.get("actions/setup-python", {}).get("with") or {}).get("python-version")) != "3.13":
         problems.append("Python is not 3.13")
     if str((uses.get("actions/setup-node", {}).get("with") or {}).get("node-version")) != "24":
@@ -116,6 +118,7 @@ def test_the_workflow_keeps_every_rule():
         ),
         (lambda t: t.replace("@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09", "@v5"), "not pinned"),
         (lambda t: t.replace(" # v6.3.0", ""), "no version comment"),
+        (lambda t: t.replace("          fetch-depth: 0\n", ""), "full history"),
         (lambda t: t.replace("persist-credentials: false", "persist-credentials: true"), "persist-credentials"),
         (lambda t: t.replace("run: powershell", "run: echo ${{ secrets.TOKEN }} && powershell"), "secrets"),
         (lambda t: t.replace("windows-latest", "ubuntu-latest"), "runner"),

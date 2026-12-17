@@ -19,7 +19,7 @@ from export_schema import SNAPSHOT, render
 
 NODE = shutil.which("node")
 
-# Taken from the normalization the schema replaced (commit dc90ff09), over the seeded payloads: the move
+# Taken from the normalization the schema replaced (commit 17fb8280), over the seeded payloads: the move
 # changed no output. Replace one only with an item that means to change what a stored workflow renders.
 BASE_DIGESTS = {
     "clarity": "8693299556bb2f1841ae521a",  # pragma: allowlist secret

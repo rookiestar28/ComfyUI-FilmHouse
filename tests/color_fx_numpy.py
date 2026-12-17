@@ -1,5 +1,5 @@
 # ruff: noqa
-# The NumPy implementation of the Color FX as of a6dc116a: the reference the PyTorch effects
+# The NumPy implementation of the Color FX as of e70a9543: the reference the PyTorch effects
 # (color_fx_torch.py) are compared with. It is test code; do not change its math.
 #
 # Color FX registry and effect functions (NumPy only).

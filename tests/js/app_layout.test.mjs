@@ -19,7 +19,7 @@ const layouts = Object.entries(APP_LAYOUTS);
 const controlsOf = (layout) => layout.sections.flatMap((section) => section.controls);
 const between = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
 
-// "kind key|full name" of every control, in order, as the APP built them at 888bbb18 (before the
+// "kind key|full name" of every control, in order, as the APP built them at fd0bd27f (before the
 // layout became data). Sections only group them; on/off selects became switches.
 const BASE_CONTROLS = {
   sharpness: [
