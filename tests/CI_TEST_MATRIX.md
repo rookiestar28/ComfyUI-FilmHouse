@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Windows, local `.venv`, CPU | acceptance (Full Gate) | active |
 | Linux or WSL, `.venv-wsl` | supplemental diagnostics | not run; the pins and reference outputs are not yet verified there |
-| Hosted CI | supplemental diagnostics | none; the only workflow publishes to the Comfy Registry |
+| Hosted CI | supplemental diagnostics | `.github/workflows/ci.yml` runs the Full Gate without the host stage on `windows-latest` for every push and pull request to `main`; the stage `names` reports SKIPPED there because its pattern file is local |
 
 ## Coverage
 
@@ -55,6 +55,7 @@
 | Input validation: signature, the three preset outcomes, the message and its titles, `apply`, `IS_CHANGED`, the routes' `fallback` flag, the APP notice | `test_node_validation.py`, `js/preset_fallback.test.mjs` | covered |
 | The host refuses a wrong link type and a missing preset at queue time | check H4 (`scripts/run_comfyui_e2e.py`) | needs a host window; the check itself is tested against the fake host |
 | Registry publish guard: the registry decides, a first publication only for an unknown node, every anomaly fails closed, outputs cannot be injected | `test_registry_guard.py` (no network: a stand-in opener) | covered; the real registry is read only by the workflow |
+| The hosted CI workflow: triggers, read-only permissions, pinned actions, no secrets, the pinned environment, no host stage, the environment kept out of the secret scan | `test_ci_workflow.py` (a mutated copy breaks each rule) | covered; the real run is the first hosted run |
 | Registry metadata and the publish workflow: identity, license form, pinned actions, permissions, step order | `test_registry_metadata.py`, `scripts/validate_registry_metadata.py` | covered |
 | No name of the original project outside `LICENSE` and `NOTICE.md`; public documents free of internal terms; README structure and images | gate stages `names` and `docs`; `test_full_gate_names.py`, `test_full_gate_docs.py` | covered; `names` needs the git-ignored local pattern file |
 | Browser preview against the Python render | none | not covered |

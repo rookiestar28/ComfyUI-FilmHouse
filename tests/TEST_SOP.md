@@ -1,7 +1,8 @@
 # Test SOP
 
 The Windows Full Gate is the repository's acceptance result. `tests/CI_TEST_MATRIX.md` lists what it
-covers and what it does not.
+covers and what it does not. Hosted CI (`.github/workflows/ci.yml`) runs the same gate without the host
+stage on every push and pull request to `main`; it supports the Windows Full Gate and never replaces it.
 
 ## 1. Environment
 

@@ -1,0 +1,52 @@
+name: CI
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Full Gate without the host stage
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out code
+        # Pinned with git ls-remote on 2026-12-17 (tag v5.1.0), the same pin as publish.yml.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Keep the environment out of the secret scan
+        # The repository has no tracked .gitignore, and the hygiene stage scans every file git lists as new:
+        # without this the whole .venv would be scanned.
+        run: |
+          Add-Content -LiteralPath .git/info/exclude -Value ".venv/"
+          Add-Content -LiteralPath .git/info/exclude -Value "__pycache__/"
+      - name: Set up Python
+        # Pinned with git ls-remote on 2026-12-17 (tag v6.3.0).
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - name: Set up Node.js
+        # Pinned with git ls-remote on 2026-12-17 (tag v6.5.0).
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+      - name: Install the pinned test environment
+        # The versions of requirements-dev.txt are the ones the reference outputs were generated with, on CPU.
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+      - name: Run the gate
+        # No --with-host: the real ComfyUI host stage needs a checkout that CI does not have.
+        run: powershell -NoProfile -File scripts\full_gate.ps1
