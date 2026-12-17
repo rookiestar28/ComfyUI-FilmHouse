@@ -96,3 +96,31 @@ test("the web files send no root-absolute request of their own", async () => {
   assert.match(ui, /const route = `\/view\?/);
   assert.match(ui, /url: toUrl\(route\)/);
 });
+
+// M2-08: the APP never asks the server's node-id routes (deprecated; they answer with the latest run of an id, which may
+// belong to another workflow). A node's cache is reached by its own run's token only. Two shapes would bring it back:
+// a route built from a node id, and a route prefix held as a string to turn one cache root into another.
+const ID_ROUTE_TEMPLATE = /\/(?:image|status)\/\$\{/;
+const ID_ROUTE_LITERAL = /["'`]\/(?:image|status)\/["'`]/;
+
+test("no web script builds a node-id route, and no caller passes previewCacheRoot a node id", async () => {
+  const lines = async (name) => (await readFile(new URL(`../../web/${name}`, import.meta.url), "utf8")).split(/\r?\n/);
+  for (const name of ["orion4d_fxmax.js", "fxmax_ui_core.js", "fxmax_preview_core.js"]) {
+    const hits = (await lines(name))
+      .map((text, i) => ({ line: i + 1, text }))
+      .filter(({ text }) => ID_ROUTE_TEMPLATE.test(text) || ID_ROUTE_LITERAL.test(text));
+    assert.deepEqual(hits, [], `${name} builds a node-id route`);
+  }
+  const app = (await lines("orion4d_fxmax.js")).join("\n");
+  assert.doesNotMatch(app, /previewCacheRoot\(BACKEND_BASE, node\.id,/);
+  assert.match(app, /previewCacheRoot\(BACKEND_BASE, node\.__o4dPreviewToken, isStored\)/);
+});
+
+test("the node-id route guard sees the shapes it exists for, and not the routes that are allowed", () => {
+  for (const bad of ["`${backend}/image/${encodeURIComponent(nodeId)}`", "`/status/${id}`", 'root.replace("/image/", "/status/")', "'/image/'"]) {
+    assert.ok(ID_ROUTE_TEMPLATE.test(bad) || ID_ROUTE_LITERAL.test(bad), bad);
+  }
+  for (const ok of ["`${root}/status`", "`${backend}/preview/${encodeURIComponent(token)}`", "root.replace(\"/preview/\", \"/render/\")", "type: \"image/png\""]) {
+    assert.ok(!ID_ROUTE_TEMPLATE.test(ok) && !ID_ROUTE_LITERAL.test(ok), ok);
+  }
+});

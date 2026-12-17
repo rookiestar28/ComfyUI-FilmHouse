@@ -9,6 +9,8 @@
 //
 //   node tests/m2_07_conformance.mjs --mode stub --out <dir>            the APP against a stand-in server (no ComfyUI)
 //   node tests/m2_07_conformance.mjs --mode host --url <url> --out <dir> the APP in the isolated --serve host
+//   ... --mode host --scenarios --node-ids shared        every scenario's nodes restart at id 1, so an unrun node can meet an earlier run (M2-08)
+//   ... --mode host --scenarios --scenario 08            the two-workflow scenarios 08a-08d (M2-08), host only
 //
 // Every capture is taken after a DOM assertion of its state, and its sha256 goes into manifest.json. The run exits 1
 // when any assertion fails. It never connects to port 8188.
@@ -205,6 +207,7 @@ class Cdp {
     this.next = 1;
     this.pending = new Map();
     this.listeners = [];
+    this.timeoutMs = 0; // 0: a call may wait for ever (all scenarios but 08); scenario08 sets it so that a stall becomes an error
     this.socket = new WebSocket(url);
     this.ready = new Promise((ok, fail) => { this.socket.onopen = ok; this.socket.onerror = () => fail(new Error("DevTools socket failed")); });
     this.socket.onmessage = ({ data }) => {
@@ -219,7 +222,10 @@ class Cdp {
   send(method, params = {}) {
     const id = this.next++;
     this.socket.send(JSON.stringify({ id, method, params }));
-    return new Promise((ok, fail) => this.pending.set(id, { ok, fail }));
+    return new Promise((ok, fail) => {
+      const timer = this.timeoutMs > 0 ? setTimeout(() => { this.pending.delete(id); fail(new Error(`${method} timed out after ${this.timeoutMs} ms`)); }, this.timeoutMs) : null;
+      this.pending.set(id, { ok: (value) => { clearTimeout(timer); ok(value); }, fail: (error) => { clearTimeout(timer); fail(error); } });
+    });
   }
   async evaluate(expression) {
     const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -417,7 +423,8 @@ async function setBoard01State(cdp) {
 // Host mode: the real ComfyUI frontend. Builds LoadImage -> Sharpness, runs the workflow once so the node holds a preview
 // token, then presses the node's "Open APP" button. `renderer` is "canvas" (classic) or "nodes2" (Comfy.VueNodes.Enabled).
 const untilIn = async (cdp, expression, what, seconds = 60) => {
-  for (let i = 0; i < seconds * 5; i += 1) {
+  const deadline = Date.now() + seconds * 1000;
+  while (Date.now() < deadline) {
     if (await cdp.evaluate(expression).catch(() => false)) return;
     await new Promise((r) => setTimeout(r, 200));
   }
@@ -689,9 +696,10 @@ async function openScenarioHost(cdp, scenario) {
     document.querySelector(".ppx-overlay")?.remove();
     app.graph.clear();
     for (const key of Object.keys(app.nodeOutputs ?? {})) delete app.nodeOutputs[key]; // node ids restart: a leftover token would belong to the last scenario's node
-    // Each scenario gets its own node ids. Without a stored token a node falls back to the server's latest run of its id
-    // (the APP's documented deprecated route), so an unrun node that shares an id with an earlier scenario's run would show that run.
-    app.graph.last_node_id = ${(SCENARIOS.indexOf(scenario) + 1) * 100};
+    // Each scenario gets its own node ids, unless --node-ids shared asks for the ids to restart at 1 in every scenario. Shared ids
+    // are how 07e met an earlier scenario's run before M2-08 (the APP then asked the server's node-id route and showed that run
+    // under an unrun node): the run of the base tree uses them to reproduce it, the candidate must pass with either.
+    app.graph.last_node_id = ${options["node-ids"] === "shared" ? 0 : (SCENARIOS.indexOf(scenario) + 1) * 100};
     const made = {};
     for (const [key, type, widgets] of recipe.nodes) {
       const node = LiteGraph.createNode(type);
@@ -932,11 +940,247 @@ async function openAllTypes(cdp) {
   }
 }
 
+// ---------------------------------------------------------------- M2-08: two workflows share a node id (host mode only)
+//
+// A node id is not unique across workflows, and the server's node-id routes (deprecated) answer with the latest run of an id. Before
+// M2-08 an unrun node of workflow B showed workflow A's frame under B's label, the defect scenario 07e hit. These scenarios make the
+// collision on purpose, in one browser tab strip: A runs its target node (id 803), B is a new workflow tab whose target has the same
+// id and has not run, then B runs, then A's tab is opened again. The assertions are on text, on requests and on PNG bytes, not on
+// screen pixels. At the base tree 08a goes red (the foreign frame and the node-id request); at the candidate all of them pass.
+const T_ID = 803; // the target's id in every workflow below
+const ID_ROUTE = /\/orion4d_fxmax\/(?:image|status)\//;
+const TOKEN_OF = (id) => `window.app.nodeOutputs?.[${id}]?.orion4d_fxmax_preview?.[0]?.token ?? null`;
+
+// Round 4: a workflow is made the way the UI makes one. The graph is built OFFSCREEN (never in the live graph of the active workflow, so no tab's
+// graph is edited behind the frontend's change tracker), serialized, and opened with loadGraphData and a name, as File > Open does.
+// Rounds 1-3 built the graphs live (graph.clear / graph.add) and switched tabs with app.extensionManager.workflow.openWorkflow, which is the
+// Pinia workflow STORE's openWorkflow: it only changes the active workflow and loads no graph (v1.60.3 workflowStore.ts). The tab bar calls
+// the workflow SERVICE's openWorkflow, which loads the graph; the driver now switches with the commands that call the service.
+async function buildWorkflowJson(cdp, recipe) {
+  return cdp.evaluate(`(() => {
+    const { app, LiteGraph } = window, recipe = ${JSON.stringify(recipe)};
+    const graph = new app.graph.constructor();
+    const made = {};
+    for (const [key, type, widgets, id] of recipe.nodes) {
+      const node = LiteGraph.createNode(type);
+      if (!node) throw new Error("the host has no node " + type);
+      node.id = id;
+      graph.add(node);
+      // The frontend may hand the id back as a string ("801"); the id is the same when the text is.
+      if (String(node.id) !== String(id)) throw new Error(type + " got id " + node.id + " instead of " + id);
+      for (const [name, value] of Object.entries(widgets ?? {})) {
+        const widget = node.widgets?.find((w) => w.name === name);
+        if (!widget) throw new Error(type + " has no widget " + name);
+        widget.value = value;
+      }
+      made[key] = node;
+    }
+    for (const [from, out, to, input] of recipe.links) made[from].connect(out, made[to], input);
+    return { id: Number(made.t.id), json: JSON.stringify(graph.serialize()) };
+  })()`);
+}
+async function openGraphAsTab(cdp, built, name) {
+  const path = `workflows/${name}`;
+  await cdp.evaluate(`document.querySelector(".ppx-overlay")?.remove(); window.app.loadGraphData(JSON.parse(${JSON.stringify(built.json)}), true, true, ${JSON.stringify(name)})`);
+  await untilIn(cdp, `window.app.extensionManager.workflow.activeWorkflow?.path === ${JSON.stringify(path)} && Boolean(window.app.graph.getNodeById(${T_ID}))`, `the tab ${name}`, 30);
+  await sleep(800);
+  return path;
+}
+const queueAndWait = async (cdp, what, not = null) => {
+  await cdp.evaluate(`window.app.queuePrompt(0)`);
+  await untilIn(cdp, `(() => { const t = ${TOKEN_OF(T_ID)}; return Boolean(t) && t !== ${JSON.stringify(not)}; })()`, `the run's preview token (${what})`, 80);
+  return cdp.evaluate(TOKEN_OF(T_ID));
+};
+const openTargetApp = async (cdp, what) => {
+  await cdp.evaluate(`document.querySelector(".ppx-overlay")?.remove(); window.app.graph.getNodeById(${T_ID}).widgets.find((w) => w.name === "Open APP").callback()`);
+  await untilIn(cdp, `Boolean(document.querySelector(".ppx-parity:not([hidden])"))`, `the preview chip (${what})`, 40);
+  await sleep(2500);
+};
+const textsOf = (cdp) => cdp.evaluate(`(() => { const t = (s) => document.querySelector(s)?.textContent ?? null;
+  return { chip: t(".ppx-parity"), source: t(".ppx-source-badge"), label: t(".ppx-source-label"), resolution: t(".ppx-resolution") }; })()`);
+
+async function scenario08(cdp) {
+  const requests = [];
+  const dialogs = [];
+  cdp.listeners.push((m) => { if (m.method === "Network.requestWillBeSent") requests.push(m.params.request.url); });
+  // The reload of 08d can open the frontend's "leave this page?" prompt, which stops every CDP call until it is answered.
+  cdp.listeners.push((m) => {
+    if (m.method !== "Page.javascriptDialogOpening") return;
+    dialogs.push(m.params.type);
+    cdp.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+  });
+  cdp.timeoutMs = 30000; // every call below ends in an error after 30 s, and a segment that throws records a FAIL and the next one goes on
+  await cdp.send("Network.enable");
+  await cdp.send("Page.enable");
+  const probes = {};
+  let tokenA = null, tokenB = null, wfA = null, mark = 0;
+  const since = (from) => requests.slice(from);
+  const state = async () => cdp.evaluate(`(() => {
+    const store = window.app.nodeOutputs ?? {};
+    const wf = window.app.extensionManager?.workflow;
+    return { path: wf?.activeWorkflow?.path ?? null, open: (wf?.openWorkflows ?? []).map((w) => w.path), keys: Object.keys(store), target: store[${T_ID}]?.orion4d_fxmax_preview?.[0]?.token ?? null };
+  })()`);
+  // Probes, never assertions: what A's workflow object and the output store hold at a given moment (planner's 08c questions).
+  const wfProbe = () => cdp.evaluate(`(() => {
+    const wf = window.app.extensionManager?.workflow, a = window.__wfA, tracked = a?.changeTracker?.nodeOutputs ?? null, live = window.app.nodeOutputs ?? {};
+    const token = (output) => output?.orion4d_fxmax_preview?.[0]?.token ?? null, file = (output) => output?.images?.[0]?.filename ?? null;
+    const node = window.app.graph?.getNodeById(${T_ID}) ?? null;
+    return { active: wf?.activeWorkflow?.path ?? null, activeIsA: wf?.activeWorkflow === a, trackerKeys: tracked ? Object.keys(tracked) : null,
+      trackerToken: token(tracked?.[${T_ID}]), trackerFile804: file(tracked?.[804]), appToken: token(live[${T_ID}]), appFile804: file(live[804]), appKeys: Object.keys(live),
+      nodeIsA: node !== null && node === window.__a803, nodeIsB: node !== null && node === window.__b803, nodeToken: node?.__o4dPreviewToken ?? null, nodeSourcesToken: node?.__o4dPreviewSources?.token ?? null };
+  })()`);
+  const probe = async (name) => { probes[name] = await wfProbe().catch((error) => ({ error: String(error.message).split("\n")[0] })); console.log(`08 probe ${name}:`, JSON.stringify(probes[name])); writeProbes(); };
+  const writeProbes = () => writeFileSync(join(out, "08-probes.json"), JSON.stringify({ tokenA, tokenB, dialogs, probes, requests: requests.filter((url) => url.includes("/orion4d_fxmax/")) }, null, 2));
+  const segment = async (name, run) => {
+    try { await run(); } catch (error) { record(`${name}: the driver stalled or threw`, false, String(error.message).split("\n")[0]); }
+    writeProbes();
+  };
+
+  const A = { nodes: [["a", "LoadImage", { image: HOST_IMAGE }, 801], ["i", "ImageInvert", {}, 802], ["t", "Orion4D_FXMax", {}, T_ID], ["s", "SaveImage", {}, 804]],
+    links: [["a", 0, "i", 0], ["i", 0, "t", 0], ["t", 0, "s", 0]] };
+  const B_UNRUN = { nodes: [["d", "VAEDecode", {}, 801], ["t", "Orion4D_FXMax", {}, T_ID]], links: [["d", 0, "t", 0]] };
+  const B_RUN = { nodes: [["a", "LoadImage", { image: HOST_IMAGE }, 801], ["t", "Orion4D_FXMax", {}, T_ID], ["s", "SaveImage", {}, 804]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]] };
+
+  // 08a. Workflow A runs its target; workflow B, a new tab with the same ids, has not run.
+  await segment("08a", async () => {
+    await cdp.evaluate(`for (const key of Object.keys(window.app.nodeOutputs ?? {})) delete window.app.nodeOutputs[key]`);
+    const builtA = await buildWorkflowJson(cdp, A);
+    wfA = await openGraphAsTab(cdp, builtA, "m2-08-A.json");
+    await cdp.evaluate(`window.__wfA = window.app.extensionManager.workflow.activeWorkflow, true`);
+    record("08a: workflow A's target has the id both workflows share", builtA.id === T_ID, `id ${T_ID}`);
+    tokenA = await queueAndWait(cdp, "08a workflow A");
+    probes.A = await state();
+    await cdp.evaluate(`window.__a803 = window.app.graph.getNodeById(${T_ID}), true`);
+    record("08a: workflow A ran and holds a 22-character token", /^[\w-]{22}$/.test(tokenA ?? ""), String(tokenA));
+    await probe("A-ran");
+
+    // Workflow B is a real second tab: loadGraphData with a name makes a new workflow and clears the output store.
+    const builtB = await buildWorkflowJson(cdp, B_UNRUN);
+    await openGraphAsTab(cdp, builtB, "m2-08-B.json");
+    record("08a: workflow B's target has the same id", builtB.id === T_ID, `id ${T_ID}`);
+    await sleep(800);
+    probes.B = await state();
+    await probe("A-tracker-after-B-created");
+    record("08a: workflow B is another tab than workflow A", probes.B.path !== null && probes.B.path !== wfA, `A ${wfA}, B ${probes.B.path}`);
+    // Plan 6.1 step 3: what the frontend's output store holds for B's target while B is the active tab.
+    record("08a: the output store of B holds no token for B's target (the frontend keeps the store per workflow)", !probes.B.keys.includes(String(T_ID)), JSON.stringify(probes.B.keys));
+
+    mark = requests.length;
+    await openTargetApp(cdp, "08a workflow B");
+    const unrun = await textsOf(cdp);
+    const asked = since(mark);
+    record("08a: B's unrun node says it waits for a run", /^Waiting for a run$/.test(unrun.chip ?? ""), JSON.stringify(unrun));
+    record("08a: B's unrun node shows no frame (source chip)", /^No preview$/.test(unrun.source ?? ""), JSON.stringify(unrun));
+    record("08a: B's unrun node says no frame was cached", /^No cached frame yet$/.test(unrun.resolution ?? ""), JSON.stringify(unrun));
+    record("08a: B's page made no request to a node-id route", !asked.some((url) => ID_ROUTE.test(url)), JSON.stringify(asked.filter((url) => ID_ROUTE.test(url))));
+    record("08a: B's page never read workflow A's run", !asked.some((url) => url.includes(tokenA)), asked.filter((url) => url.includes(tokenA)).join(" "));
+    writeFileSync(join(out, "08a-requests.json"), JSON.stringify({ tokenA, since: asked }, null, 2));
+    await panelShot(cdp, "B08a-unrun-node-of-workflow-B.png", "08", "an unrun node shows no frame of another workflow");
+  });
+
+  // 08b. B runs: its node reads its own run, whose frame is not A's (A inverted its input).
+  await segment("08b", async () => {
+    const builtR = await buildWorkflowJson(cdp, B_RUN);
+    await openGraphAsTab(cdp, builtR, "m2-08-B-run.json");
+    tokenB = await queueAndWait(cdp, "08b workflow B", tokenA);
+    await cdp.evaluate(`window.__b803 = window.app.graph.getNodeById(${T_ID}), true`);
+    await probe("B-ran");
+    record("08b: B's run has its own token", tokenB && tokenB !== tokenA, `${tokenA} / ${tokenB}`);
+    mark = requests.length;
+    await openTargetApp(cdp, "08b workflow B");
+    const ranB = await textsOf(cdp);
+    const askedB = since(mark);
+    record("08b: B's node shows its exact preview", /^Exact 1:\d(\.\d)?$/.test(ranB.chip ?? ""), JSON.stringify(ranB));
+    record("08b: B read its own run", askedB.some((url) => url.includes(`/preview/${tokenB}`)), askedB.join(" "));
+    record("08b: B made no request to a node-id route, and none to A's run", !askedB.some((url) => ID_ROUTE.test(url) || url.includes(tokenA)), askedB.join(" "));
+    const inverse = await cdp.evaluate(`(async () => {
+      const load = async (token) => { const blob = await (await fetch("/api/orion4d_fxmax/preview/" + token + "?kind=original")).blob(); const bitmap = await createImageBitmap(blob);
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx = canvas.getContext("2d"); ctx.drawImage(bitmap, 0, 0); return ctx.getImageData(0, 0, bitmap.width, bitmap.height); };
+      const a = await load(${JSON.stringify(tokenA)}), b = await load(${JSON.stringify(tokenB)});
+      if (a.width !== b.width || a.height !== b.height) return { ok: false, why: "sizes differ" };
+      let worst = 0;
+      for (let i = 0; i < a.data.length; i += 4) for (let k = 0; k < 3; k += 1) worst = Math.max(worst, Math.abs(a.data[i + k] + b.data[i + k] - 255));
+      return { ok: worst <= 2, worst, width: a.width, height: a.height };
+    })()`);
+    record("08b: the two runs hold different frames (A's is B's input inverted)", inverse.ok === true, JSON.stringify(inverse));
+  });
+
+  // The tab switch of the UI: Workspace.Next/PreviousOpenedWorkflow call the workflow service's openWorkflow with initiator "user", as a click
+  // on a tab does, and that loads the target's graph. One hop at a time toward the target tab.
+  const switchTo = async (path) => {
+    const hops = [];
+    for (let i = 0; i < 6; i += 1) {
+      const at = await cdp.evaluate(`(() => { const w = window.app.extensionManager.workflow, paths = w.openWorkflows.map((x) => x.path);
+        return { now: w.activeWorkflow?.path ?? null, from: paths.indexOf(w.activeWorkflow?.path), to: paths.indexOf(${JSON.stringify(path)}) }; })()`);
+      if (at.now === path) return hops;
+      if (at.from < 0 || at.to < 0) throw new Error(`cannot switch from ${at.now} to ${path}: not among the open tabs`);
+      const command = at.to < at.from ? "Workspace.PreviousOpenedWorkflow" : "Workspace.NextOpenedWorkflow";
+      hops.push(`${command} from ${at.now}`);
+      await cdp.evaluate(`window.app.extensionManager.command.execute(${JSON.stringify(command)})`);
+      await sleep(1000);
+    }
+    throw new Error(`did not reach ${path} in 6 tab switches: ${hops.join("; ")}`);
+  };
+
+  // 08c. Back to A's tab: its node reads A's run again, from the store the frontend restored for that workflow.
+  await segment("08c", async () => {
+    await cdp.evaluate(`document.querySelector(".ppx-overlay")?.remove()`);
+    probes.hops = await switchTo(wfA);
+    await probe("A-after-tab-switch");
+    await untilIn(cdp, `window.app.extensionManager.workflow.activeWorkflow?.path === ${JSON.stringify(wfA)} && Boolean(window.app.graph.getNodeById(${T_ID}))`, "workflow A's tab", 30);
+    await probe("A-active-0s");
+    await sleep(1500);
+    probes.backToA = await state();
+    const restored = probes.backToA.target ?? null;
+    record("08c: the frontend gives workflow A's tab its own token back", restored === tokenA, `expected ${tokenA}, store has ${restored}`);
+    await sleep(1500);
+    await probe("A-active-3s");
+    // Setup records: unless A's tab really shows A's graph and A's outputs, the 08c assertions below test nothing and do not count.
+    const setup = await cdp.evaluate(`(() => {
+      const w = window.app.extensionManager.workflow, g = window.app.graph, node = g.getNodeById(${T_ID});
+      return { active: w.activeWorkflow?.path ?? null, notBsNode: node !== null && node !== window.__b803, rebuilt: node !== null && node !== window.__a803,
+        t801: g.getNodeById(801)?.type ?? null, t802: g.getNodeById(802)?.type ?? null, t804: g.getNodeById(804)?.type ?? null,
+        file804: window.app.nodeOutputs?.[804]?.images?.[0]?.filename ?? null };
+    })()`);
+    probes.setup = setup;
+    record("08c setup: workflow A's tab is the active workflow", setup.active === wfA, `active ${setup.active}, A ${wfA}`);
+    record("08c setup: A's tab shows A's graph, not B's", setup.notBsNode && setup.t801 === "LoadImage" && setup.t802 === "ImageInvert" && setup.t804 === "SaveImage", JSON.stringify(setup));
+    record("08c setup: A's output store holds A's own SaveImage file", Boolean(setup.file804) && setup.file804 === probes["A-ran"]?.appFile804 && setup.file804 !== probes["B-ran"]?.appFile804,
+      `store ${setup.file804}, A ran ${probes["A-ran"]?.appFile804}, B ran ${probes["B-ran"]?.appFile804}`);
+    await probe("A-before-app-open");
+    mark = requests.length;
+    await openTargetApp(cdp, "08c workflow A");
+    await probe("A-after-app-open");
+    const backA = await textsOf(cdp);
+    const askedA = since(mark);
+    record("08c: A's node shows its exact preview again", /^Exact 1:\d(\.\d)?$/.test(backA.chip ?? ""), JSON.stringify(backA));
+    record("08c: A read its own run, not B's", askedA.some((url) => url.includes(`/preview/${tokenA}`)) && !askedA.some((url) => url.includes(tokenB)), askedA.join(" "));
+    record("08c: A made no request to a node-id route", !askedA.some((url) => ID_ROUTE.test(url)), askedA.filter((url) => ID_ROUTE.test(url)).join(" "));
+  });
+
+  // Plan 6.1 step 4, a probe and not a check: what the output store holds after the page is loaded again.
+  await segment("08d", async () => {
+    await cdp.evaluate(`document.querySelector(".ppx-overlay")?.remove(); window.__m208Marker = 1`);
+    await cdp.send("Page.reload");
+    await sleep(1500);
+    await untilIn(cdp, `window.__m208Marker === undefined && Boolean(window.app?.graph && window.LiteGraph)`, "the frontend after a reload", 60);
+    await sleep(3000);
+    probes.afterReload = await state();
+    console.log("08 probes:", JSON.stringify(probes));
+    record("08d: the output store after a page reload was recorded (probe, see 08-probes.json)", true, `keys ${JSON.stringify(probes.afterReload.keys)}`);
+  });
+  cdp.timeoutMs = 0;
+}
+
 async function runScenarios(cdp, base) {
   const only = options.scenario && options.scenario !== "true" ? options.scenario.split(",") : null;
   for (const scenario of SCENARIOS) {
     if (only && !only.includes(scenario.id)) continue;
     try { await runScenario(cdp, base, scenario); } catch (error) { record(`${scenario.id}: ${scenario.name}`, false, String(error.message).split("\n")[0]); }
+  }
+  // M2-08: the two-workflow scenarios need the real frontend's workflow tabs, so they run in host mode only, and last (08d reloads the page).
+  if (mode === "host" && (!only || only.some((id) => id.startsWith("08")))) {
+    try { await scenario08(cdp); } catch (error) { record("08: two workflows share a node id", false, String(error.message).split("\n")[0]); }
   }
 }
 

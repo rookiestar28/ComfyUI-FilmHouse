@@ -101,6 +101,29 @@ def test_two_runs_of_one_node_id_keep_their_own_previews(loaded, presets_dir, pr
     assert answers[7][1] == answers[0][1], "an unknown kind reads the original"
 
 
+def test_the_node_id_routes_answer_for_a_node_that_never_ran_here(loaded, presets_dir, preview_cache):
+    """M2-08: why the APP never calls the node-id routes.
+
+    A node id is not unique across workflows. Workflow A runs its node 5; workflow B, with a node 5 that has not run,
+    is asked for by id and gets A's frame. Only the token tells the two runs apart, so the APP reads a node's cache by
+    its own run's token and shows "not run yet" without one. These routes stay for scripts (the removal is M6-02).
+    """
+    a_input = fixtures.tensor("rgb_basic")
+    b_input = 1.0 - a_input
+    token_a = token_of(run(loaded, a_input))  # workflow A, node 5
+    before = fetch(loaded, "image/5?kind=original", "status/5")  # workflow B's node 5 has not run
+    assert [status for status, _ in before] == [200, 200]
+    assert np.array_equal(pixels(before[0][1]), eight_bit(a_input)), "by id, the unrun node gets A's frame"
+    token_b = token_of(run(loaded, b_input))  # workflow B runs its node 5: same id, its own token
+    assert token_b != token_a
+    answers = fetch(
+        loaded, "image/5?kind=original", f"preview/{token_a}?kind=original", f"preview/{token_b}?kind=original"
+    )
+    assert np.array_equal(pixels(answers[0][1]), eight_bit(b_input)), "by id, the latest run wins"
+    assert np.array_equal(pixels(answers[1][1]), eight_bit(a_input)), "A's token still reads A's frame"
+    assert np.array_equal(pixels(answers[2][1]), eight_bit(b_input)), "B's token reads B's frame"
+
+
 def test_unknown_and_malformed_tokens_are_not_found(loaded, presets_dir, preview_cache):
     token = token_of(run(loaded, fixtures.tensor("rgb_basic")))
     bad = ["A" * 22, "short", token + "a", token[:-1] + ".", "5"]

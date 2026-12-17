@@ -938,7 +938,8 @@ def register_preview_routes() -> None:
         return web.Response(body=png, content_type="image/png")
 
     # Deprecated, kept for one release: these two serve the latest run of a node id, which may belong
-    # to another workflow. The APP asks by token.
+    # to another workflow. The APP asks by token and, since M2-08, no longer calls these two at all;
+    # they stay for scripts.
     @PromptServer.instance.routes.get("/orion4d_fxmax/image/{node_id}")
     async def get_orion4d_fxmax_image(request):
         entry = _latest_entry(request.match_info.get("node_id", ""))

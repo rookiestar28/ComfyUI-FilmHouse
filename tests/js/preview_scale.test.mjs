@@ -26,7 +26,6 @@ test("the scale is preview pixels per render pixel; a video loader's custom size
 
 test("the source size of a stored frame is asked from the status route of its root", () => {
   assert.equal(core.previewStatusUrl("/orion4d_fxmax/preview/abc"), "/orion4d_fxmax/preview/abc/status");
-  assert.equal(core.previewStatusUrl("/orion4d_fxmax/image/12"), "/orion4d_fxmax/status/12");
 });
 
 test("a scaled value is not clamped back to the minimum of its range", () => {

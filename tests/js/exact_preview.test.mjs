@@ -85,8 +85,10 @@ test("without a run there is no exact preview, and the badge says why", async ()
 // The status line's sentence for a frame the server released: a queue that changes nothing cannot bring it back.
 const GONE = /no longer holds this run's frame .* A queue that changes nothing reuses the cache/;
 
+// The node ran on a connected file and the server has since released that run. M2-08: the frame on screen comes from the
+// file; with no input there would be no frame at all, and no other run of the node id stands in for it.
 test("a token the server no longer holds is named as such, without promising that a queue restores it", async () => {
-  const app = await opened({ token: TOKEN, stored: false });
+  const app = await afterRun(fed(), () => {}, { stored: false });
   assert.equal(app.renders().length, 0);
   assert.equal(app.badge(), "Fast · No longer stored");
   assert.match(app.message(), GONE);

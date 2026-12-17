@@ -503,21 +503,20 @@ export function storedPreviewToken(outputs, nodeId, subgraphId = null) {
   return previewToken(outputs?.[subgraphId ? `${subgraphId}:${nodeId}` : String(nodeId)]);
 }
 
-// Where the APP reads a node's server cache: this node's own run while its token is still stored,
-// else the latest run of the node id (a deprecated route, which may serve another workflow's run).
-// The server knows a run by its execution id, and inside a subgraph node.id is only the local number:
-// that route could then show nothing but another node's run, so such a node gets null instead.
-export async function previewCacheRoot(backend, nodeId, token, isStored, inRootGraph = true) {
-  if (token) {
-    const own = `${backend}/preview/${encodeURIComponent(token)}`;
-    if (await isStored(`${own}/status`)) return own;
-  }
-  return inRootGraph ? `${backend}/image/${encodeURIComponent(nodeId)}` : null;
+// Where the APP reads a node's server cache: the run that gave this node its token, while the server still stores it,
+// else null ("not run yet"). INVARIANT (M2-08): never the latest run of the node id. A node id is not unique across
+// workflows, and the server's node-id routes (deprecated, kept for scripts) answer with whichever workflow ran that id last,
+// so an unrun node of workflow B would show workflow A's frame under B's label. That is why this takes no node id: a caller
+// cannot ask for it. Inside a subgraph node.id is only a local number, which makes the same rule right there as well.
+export async function previewCacheRoot(backend, token, isStored) {
+  if (!token) return null;
+  const own = `${backend}/preview/${encodeURIComponent(token)}`;
+  return (await isStored(`${own}/status`)) ? own : null;
 }
 
 // Where the server says what it stores under a cache root, the source size of the frame included.
 export function previewStatusUrl(root) {
-  return root.includes("/preview/") ? `${root}/status` : root.replace("/image/", "/status/");
+  return `${root}/status`;
 }
 
 // Preview pixels per render pixel: what the settings measured in pixels are multiplied by.
@@ -604,9 +603,9 @@ export function exactRefusal({ token, recorded, tone, image, mask, maskFromFile 
   return "";
 }
 
-// The render route of a cache root; a node-id root has none.
+// The render route of a cache root; no root (no stored run) has none.
 export function previewRenderUrl(root) {
-  return root?.includes("/preview/") ? root.replace("/preview/", "/render/") : null;
+  return root ? root.replace("/preview/", "/render/") : null;
 }
 
 // How much smaller than the source the previewed frame is, such as 1:4.

@@ -1791,9 +1791,11 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const source = resolvePreviewSource(node, previewGraph, "image");
     const maskSource = resolvePreviewSource(node, previewGraph, "mask");
     const inRootGraph = !node.graph || node.graph === app.graph;
-    // Guard: the frontend rebuilds a workflow's nodes when its tab is opened again, so a token kept only on the node
-    // is lost. Without this read the node-id route serves the latest run of that id, which can be another
-    // workflow's frame, under this node's label. The store is the frontend's, per workflow.
+    // Guard (M2-08): the APP reads a node's cache only by a token it got from a run (its own onExecuted, or the
+    // frontend's output store, which is per workflow). The frontend rebuilds a workflow's nodes when its tab is opened
+    // again, so a token kept only on the node is lost, and this read gets it back. A missing token means "not run yet"
+    // and never a reason to look the node id up: the server's node-id routes answer with the latest run of that id,
+    // which can be another workflow's frame under this node's label. Do not add a fallback to them here.
     if (!node.__o4dPreviewToken) {
       const stored = storedPreviewToken(app.nodeOutputs, node.id, inRootGraph ? null : node.graph.id);
       if (stored) node.__o4dPreviewToken = stored;
@@ -1802,7 +1804,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     const isStored = (url) => fetchJSON(`${url}?t=${stamp}`).then(() => true, () => false);
     let root = null;
     const cacheRoot = () => {
-      return (root ??= previewCacheRoot(BACKEND_BASE, node.id, node.__o4dPreviewToken, isStored, inRootGraph));
+      return (root ??= previewCacheRoot(BACKEND_BASE, node.__o4dPreviewToken, isStored));
     };
     const cacheUrl = async (kind) => {
       const base = await cacheRoot();

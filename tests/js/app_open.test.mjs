@@ -17,17 +17,25 @@ test("every core export the APP uses is imported", async () => {
   assert.deepEqual(exported.filter((name) => used(name) && !declared(name) && !app.imported.has(name)), []);
 });
 
+// An input a file feeds: the frame the node shows comes from the file, as the APP's own smoke tests need one, and the
+// node has not run, so the preview stays the local one.
+function fileFed() {
+  const nodes = [{ id: 3, type: "LoadImage", inputs: [], widgets: [{ name: "image", value: "a.png" }] }];
+  const graph = { links: { 1: { origin_id: 3 } }, getNodeById: (id) => nodes.find((n) => n.id === id) ?? null, setDirtyCanvas() {}, change() {} };
+  return { graph, appGraph: graph, inputs: [{ name: "image", link: 1 }] };
+}
+
 const classes = [...source.matchAll(/^ {2}(Orion4D_FXMax\w*): \{ nodeType: "(\w+)" \}/gm)].map(([, name, type]) => [name, type]);
 
 test("the APP opens for every node type and every control applies", async () => {
   assert.equal(classes.length, 16);
   for (const [comfyClass, type] of classes) {
-    const { overlay, node, message } = await open(comfyClass);
+    const { overlay, node, message } = await open(comfyClass, fileFed());
     const layout = core.appLayout(SCHEMA, type);
     assert.equal(overlay.one("ppx-title").textContent, layout.appName, type);
     assert.equal(overlay.one("ppx-parity").hidden, false, type);
     assert.equal(overlay.one("ppx-empty").hidden, true, type);
-    assert.equal(overlay.one("ppx-resolution").textContent, "preview 4 × 3", type);
+    assert.equal(overlay.one("ppx-resolution").textContent, "4 × 3 → preview 4 × 3", type);
     assert.equal(message(), "Local preview updated", type);
 
     const sections = overlay.all("ppx-section");
@@ -83,7 +91,7 @@ test("the APP opens for every node type and every control applies", async () => 
 });
 
 test("toolbar, keyboard, presets and close", async () => {
-  const { body, overlay, window, requests, message } = await open("Orion4D_FXMax_FilmGrain");
+  const { body, overlay, window, requests, message } = await open("Orion4D_FXMax_FilmGrain", fileFed());
   const pressed = () => overlay.all("ppx-segment").filter((b) => b.attributes["aria-pressed"] === "true")
     .map((b) => b.textContent);
   assert.deepEqual(pressed(), ["Pan", "Split"]);
@@ -161,10 +169,23 @@ test("the APP reads the frame and its mask from the node's own run", async () =>
   assert.deepEqual(await cacheReads({ token: "abc" }), ["preview/abc?kind=original", "preview/abc?kind=mask"]);
 });
 
-test("an evicted token, or none, reads the node id for both", async () => {
-  const legacy = ["image/7?kind=original", "image/7?kind=mask"];
-  assert.deepEqual(await cacheReads({ token: "abc", stored: false }), legacy);
-  assert.deepEqual(await cacheReads({}), legacy);
+// M2-08: the server's node-id routes answer with the latest run of an id, which may be another workflow's. Not asked, ever.
+const NODE_ID_ROUTE = /\/orion4d_fxmax\/(?:image|status)\//;
+
+test("an evicted token, or none, reads nothing, and asks no node-id route", async () => {
+  for (const options of [{ token: "abc", stored: false }, {}]) {
+    const app = await open("Orion4D_FXMax_Clarity", options);
+    for (let i = 0; i < 5; i += 1) await settle();
+    assert.deepEqual(app.images, [], JSON.stringify(options));
+    assert.deepEqual(app.requests.filter((request) => NODE_ID_ROUTE.test(request)), [], JSON.stringify(options));
+  }
+});
+
+test("a node that never ran shows the waiting card, whatever the server holds for its id", async () => {
+  const { overlay, message } = await open("Orion4D_FXMax_Clarity", { cachedFrame: true });
+  assert.equal(overlay.one("ppx-empty").hidden, false);
+  assert.equal(overlay.one("ppx-parity").textContent, "Waiting for an input");
+  assert.equal(message(), "");
 });
 
 const ran = (token) => ({ orion4d_fxmax_preview: [{ token }] });
