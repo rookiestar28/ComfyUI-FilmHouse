@@ -1,4 +1,4 @@
-// Helpers of web/fxmax_ui_core.js. The module is loaded from a data: URL, so the run does not depend
+// Helpers of web/filmhouse_ui_core.js. The module is loaded from a data: URL, so the run does not depend
 // on Node detecting an ES module in a `.js` file, and no package.json is needed.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -6,10 +6,10 @@ import { test } from "node:test";
 
 import { SCHEMA } from "./app_stand_in.mjs";
 
-const source = await readFile(new URL("../../web/fxmax_ui_core.js", import.meta.url), "utf8");
+const source = await readFile(new URL("../../web/filmhouse_ui_core.js", import.meta.url), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 
-const radius = core.numericSpec(SCHEMA, "sharpnessmax", "sharpen_radius"); // 0 - 50, step 0.1
+const radius = core.numericSpec(SCHEMA, "sharpness", "sharpen_radius"); // 0 - 50, step 0.1
 const seed = core.numericSpec(SCHEMA, "color_fx_film_grain", "grain_seed"); // 0 - 999999, integer
 const exposure = core.numericSpec(SCHEMA, "color_fx_dctl_tone_mapper", "exposure"); // -5 - 5
 

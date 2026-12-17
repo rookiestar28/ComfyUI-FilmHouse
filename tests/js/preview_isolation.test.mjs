@@ -8,12 +8,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-const source = await readFile(new URL("../../web/fxmax_ui_core.js", import.meta.url), "utf8");
+const source = await readFile(new URL("../../web/filmhouse_ui_core.js", import.meta.url), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 
-const BACKEND = "/orion4d_fxmax";
+const BACKEND = "/filmhouse";
 // Every request a node-id route would receive, in either direction of the legacy pair.
-const ID_ROUTE = /\/orion4d_fxmax\/(?:image|status)\//;
+const ID_ROUTE = /\/filmhouse\/(?:image|status)\//;
 
 function fakeServer() {
   const runs = new Map(); // token -> { original, mask }
@@ -69,7 +69,7 @@ async function openNode(server, { id, own = null, outputs = {} }) {
   return { frame, row, mask, root };
 }
 
-const ran = (token) => ({ orion4d_fxmax_preview: [{ token }] });
+const ran = (token) => ({ filmhouse_preview: [{ token }] });
 const FRAME_A = { original: "pixels of workflow A", mask: "mask of workflow A" };
 const FRAME_B = { original: "pixels of workflow B", mask: "mask of workflow B" };
 

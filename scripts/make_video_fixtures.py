@@ -16,10 +16,10 @@ from PIL import Image, ImageDraw
 
 WIDTH, HEIGHT, FRAMES, RATE = 320, 192, 24, 8
 # (file name, encoder, pixel format)
-PLAYABLE = (("fxmax_h264.mp4", "libx264", "yuv420p"), ("fxmax_vp9.webm", "libvpx-vp9", "yuv420p"))
+PLAYABLE = (("filmhouse_h264.mp4", "libx264", "yuv420p"), ("filmhouse_vp9.webm", "libvpx-vp9", "yuv420p"))
 # ProRes first: a browser may decode HEVC in hardware, and then nothing would fall back.
-UNDECODABLE = "fxmax_undecodable.mov"
-TRUNCATED = "fxmax_truncated.mp4"
+UNDECODABLE = "filmhouse_undecodable.mov"
+TRUNCATED = "filmhouse_truncated.mp4"
 
 
 def frame_pixels(index: int, width: int = WIDTH, height: int = HEIGHT) -> np.ndarray:

@@ -3,12 +3,12 @@
 [run]
 relative_files = True
 include =
-    */fxmax_pkg_copy/*
+    */filmhouse_pkg_copy/*
 
 [paths]
 package =
     .
-    */fxmax_pkg_copy
+    */filmhouse_pkg_copy
 
 [report]
 show_missing = False

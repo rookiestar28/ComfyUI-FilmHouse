@@ -3,7 +3,7 @@
 Guard: keys and their order, defaults, fallbacks, ranges and choices are saved data. A stored workflow is
 normalized through them, so a changed value can change what it renders, and a changed key set changes its
 fingerprint. tests/schema_snapshot.json and the digests in tests/test_settings_schema.py make any change
-visible. The browser converts values as this module does (web/fxmax_ui_core.js); change both together.
+visible. The browser converts values as this module does (web/filmhouse_ui_core.js); change both together.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def _color(*fields: Field) -> tuple[Field, ...]:
 
 
 FIELDS: dict[str, tuple[Field, ...]] = {
-    "sharpnessmax": SHARPNESS_FIELDS,
+    "sharpness": SHARPNESS_FIELDS,
     "clarity": _variant(
         SHARPNESS_FIELDS, mode_color="Luma", clarity_strength=0.35, clarity_radius=24.0, midtone_softness=0.35
     ),
@@ -278,7 +278,7 @@ def _color_layout(title, category, *sections):
 
 
 LAYOUTS: dict[str, dict] = {
-    "sharpnessmax": _layout(
+    "sharpness": _layout(
         "Sharpness",
         "Detail · Texture, Clarity, Unsharp mask",
         ("general", "General", ("pipeline", "mode_color")),
@@ -495,7 +495,7 @@ def _wire(field: Field) -> dict[str, Any]:
 
 
 def payload() -> dict[str, Any]:
-    """What GET /orion4d_fxmax/schema returns; `hash` names this exact content."""
+    """What GET /filmhouse/schema returns; `hash` names this exact content."""
     types = {
         node_type: {**layout, "fields": [_wire(f) for f in FIELDS[node_type]]} for node_type, layout in LAYOUTS.items()
     }

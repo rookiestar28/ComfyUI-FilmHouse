@@ -221,4 +221,4 @@ PyTorch 2.10.0+cu130, ComfyUI revision 8211077f.
 
 ## Credits and license
 
-Derived from Orion4D_FXMax by Philippe Joye. MIT License; see [LICENSE](LICENSE).
+Derived from an MIT-licensed project by Philippe Joye. See [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE).

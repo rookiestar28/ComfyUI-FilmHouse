@@ -25,7 +25,7 @@ FIXTURE, MASK = "rgb_large", "mask_large"
 SCALES = (0.5, 0.25)
 # (node type, settings, masked)
 CASES = [
-    ("sharpnessmax", {}, False),
+    ("sharpness", {}, False),
     ("texture", {"texture_radius": 8.0, "texture_strength": 0.8}, False),
     ("clarity", {"clarity_radius": 40.0, "clarity_strength": 0.8}, False),
     ("unsharp_mask", {"sharpen_radius": 8.0, "sharpen_amount": 2.0}, False),

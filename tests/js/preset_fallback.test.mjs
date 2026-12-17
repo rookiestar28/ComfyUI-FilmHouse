@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { SCHEMA } from "./app_stand_in.mjs";
 
 const read = (name) => readFile(new URL(`../../${name}`, import.meta.url), "utf8");
-const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("web/fxmax_ui_core.js"))}`);
+const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("web/filmhouse_ui_core.js"))}`);
 
 test("the notice names the missing preset and its substitute", () => {
   assert.equal(

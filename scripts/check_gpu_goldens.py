@@ -45,7 +45,7 @@ def check(device: str) -> tuple[list[str], float, int]:
     saved = {name: sys.modules.get(name) for name in ("comfy", "comfy.model_management")}
     try:
         stand_in_model_management(device)
-        with tempfile.TemporaryDirectory(prefix="fxmax-gpu-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="filmhouse-gpu-") as tmp:
             loaded = load_package(Path(tmp), fake_server=False)
             computed_on: set[str] = set()
             apply_settings = loaded.core.apply_settings_for_type

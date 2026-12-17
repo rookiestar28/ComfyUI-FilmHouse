@@ -14,7 +14,7 @@ import torch
 log = logging.getLogger(__name__)
 CPU = torch.device("cpu")
 # float32 planes per pixel that one frame may hold on the compute device (effect and mask blend).
-# Measured peak: 25 (SharpnessMax, Maximum Stack), plus 3 for the input moved there.
+# Measured peak: 25 (Sharpness, Maximum Stack), plus 3 for the input moved there.
 PLANES_PER_PIXEL = 32
 MEMORY_FRACTION = 0.8
 # Working set of one chunk on the CPU: about what stays in the caches' reach. The GPU is not bound by it.

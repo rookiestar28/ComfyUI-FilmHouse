@@ -44,14 +44,14 @@ from PIL import Image
 
 EXIT_PASS, EXIT_LANE_FAILURE, EXIT_ENVIRONMENT = 0, 1, 2
 SOP_PATH = REPO_ROOT / "tests" / "E2E_TESTING_SOP.md"
-CUSTOM_NODE_DIR = "Orion4D_FXMax"
-NODE_PREFIX = "Orion4D_FXMax"
-ROUTE_BASE = "/orion4d_fxmax"
-INPUT_NAME = "fxmax_rgb_basic.png"
+CUSTOM_NODE_DIR = "ComfyUI-FilmHouse"
+NODE_PREFIX = "FilmHouse_"
+ROUTE_BASE = "/filmhouse"
+INPUT_NAME = "filmhouse_rgb_basic.png"
 FIXTURE_SCRIPT = REPO_ROOT / "scripts" / "make_video_fixtures.py"
 OWNER_PORT = 8188  # ComfyUI's default port: a host the harness did not start may be listening there.
 PREVIEW_CHECKED = 8  # how many of H1's last previews H2 reads back by node id
-SECOND_INPUT_NAME = "fxmax_rgb_inverted.png"
+SECOND_INPUT_NAME = "filmhouse_rgb_inverted.png"
 STARTUP_TIMEOUT = 180.0
 SERVE_CAP = 1800.0  # seconds a --serve host stays up at most
 PROMPT_TIMEOUT = 60.0
@@ -474,7 +474,7 @@ def log_problems(log: str, checkout_nodes: Path) -> list[str]:
 
     problems = []
     for line in log.splitlines():
-        if NODE_PREFIX in line and ("Cannot import" in line or "IMPORT FAILED" in line):
+        if CUSTOM_NODE_DIR in line and ("Cannot import" in line or "IMPORT FAILED" in line):
             problems.append(f"import error: {line.strip()}")
     if normalize(str(checkout_nodes)) + "/" in normalize(log):
         problems.append("the log names the checkout's custom_nodes directory: isolation is broken")
@@ -567,13 +567,23 @@ def lane_h1(client: Client, loaded, directories: dict) -> dict:
             },
             "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": f"e2e_{node_id}"}},
         }
-        saved_entry = queue_and_wait(client, prompt)["2"]["images"][0]
+        outputs = queue_and_wait(client, prompt)
+        saved_entry = outputs["2"]["images"][0]
+        entries = outputs.get(node_id, {}).get("filmhouse_preview", [])
+        token = entries[0].get("token") if entries else None
         path = directories["output"] / saved_entry["subfolder"] / saved_entry["filename"]
         saved = np.asarray(Image.open(path).convert("RGB"))
         golden = golden_cases.read_golden(golden_cases.golden_path(node_type))[1][f"{case.name}|nomask|image"][0]
         worst, count = image_difference(saved, golden)
         results.append(
-            {"node_type": node_type, "node_id": node_id, "case": case.name, "max": worst, "differing": count}
+            {
+                "node_type": node_type,
+                "node_id": node_id,
+                "token": token,
+                "case": case.name,
+                "max": worst,
+                "differing": count,
+            }
         )
         if worst > 1:
             failures.append(f"{node_type} / {case.name}: {worst}/255")
@@ -603,25 +613,27 @@ def lane_h2(client: Client, loaded, directories: dict, h1: dict) -> dict:
             raise LaneFailure(f"H2: get of {node_type} differs from what was saved")
         if "E2E Temp" in client.json("DELETE", url)["presets"] or stored.exists():
             raise LaneFailure(f"H2: delete of {node_type} left the preset")
-    if client.json("GET", f"{ROUTE_BASE}/presets")["node_type"] != "sharpnessmax":
-        raise LaneFailure("H2: the default preset list is not sharpnessmax")
+    if client.json("GET", f"{ROUTE_BASE}/presets")["node_type"] != "sharpness":
+        raise LaneFailure("H2: the default preset list is not sharpness")
 
     # The preview cache keeps the last entries only, so ask for the nodes that ran last.
     recent = h1["cases"][-PREVIEW_CHECKED:]
     for result in recent:
-        node_id = result["node_id"]
-        status = client.json("GET", f"{ROUTE_BASE}/status/{node_id}")
+        node_id, token = result["node_id"], result["token"]
+        if not token:
+            raise LaneFailure(f"H2: the run of node {node_id} reports no preview token")
+        status = client.json("GET", f"{ROUTE_BASE}/preview/{token}/status")
         if status["available"] != ["original", "processed"]:
             raise LaneFailure(f"H2: preview status of node {node_id}: {status}")
-        original = client.png(f"{ROUTE_BASE}/image/{node_id}?kind=original")
+        original = client.png(f"{ROUTE_BASE}/preview/{token}?kind=original")
         if np.abs(original.astype(np.int16) - input_pixels()).max() > 1:
             raise LaneFailure(f"H2: original preview of node {node_id} is not the input")
         golden = golden_cases.read_golden(golden_cases.golden_path(result["node_type"]))[1]
-        processed = client.png(f"{ROUTE_BASE}/image/{node_id}?kind=processed")
+        processed = client.png(f"{ROUTE_BASE}/preview/{token}?kind=processed")
         worst, _ = image_difference(processed, golden[f"{result['case']}|nomask|image"][0])
         if worst > 1:
             raise LaneFailure(f"H2: processed preview of node {node_id} differs by {worst}/255")
-        if client.request("GET", f"{ROUTE_BASE}/image/{node_id}?kind=mask")[0] != 404:
+        if client.request("GET", f"{ROUTE_BASE}/preview/{token}?kind=mask")[0] != 404:
             raise LaneFailure(f"H2: node {node_id} has a mask preview without a mask")
     return {"preset_types": len(golden_cases.NODE_TYPES), "preview_nodes": len(recent)}
 
@@ -749,15 +761,13 @@ def lane_h5(client: Client, loaded, directories: dict) -> dict:
             },
             "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": "e2e_h5"}},
         }
-        entries = queue_and_wait(client, prompt).get(node_id, {}).get("orion4d_fxmax_preview", [])
+        entries = queue_and_wait(client, prompt).get(node_id, {}).get("filmhouse_preview", [])
         return entries[0].get("token") if entries else None
 
     # The first prompt twice: the second time the host replays its cached output, token included.
     token, replayed, other = token_of(INPUT_NAME), token_of(INPUT_NAME), token_of(SECOND_INPUT_NAME)
-    latest = client.png(f"{ROUTE_BASE}/image/{node_id}?kind=original")
     if not token or not other:
-        shown = "the second prompt's input" if np.array_equal(latest, second) else "another image"
-        raise LaneFailure(f"H5: the run reports no preview token, and /image/{node_id} shows {shown} to both")
+        raise LaneFailure("H5: the run reports no preview token")
     if replayed != token:
         raise LaneFailure(f"H5: the cached run reports the token {replayed}, the run itself {token}")
     if other == token:
@@ -770,8 +780,11 @@ def lane_h5(client: Client, loaded, directories: dict) -> dict:
             raise LaneFailure(f"H5: preview status of the {name} prompt: {status}")
         if client.request("GET", f"{ROUTE_BASE}/preview/{own}?kind=mask")[0] != 404:
             raise LaneFailure(f"H5: the {name} prompt has a mask preview without a mask")
-    if not np.array_equal(latest, second):
-        raise LaneFailure(f"H5: the deprecated /image/{node_id} does not show the latest run")
+    # A node id is not unique across workflows, so no address by node id exists any more: both answer 404.
+    for address in (f"/image/{node_id}?kind=original", f"/status/{node_id}"):
+        found = client.request("GET", f"{ROUTE_BASE}{address}")[0]
+        if found != 404:
+            raise LaneFailure(f"H5: the removed per-node address {address} answers {found}, not 404")
     for suffix in ("?kind=original", "/status"):
         found = client.request("GET", f"{ROUTE_BASE}/preview/{'A' * 22}{suffix}")[0]
         if found != 404:
@@ -784,7 +797,13 @@ def lane_h5(client: Client, loaded, directories: dict) -> dict:
     if not np.array_equal(client.png(f"{ROUTE_BASE}/preview/{again}?kind=original"), first):
         raise LaneFailure("H5: after A, B, A the token does not read the first input")
     third_run = "replayed" if again == token else "executed"
-    return {"node_id": node_id, "tokens_differ": True, "replayed_on_cache_hit": True, "third_run": third_run}
+    return {
+        "node_id": node_id,
+        "tokens_differ": True,
+        "replayed_on_cache_hit": True,
+        "per_node_addresses": 404,
+        "third_run": third_run,
+    }
 
 
 # ---------------------------------------------------------------- lane H6: behind a path prefix
@@ -846,7 +865,7 @@ def prefix_problems(used: dict, token: str, prefix: str = PATH_PREFIX) -> list[s
         # A run without a mask has no mask preview.
         if not item["image"] and "kind=mask" not in item["url"]:
             problems.append(f"{item['url']} answered {item['status']}, not an image")
-    if not any("/orion4d_fxmax/schema" in item["url"] for item in used["requests"]):
+    if not any("/filmhouse/schema" in item["url"] for item in used["requests"]):
         problems.append("the APP asked for no settings schema")
     missing = {"GET", "POST", "DELETE"} - {item["method"] for item in used["requests"]}
     if missing:
@@ -876,7 +895,7 @@ def lane_h6(client: Client, loaded, directories: dict) -> dict:
         },
         "2": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": "e2e_h6"}},
     }
-    entries = queue_and_wait(client, prompt).get("6", {}).get("orion4d_fxmax_preview", [])
+    entries = queue_and_wait(client, prompt).get("6", {}).get("filmhouse_preview", [])
     if not entries:
         raise LaneFailure("H6: the run reports no preview token")
     token = entries[0]["token"]
@@ -1011,7 +1030,7 @@ def h8_regions(client: Client, loaded, directories: dict, class_type: str) -> li
         "2": {"class_type": "SaveImage", "inputs": {"images": ["899", 0], "filename_prefix": "e2e_wide"}},
     }
     outputs = queue_and_wait(client, prompt)
-    entries = outputs.get("899", {}).get("orion4d_fxmax_preview", [])
+    entries = outputs.get("899", {}).get("filmhouse_preview", [])
     if not entries:
         return ["the wide run reports no preview token"]
     token = entries[0]["token"]
@@ -1058,7 +1077,7 @@ def lane_h8(client: Client, loaded, directories: dict) -> dict:
             "2": {"class_type": "SaveImage", "inputs": {"images": [node_id, 0], "filename_prefix": f"e2e_{node_id}"}},
         }
         outputs = queue_and_wait(client, prompt)
-        entries = outputs.get(node_id, {}).get("orion4d_fxmax_preview", [])
+        entries = outputs.get(node_id, {}).get("filmhouse_preview", [])
         if not entries:
             raise LaneFailure(f"H8: {node_type} reports no preview token")
         entry = outputs["2"]["images"][0]
@@ -1099,7 +1118,7 @@ def run_lanes(client: Client, loaded, directories: dict, log_path: Path, root: P
     expected = expected_schema(loaded)
     if options.negative_control:
         # A node that cannot exist: H0 must fail.
-        expected[f"{NODE_PREFIX}_NegativeControl"] = expected[NODE_PREFIX]
+        expected[f"{NODE_PREFIX}NegativeControl"] = expected[f"{NODE_PREFIX}Sharpness"]
     lanes = {"H0": lambda: lane_h0(client, expected, log_path, root)}
     if not options.negative_control:
         lanes["H1"] = lambda: lane_h1(client, loaded, directories)
@@ -1150,7 +1169,7 @@ def run_host(options, environ: dict, evidence: Path, report: dict, config: dict)
             print("GPU lane: unavailable (no CUDA in the host environment)")
             return
 
-    with tempfile.TemporaryDirectory(prefix="fxmax-e2e-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="filmhouse-e2e-", ignore_cleanup_errors=True) as tmp:
         # Every host-interpreter child below gets this env. The cache directory is a sibling of `base` (the host's
         # --base-directory), never inside the checkout, and goes away with the temporary directory.
         cache_dir = Path(tmp) / "numba-cache"

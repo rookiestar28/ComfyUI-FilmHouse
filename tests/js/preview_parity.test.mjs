@@ -10,8 +10,8 @@ import { loadModules, SCHEMA } from "./app_stand_in.mjs";
 import { compare, report } from "./parity.mjs";
 
 const { preview } = await loadModules();
-const directory = process.env.FXMAX_PARITY_DIR;
-const skip = !directory && "FXMAX_PARITY_DIR is not set (scripts/export_parity_fixtures.py writes it)";
+const directory = process.env.FILMHOUSE_PARITY_DIR;
+const skip = !directory && "FILMHOUSE_PARITY_DIR is not set (scripts/export_parity_fixtures.py writes it)";
 const TOLERANCE = { max: 2, mean: 0.25 }; // 1/255 units
 
 test("every deterministic case is within the tolerance of the render", { skip }, async () => {
@@ -28,7 +28,7 @@ test("every deterministic case is within the tolerance of the render", { skip },
 
 // The ruler itself, on an export made by hand.
 test("errors are measured against the Python output rounded to a byte", async (t) => {
-  const made = await mkdtemp(join(tmpdir(), "fxmax-parity-"));
+  const made = await mkdtemp(join(tmpdir(), "filmhouse-parity-"));
   t.after(() => rm(made, { recursive: true, force: true }));
   const file = (name, values) => writeFile(join(made, name), Buffer.from(Float32Array.from(values).buffer));
   // Two gray pixels; the "Python" output is 0.4 above the first byte and 2 above the second.

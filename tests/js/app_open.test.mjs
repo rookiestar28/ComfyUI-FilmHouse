@@ -10,7 +10,7 @@ const { core, source, open } = await loadApp();
 // The tests below run only some paths; a name the APP forgot to import throws on the others, in the browser.
 test("every core export the APP uses is imported", async () => {
   const modules = await loadModules();
-  const app = splitImports(await modules.read("orion4d_fxmax.js"));
+  const app = splitImports(await modules.read("filmhouse.js"));
   const used = (name) => new RegExp(`(?<![\\w$])(?<!(?<!\\.)\\.)${name}(?![\\w$])`).test(app.source);
   const declared = (name) => new RegExp(`(?:function|const|let|class)\\s+${name}(?![\\w$])`).test(app.source);
   const exported = [...Object.keys(modules.core), ...Object.keys(modules.preview)];
@@ -25,7 +25,7 @@ function fileFed() {
   return { graph, appGraph: graph, inputs: [{ name: "image", link: 1 }] };
 }
 
-const classes = [...source.matchAll(/^ {2}(Orion4D_FXMax\w*): \{ nodeType: "(\w+)" \}/gm)].map(([, name, type]) => [name, type]);
+const classes = [...source.matchAll(/^ {2}(FilmHouse_\w*): { nodeType: "(\w+)" \}/gm)].map(([, name, type]) => [name, type]);
 
 test("the APP opens for every node type and every control applies", async () => {
   assert.equal(classes.length, 16);
@@ -91,7 +91,7 @@ test("the APP opens for every node type and every control applies", async () => 
 });
 
 test("toolbar, keyboard, presets and close", async () => {
-  const { body, overlay, window, requests, message } = await open("Orion4D_FXMax_FilmGrain", fileFed());
+  const { body, overlay, window, requests, message } = await open("FilmHouse_FilmGrain", fileFed());
   const pressed = () => overlay.all("ppx-segment").filter((b) => b.attributes["aria-pressed"] === "true")
     .map((b) => b.textContent);
   assert.deepEqual(pressed(), ["Pan", "Split"]);
@@ -123,7 +123,7 @@ test("toolbar, keyboard, presets and close", async () => {
 });
 
 test("without a frame the APP shows the empty card and a waiting chip, and no message", async () => {
-  const { overlay, message } = await open("Orion4D_FXMax", { cachedFrame: false });
+  const { overlay, message } = await open("FilmHouse_Sharpness", { cachedFrame: false });
   assert.equal(overlay.one("ppx-empty").hidden, false);
   assert.equal(overlay.one("ppx-empty").children[1].textContent, "No input connected");
   assert.equal(overlay.one("ppx-resolution").textContent, "No cached frame yet");
@@ -137,7 +137,7 @@ test("without a frame the APP shows the empty card and a waiting chip, and no me
 const NOTICE = "Preset \u201cGone\u201d was not found. Showing \u201cSoft Portrait\u201d instead.";
 
 test("a missing preset is named when another one takes its place", async () => {
-  const { overlay, node } = await open("Orion4D_FXMax_Clarity", { preset: "Gone" });
+  const { overlay, node } = await open("FilmHouse_Clarity", { preset: "Gone" });
   assert.equal(overlay.all("ppx-notice")[0].textContent, NOTICE);
   assert.equal(node.widgets[0].value, "Soft Portrait");
   assert.equal(JSON.parse(node.widgets[1].value).preset, "Soft Portrait");
@@ -145,7 +145,7 @@ test("a missing preset is named when another one takes its place", async () => {
 
 test("embedded settings stay, and nothing is replaced, when their preset is missing here", async () => {
   const embedded = JSON.stringify({ version: 6, node_type: "clarity", preset: "Gone", settings: { clarity_strength: 0.8 } });
-  const { overlay, node } = await open("Orion4D_FXMax_Clarity", { preset: "Gone", raw: embedded });
+  const { overlay, node } = await open("FilmHouse_Clarity", { preset: "Gone", raw: embedded });
   assert.equal(overlay.all("ppx-notice")[0].textContent, "");
   assert.equal(node.widgets[0].value, "Gone");
   assert.equal(node.widgets[1].value, embedded);
@@ -153,16 +153,16 @@ test("embedded settings stay, and nothing is replaced, when their preset is miss
 
 // Embedding a substitute under the missing name would get past the queue's refusal.
 test("picking a missing preset on the node embeds nothing", async () => {
-  const { node, syncFromPreset } = await open("Orion4D_FXMax_Clarity");
+  const { node, syncFromPreset } = await open("FilmHouse_Clarity");
   const before = node.widgets[1].value;
   await syncFromPreset(node, { nodeType: "clarity" }, "Gone");
   assert.equal(node.widgets[1].value, before);
 });
 
 const cacheReads = async (options) => {
-  const { images } = await open("Orion4D_FXMax_Clarity", options);
+  const { images } = await open("FilmHouse_Clarity", options);
   for (let i = 0; i < 5; i += 1) await settle();
-  return images.map((url) => url.replace(/^.*\/orion4d_fxmax\//, ""));
+  return images.map((url) => url.replace(/^.*\/filmhouse\//, ""));
 };
 
 test("the APP reads the frame and its mask from the node's own run", async () => {
@@ -170,11 +170,11 @@ test("the APP reads the frame and its mask from the node's own run", async () =>
 });
 
 // M2-08: the server's node-id routes answer with the latest run of an id, which may be another workflow's. Not asked, ever.
-const NODE_ID_ROUTE = /\/orion4d_fxmax\/(?:image|status)\//;
+const NODE_ID_ROUTE = /\/filmhouse\/(?:image|status)\//;
 
 test("an evicted token, or none, reads nothing, and asks no node-id route", async () => {
   for (const options of [{ token: "abc", stored: false }, {}]) {
-    const app = await open("Orion4D_FXMax_Clarity", options);
+    const app = await open("FilmHouse_Clarity", options);
     for (let i = 0; i < 5; i += 1) await settle();
     assert.deepEqual(app.images, [], JSON.stringify(options));
     assert.deepEqual(app.requests.filter((request) => NODE_ID_ROUTE.test(request)), [], JSON.stringify(options));
@@ -182,13 +182,13 @@ test("an evicted token, or none, reads nothing, and asks no node-id route", asyn
 });
 
 test("a node that never ran shows the waiting card, whatever the server holds for its id", async () => {
-  const { overlay, message } = await open("Orion4D_FXMax_Clarity", { cachedFrame: true });
+  const { overlay, message } = await open("FilmHouse_Clarity", { cachedFrame: true });
   assert.equal(overlay.one("ppx-empty").hidden, false);
   assert.equal(overlay.one("ppx-parity").textContent, "Waiting for an input");
   assert.equal(message(), "");
 });
 
-const ran = (token) => ({ orion4d_fxmax_preview: [{ token }] });
+const ran = (token) => ({ filmhouse_preview: [{ token }] });
 const ownRun = ["preview/own?kind=original", "preview/own?kind=mask"];
 
 test("a node rebuilt by the frontend takes its token back from the output store", async () => {
@@ -203,20 +203,20 @@ test("inside a subgraph the store is read under the qualified id", async () => {
 });
 
 test("a cached run records what a recovered token's run read", async () => {
-  const { extension, node } = await open("Orion4D_FXMax_Clarity", { outputs: { 7: ran("own") } });
-  assert.equal(node.__o4dPreviewToken, "own");
+  const { extension, node } = await open("FilmHouse_Clarity", { outputs: { 7: ran("own") } });
+  assert.equal(node.__filmhousePreviewToken, "own");
   const nodeType = { prototype: {} };
-  await extension.beforeRegisterNodeDef(nodeType, { name: "Orion4D_FXMax_Clarity" });
+  await extension.beforeRegisterNodeDef(nodeType, { name: "FilmHouse_Clarity" });
   nodeType.prototype.onExecuted.call(node, ran("own"));
-  assert.equal(node.__o4dPreviewSources?.token, "own");
+  assert.equal(node.__filmhousePreviewSources?.token, "own");
 });
 
 test("an executed node keeps the token of its run", async () => {
-  const { extension } = await open("Orion4D_FXMax_Clarity");
+  const { extension } = await open("FilmHouse_Clarity");
   const nodeType = { prototype: {} };
-  await extension.beforeRegisterNodeDef(nodeType, { name: "Orion4D_FXMax_Clarity" });
+  await extension.beforeRegisterNodeDef(nodeType, { name: "FilmHouse_Clarity" });
   const node = {};
-  nodeType.prototype.onExecuted.call(node, { orion4d_fxmax_preview: [{ token: "abc" }] });
+  nodeType.prototype.onExecuted.call(node, { filmhouse_preview: [{ token: "abc" }] });
   nodeType.prototype.onExecuted.call(node, {});
-  assert.equal(node.__o4dPreviewToken, "abc");
+  assert.equal(node.__filmhousePreviewToken, "abc");
 });

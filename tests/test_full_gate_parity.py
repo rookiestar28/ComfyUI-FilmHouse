@@ -45,4 +45,4 @@ def test_the_js_stage_exports_first_and_hands_the_directory_to_node(tmp_path, mo
     assert export[0][2:] == ["scripts/export_parity_fixtures.py", str(tmp_path / "parity")]
     assert not any(part.endswith("preview_parity.test.mjs") for part in suites[0])
     assert parity[0][-1].endswith("preview_parity.test.mjs")
-    assert suites[1]["FXMAX_PARITY_DIR"] == parity[1]["FXMAX_PARITY_DIR"] == str(tmp_path / "parity")
+    assert suites[1]["FILMHOUSE_PARITY_DIR"] == parity[1]["FILMHOUSE_PARITY_DIR"] == str(tmp_path / "parity")

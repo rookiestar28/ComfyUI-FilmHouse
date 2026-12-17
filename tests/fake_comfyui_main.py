@@ -121,7 +121,7 @@ def main() -> None:
     numba_standin()
     base, inputs, outputs = map(Path, (options.base_directory, options.input_directory, options.output_directory))
 
-    package_dir = base / "custom_nodes" / "Orion4D_FXMax"
+    package_dir = base / "custom_nodes" / "ComfyUI-FilmHouse"
     folder_paths = types.ModuleType("folder_paths")
     folder_paths.get_user_directory = lambda: options.user_directory
     sys.modules["folder_paths"] = folder_paths

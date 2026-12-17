@@ -23,7 +23,7 @@ test("Delete is off for a built-in preset and on for the user's", async () => {
     [{ source: "package", overrides_bundled: false }, true, NAME],
     [{ source: "user", overrides_bundled: true }, false, `${NAME} (user override)`],
   ]) {
-    const { overlay } = await open("Orion4D_FXMax_Clarity", { sources: { [NAME]: info } });
+    const { overlay } = await open("FilmHouse_Clarity", { sources: { [NAME]: info } });
     assert.equal(deleteButton(overlay).disabled, disabled);
     assert.equal(select(overlay).children[0].textContent, label);
     assert.equal(select(overlay).children[0].value, NAME);
@@ -31,18 +31,18 @@ test("Delete is off for a built-in preset and on for the user's", async () => {
 });
 
 test("a server that reports no sources leaves Delete on", async () => {
-  const { overlay } = await open("Orion4D_FXMax_Clarity");
+  const { overlay } = await open("FilmHouse_Clarity");
   assert.equal(Boolean(deleteButton(overlay).disabled), false);
 });
 
 test("deleting an override stays on the built-in preset of that name", async () => {
   const sources = { [NAME]: { source: "user", overrides_bundled: true } };
-  const { overlay, requests } = await open("Orion4D_FXMax_Clarity", { sources });
+  const { overlay, requests } = await open("FilmHouse_Clarity", { sources });
   requests.length = 0;
   deleteButton(overlay).click();
   await drain();
   assert.deepEqual(requests.filter((r) => r.includes("/preset/")).map((r) => r.replace(/\?t=\d+$/, "")), [
-    "DELETE /api/orion4d_fxmax/preset/clarity/Soft%20Portrait",
-    "GET /api/orion4d_fxmax/preset/clarity/Soft%20Portrait",
+    "DELETE /api/filmhouse/preset/clarity/Soft%20Portrait",
+    "GET /api/filmhouse/preset/clarity/Soft%20Portrait",
   ]);
 });

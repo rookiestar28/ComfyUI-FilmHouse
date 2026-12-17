@@ -74,8 +74,8 @@ const moduleUrl = (text) => `data:text/javascript;charset=utf-8,${encodeURICompo
 // core's is pointed at the same URL as the UI core: one instance of it, as in the browser.
 export async function loadModules(web = new URL("../../web/", import.meta.url)) {
   const read = (name) => readFile(new URL(name, web), "utf8");
-  const coreUrl = moduleUrl(await read("fxmax_ui_core.js"));
-  const preview = (await read("fxmax_preview_core.js")).replace('"./fxmax_ui_core.js"', JSON.stringify(coreUrl));
+  const coreUrl = moduleUrl(await read("filmhouse_ui_core.js"));
+  const preview = (await read("filmhouse_preview_core.js")).replace('"./filmhouse_ui_core.js"', JSON.stringify(coreUrl));
   return { core: await import(coreUrl), preview: await import(moduleUrl(preview)), read };
 }
 
@@ -91,7 +91,7 @@ export function splitImports(text) {
 
 export async function loadApp(web = new URL("../../web/", import.meta.url)) {
   const { core, preview, read } = await loadModules(web);
-  const { imported, source } = splitImports(await read("orion4d_fxmax.js"));
+  const { imported, source } = splitImports(await read("filmhouse.js"));
   // Bind only what the APP imports from the two cores. Handing it every export lets a missing import pass every
   // test here and throw only in the browser: that lost the missing-preset notice, and the APP then replaced a
   // preset without saying so.
@@ -138,7 +138,7 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       requests.push(`${method} ${url}`);
       calls.push({ method, url, body: init.body ?? null });
       // schemaReply(): the schema route's answer in place of the schema.
-      if (url.includes("/orion4d_fxmax/schema")) {
+      if (url.includes("/filmhouse/schema")) {
         return options.schemaReply?.() ?? { ok: true, status: 200, json: async () => SCHEMA, text: async () => JSON.stringify(SCHEMA) };
       }
       if (url.includes("/preview/") && !stored) return { ok: false, status: 404, text: async () => "Not found" };
@@ -182,12 +182,12 @@ export async function loadApp(web = new URL("../../web/", import.meta.url)) {
       id: 7, comfyClass, inputs, graph, setDirtyCanvas() {},
       widgets: [{ name: "preset", value: preset, options: { values: [] } }, { name: "raw_settings", value: raw }],
     };
-    if (token) node.__o4dPreviewToken = token;
+    if (token) node.__filmhousePreviewToken = token;
     // ran: the node ran with this token before the APP opens; afterRun then changes the graph.
     if (options.ran) {
       class NodeType {}
       await extension.beforeRegisterNodeDef(NodeType, { name: comfyClass });
-      NodeType.prototype.onExecuted.call(node, { orion4d_fxmax_preview: [{ token: options.ran }] });
+      NodeType.prototype.onExecuted.call(node, { filmhouse_preview: [{ token: options.ran }] });
       options.afterRun?.(node);
     }
     await openApp(node);

@@ -9,7 +9,7 @@
 #     fn(img: np.ndarray, params: dict) -> np.ndarray
 #
 # `img` is float32 HxWx3 in [0, 1] and the result has the same shape; the caller clips it to [0, 1].
-# The node layer (Orion4D_FXMax.py) looks an effect up by name and calls it once per batch item.
+# The node layer (filmhouse_nodes.py) looks an effect up by name and calls it once per batch item.
 # An effect named in FRAME_AWARE_FX also takes `frame_index`, the item's index in the batch.
 
 import numpy as np
@@ -20,7 +20,7 @@ import numpy as np
 # The effect contract is described at the top of this file.
 FX_REGISTRY: dict = {}
 FRAME_AWARE_FX = frozenset({"film_grain"})
-# The Film Grain `grain_type` choices; the APP's list is GRAIN_TYPES in web/fxmax_ui_core.js.
+# The Film Grain `grain_type` choices; the APP's list is GRAIN_TYPES in web/filmhouse_ui_core.js.
 GRAIN_TYPES = ("gaussian", "poisson", "perlin", "uniform", "laplacian")
 
 

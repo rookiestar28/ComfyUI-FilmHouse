@@ -20,7 +20,7 @@ are recorded as skipped and the tests that compare JS with Python are skipped.
 | Full Gate | `powershell -File scripts\full_gate.ps1` |
 | Some gate stages (not a Full Gate) | `powershell -File scripts\full_gate.ps1 --only lint web` |
 | One test file | `.venv\Scripts\python.exe -B -m pytest tests/test_settings.py` |
-| JavaScript unit tests | `node --test tests/js/*.test.mjs` (the parity test skips unless `FXMAX_PARITY_DIR` names an export of `scripts/export_parity_fixtures.py`) |
+| JavaScript unit tests | `node --test tests/js/*.test.mjs` (the parity test skips unless `FILMHOUSE_PARITY_DIR` names an export of `scripts/export_parity_fixtures.py`) |
 | Golden check | `.venv\Scripts\python.exe -B scripts/generate_goldens.py --check` |
 | Benchmark estimate (light) | `.venv\Scripts\python.exe -B scripts/benchmark.py --estimate` |
 | GPU goldens (Strict, booked, ComfyUI's interpreter) | `<COMFYUI_PYTHON> -B scripts/check_gpu_goldens.py` |
@@ -97,7 +97,7 @@ mask compositing is one shared path.
 
 ## 5a. Settings schema snapshot and digests
 
-`fxmax_schema.py` is the only definition of settings. Two records hold it:
+`filmhouse_schema.py` is the only definition of settings. Two records hold it:
 
 - `tests/schema_snapshot.json` is the schema as the route sends it, without the hash; the Node tests load
   it. After a deliberate change run `scripts/export_schema.py` and review the diff.

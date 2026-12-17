@@ -5,7 +5,7 @@
 
 import numpy as np
 
-# The Film Grain `grain_type` choices; the APP's list is GRAIN_TYPES in web/fxmax_ui_core.js.
+# The Film Grain `grain_type` choices; the APP's list is GRAIN_TYPES in web/filmhouse_ui_core.js.
 GRAIN_TYPES = ("gaussian", "poisson", "perlin", "uniform", "laplacian")
 
 

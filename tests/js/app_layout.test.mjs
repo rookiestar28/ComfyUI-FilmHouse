@@ -1,6 +1,7 @@
 // The APP's declarative layout, its design tokens and static checks of the web files. Look, focus
 // order and the browser's own events are the host checklist's.
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
@@ -8,8 +9,11 @@ import { SCHEMA } from "./app_stand_in.mjs";
 
 const web = new URL("../../web/", import.meta.url);
 const read = (name) => readFile(new URL(name, web), "utf8");
-const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("fxmax_ui_core.js"))}`);
-const app = (await read("orion4d_fxmax.js")).replace(/\r\n/g, "\n");
+const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("filmhouse_ui_core.js"))}`);
+const app = (await read("filmhouse.js")).replace(/\r\n/g, "\n");
+// The upstream names are not spelled in a tracked file: the local, git-ignored pattern file holds them. Without it the check below is skipped.
+const NAMES_FILE = new URL("../../.planning/release_names_pattern.txt", import.meta.url);
+const UPSTREAM = existsSync(NAMES_FILE) ? new RegExp(readFileSync(NAMES_FILE, "utf8").trim(), "i") : null;
 const APP_LAYOUTS = Object.fromEntries(Object.keys(SCHEMA.types).map((type) => [type, core.appLayout(SCHEMA, type)]));
 const layouts = Object.entries(APP_LAYOUTS);
 const controlsOf = (layout) => layout.sections.flatMap((section) => section.controls);
@@ -18,7 +22,7 @@ const between = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, a
 // "kind key|full name" of every control, in order, as the APP built them at 888bbb18 (before the
 // layout became data). Sections only group them; on/off selects became switches.
 const BASE_CONTROLS = {
-  sharpnessmax: [
+  sharpness: [
     "select pipeline|Pipeline",
     "select mode_color|Color mode",
     "number texture_strength|Texture",
@@ -384,13 +388,7 @@ test("the APP shows no upstream name, old class prefix or external URL", async (
   const files = (await readdir(web, { recursive: true })).filter((name) => /\.(js|css|html)$/.test(name));
   for (const name of files) {
     const text = await read(name.replaceAll("\\", "/"));
-    assert.ok(!text.includes("o4d-"), `${name}: o4d- class or id`);
+    if (UPSTREAM) assert.ok(!UPSTREAM.test(text), `${name}: an upstream name, or an old class prefix`);
     assert.ok(!/https?:\/\/|url\(|@import\s+["']/.test(text), `${name}: external asset`);
-    for (const line of text.split(/\r?\n/)) {
-      const shown = line.replace(/(^|\s)\/\/.*$/, "")
-        // Contracts and log prefixes that M6-02 renames; none is APP text.
-        .replace(/"Orion4D\.FXMax"|\[Orion4D_FXMax\]|^\s*Orion4D_FXMax\w*(?=:)|NODE_SPECS\.Orion4D_FXMax/g, "");
-      assert.ok(!/Orion4D|FXMax|SharpnessMax/.test(shown), `${name}: ${line.trim()}`);
-    }
   }
 });

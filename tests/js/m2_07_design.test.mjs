@@ -8,7 +8,7 @@ import { SCHEMA, loadModules } from "./app_stand_in.mjs";
 
 const { core } = await loadModules();
 const spec = JSON.parse(await readFile(new URL("../m2_07_design_spec.json", import.meta.url), "utf8"));
-const app = await readFile(new URL("../../web/orion4d_fxmax.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../../web/filmhouse.js", import.meta.url), "utf8");
 
 test("APP_TOKENS is the spec table's token table, name for name", () => {
   assert.deepEqual({ ...core.APP_TOKENS }, spec.tokens);

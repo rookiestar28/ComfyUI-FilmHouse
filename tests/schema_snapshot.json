@@ -1,7 +1,7 @@
 {
  "version": 1,
  "types": {
-  "sharpnessmax": {
+  "sharpness": {
    "title": "Sharpness", "category": "Detail · Texture, Clarity, Unsharp mask", "icon": "star",
    "sections": [
     {"id": "general", "title": "General", "open": true, "keys": ["pipeline", "mode_color"]},

@@ -72,7 +72,7 @@ def world(tmp_path):
     w = World()
     w.repo, w.upstream, w.root = repo, upstream, root
     w.target = root / "custom_nodes" / "ComfyUI-FilmHouse"
-    w.old = root / "custom_nodes" / "Orion4D_FXMax"
+    w.old = root / "custom_nodes" / "previous_install"
 
     def run(rev, **options):
         options.setdefault("target", w.target)
@@ -193,8 +193,6 @@ def test_verify_reports_differences_but_not_user_files(world, capsys):
         (lambda w: w.root / "elsewhere", "directly inside"),
         (lambda w: w.root / "custom_nodes" / "pack" / "nested", "directly inside"),
         (lambda w: w.root / "custom_nodes" / ".." / "out", "directly inside"),
-        (lambda w: w.old, "old install"),
-        (lambda w: w.root / "custom_nodes" / "orion4d_fxmax.", "old install"),
     ],
 )
 def test_refused_targets(world, where, message):

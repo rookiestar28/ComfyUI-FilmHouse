@@ -97,7 +97,7 @@ test("the APP hands the loader's rule to the mask it composites with", async () 
   for (const [type, wanted] of [["LoadImage", 1 - 128 / 255], ["MaskPreview", 128 / 255]]) {
     const loader = { id: 2, type, widgets: [{ name: "image", value: "m.png" }], imgs: [{ src: "/view?filename=m.png" }] };
     const masks = [];
-    await open("Orion4D_FXMax_Clarity", {
+    await open("FilmHouse_Clarity", {
       inputs: [{ name: "image", link: null }, { name: "mask", link: 5 }],
       graph: nodes({ 2: loader }, { 5: { origin_id: 2 } }),
       token: "A".repeat(22), // the node is in a graph of its own, so only its token finds the cached frame
@@ -112,7 +112,7 @@ test("the APP hands the loader's rule to the mask it composites with", async () 
 test("an input from outside the subgraph is named as such, before and after a run", async () => {
   for (const [cachedFrame, text] of [[false, "Input from outside this subgraph · queue the workflow once"],
     [true, "Frame 0 from last run · input from outside this subgraph"]]) {
-    const { overlay } = await open("Orion4D_FXMax_Clarity", {
+    const { overlay } = await open("FilmHouse_Clarity", {
       inputs: [{ name: "image", link: 3 }],
       graph: nodes({}, { 3: { origin_id: -10 } }),
       token: "A".repeat(22),

@@ -1,4 +1,4 @@
-# Orion4D_SharpnessMax/utils.py
+# ComfyUI-FilmHouse/utils.py
 # Shared helpers for sharpness filters.
 import math
 from typing import Optional

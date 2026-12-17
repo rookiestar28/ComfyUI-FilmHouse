@@ -20,8 +20,8 @@ def test_normalize_is_idempotent(loaded, node_type):
 @pytest.mark.parametrize(
     "node_type, key, low, high",
     [
-        ("sharpnessmax", "clarity_radius", 1.0, 200.0),
-        ("sharpnessmax", "highpass_radius", 0.0, 100.0),
+        ("sharpness", "clarity_radius", 1.0, 200.0),
+        ("sharpness", "highpass_radius", 0.0, 100.0),
         ("color_fx_channel_mixer", "red_source", -200.0, 200.0),
         ("color_fx_css_filters", "blur", 0.0, 20.0),
         ("color_fx_dctl_tone_mapper", "exposure", -5.0, 5.0),
@@ -43,7 +43,7 @@ def test_invalid_values_fall_back_to_defaults(loaded):
     assert normalize({"color_hex": "red"}, "color_fx_photo_filter")["color_hex"] == "#EC8A3C"
     assert normalize({"color_hex": "00ff00"}, "color_fx_photo_filter")["color_hex"] == "#00FF00"
     assert normalize({"monochrome": "yes"}, "color_fx_channel_mixer")["monochrome"] is True
-    assert normalize({}, "unknown_type") == normalize({}, "sharpnessmax")
+    assert normalize({}, "unknown_type") == normalize({}, "sharpness")
 
 
 def test_legacy_luma_only(loaded):

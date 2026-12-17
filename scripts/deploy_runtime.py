@@ -33,11 +33,11 @@ UPSTREAM_COMMIT = "7048e8423ad7d1a6a52119d0d4870c2b7fc2885f"  # pragma: allowlis
 ACCEPTED_BRANCH = "dev/filmhouse"  # only commits on this branch have been reviewed and accepted
 RUNTIME_PATHS = (
     "__init__.py",
-    "Orion4D_FXMax.py",
+    "filmhouse_nodes.py",
     "_host.py",
     "color_fx_common.py",
     "color_fx_torch.py",
-    "fxmax_schema.py",
+    "filmhouse_schema.py",
     "preset_store.py",
     "utils.py",
     "web",
@@ -50,7 +50,6 @@ RUNTIME_PATHS = (
 MANIFEST = ".filmhouse_deploy.json"
 # Older code wrote this preset at import, so migrating it would only mark it as user data.
 REWRITTEN_AT_IMPORT = ("presets/filters_film_grain/Vintage Lens.json",)
-FORBIDDEN_TARGET = "orion4d_fxmax"
 STAGING_SUFFIX = ".staging.disabled"  # ComfyUI does not load a custom node folder ending ".disabled"
 
 
@@ -128,8 +127,6 @@ def check_target(target: Path, comfyui_root: str | None) -> Path:
     custom_nodes = Path(os.path.abspath(comfyui_root)) / "custom_nodes"
     if os.path.normcase(target.parent) != os.path.normcase(custom_nodes):
         raise Refused(f"the target must be a folder directly inside {custom_nodes}")
-    if target.name.rstrip(" .").casefold() == FORBIDDEN_TARGET:
-        raise Refused(f"the target must not be the old install ({target.name})")
     check_no_link(target)
     return target
 

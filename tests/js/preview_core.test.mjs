@@ -1,4 +1,4 @@
-// M3-01: web/fxmax_preview_core.js, the preview math on plain {data, width, height} objects. Node has
+// M3-01: web/filmhouse_preview_core.js, the preview math on plain {data, width, height} objects. Node has
 // no DOM and no ImageData, so these also show that neither module needs one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -21,8 +21,8 @@ test("the backend also loads each module on its own: no ComfyUI import, no DOM, 
   assert.deepEqual(before, []);
   assert.deepEqual(Object.keys(globalThis).filter((name) => !names.has(name)), []);
   const specifiers = async (file) => [...(await read(file)).matchAll(/^import\s[\s\S]*?from\s+"([^"]+)";/gm)].map((m) => m[1]);
-  assert.deepEqual(await specifiers("fxmax_ui_core.js"), []);
-  assert.deepEqual(await specifiers("fxmax_preview_core.js"), ["./fxmax_ui_core.js"]);
+  assert.deepEqual(await specifiers("filmhouse_ui_core.js"), []);
+  assert.deepEqual(await specifiers("filmhouse_preview_core.js"), ["./filmhouse_ui_core.js"]);
 });
 
 test("a preview is new pixels of the same size; the input stays and alpha passes through", () => {

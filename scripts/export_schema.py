@@ -1,4 +1,4 @@
-"""Write tests/schema_snapshot.json from fxmax_schema.py, one field per line.
+"""Write tests/schema_snapshot.json from filmhouse_schema.py, one field per line.
 
     .venv/Scripts/python.exe -B scripts/export_schema.py
 

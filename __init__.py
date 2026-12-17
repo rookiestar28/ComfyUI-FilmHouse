@@ -1,7 +1,7 @@
-# Orion4D_FXMax/__init__.py
+# ComfyUI-FilmHouse/__init__.py
 # ComfyUI custom node package.
 
-from .Orion4D_FXMax import (
+from .filmhouse_nodes import (
     NODE_CLASS_MAPPINGS,
     NODE_DISPLAY_NAME_MAPPINGS,
     register_preview_routes,

@@ -58,7 +58,7 @@ def test_all_lanes_pass_against_the_fake_host(tmp_path, fake_checkout):
 def test_negative_control_fails_h0(tmp_path, fake_checkout):
     code, report = run(tmp_path, fake_checkout, "--negative-control")
     assert code == e2e.EXIT_LANE_FAILURE
-    assert "Orion4D_FXMax_NegativeControl: not registered" in report["error"]
+    assert "FilmHouse_NegativeControl: not registered" in report["error"]
     assert report["leftover_processes"] == []
 
 
@@ -164,15 +164,15 @@ def test_image_difference_compares_with_the_floor():
 
 def test_log_problems(tmp_path):
     nodes = tmp_path / "checkout" / "custom_nodes"
-    assert e2e.log_problems("0.0 seconds: C:/tmp/base/custom_nodes/Orion4D_FXMax", nodes) == []
-    assert e2e.log_problems("Cannot import C:/x/Orion4D_FXMax module for custom nodes: boom", nodes)
-    assert e2e.log_problems("0.1 seconds (IMPORT FAILED): C:/x/Orion4D_FXMax", nodes)
-    assert e2e.log_problems(f"0.0 seconds: {nodes}\\Orion4D_FXMax", nodes)
+    assert e2e.log_problems("0.0 seconds: C:/tmp/base/custom_nodes/ComfyUI-FilmHouse", nodes) == []
+    assert e2e.log_problems("Cannot import C:/x/ComfyUI-FilmHouse module for custom nodes: boom", nodes)
+    assert e2e.log_problems("0.1 seconds (IMPORT FAILED): C:/x/ComfyUI-FilmHouse", nodes)
+    assert e2e.log_problems(f"0.0 seconds: {nodes}\\ComfyUI-FilmHouse", nodes)
 
 
 def test_schema_accepts_both_combo_forms(loaded):
     expected = e2e.expected_schema(loaded)
-    node_id = "Orion4D_FXMax_Clarity"
+    node_id = "FilmHouse_Clarity"
     cls = loaded.package.NODE_CLASS_MAPPINGS[node_id]
     inputs = cls.INPUT_TYPES()
     options = inputs["required"]["preset"][0]
@@ -236,14 +236,45 @@ def test_h5_fails_when_a_run_reports_no_token(tmp_path, loaded, monkeypatch):
     directories = {name: tmp_path / name for name in ("input", "output")}
     for path in directories.values():
         path.mkdir()
-
-    class LatestOnly:  # a server that keys previews by node id: the last prompt's input for everyone
-        def png(self, path):
-            return 255 - e2e.input_pixels()
-
     monkeypatch.setattr(e2e, "queue_and_wait", lambda client, prompt: {})
-    with pytest.raises(e2e.LaneFailure, match="H5: the run reports no preview token.*the second prompt's input"):
-        e2e.lane_h5(LatestOnly(), loaded, directories)
+    with pytest.raises(e2e.LaneFailure, match="H5: the run reports no preview token"):
+        e2e.lane_h5(None, loaded, directories)
+
+
+class TokenHost:
+    """A host that keys each preview by its run's token, and answers the removed per-node addresses with `removed`."""
+
+    def __init__(self, removed):
+        self.removed = removed
+
+    def png(self, path):
+        own = "ATOKEN" in path
+        return e2e.input_pixels() if own else 255 - e2e.input_pixels()
+
+    def json(self, method, path):
+        return {"available": ["original", "processed"]}
+
+    def request(self, method, path, body=None):
+        removed = "/image/" in path or "/status/" in path and "/preview/" not in path
+        return (self.removed if removed else 404), b""
+
+
+@pytest.mark.parametrize("removed, message", [(404, None), (200, "removed per-node address"), (405, "not 404")])
+def test_h5_requires_the_per_node_addresses_to_answer_404(tmp_path, loaded, monkeypatch, removed, message):
+    directories = {name: tmp_path / name for name in ("input", "output")}
+    for path in directories.values():
+        path.mkdir()
+
+    def queue(client, prompt):
+        token = "ATOKEN" if prompt["1"]["inputs"]["image"] == e2e.INPUT_NAME else "BTOKEN"
+        return {"5": {"filmhouse_preview": [{"token": token}]}}
+
+    monkeypatch.setattr(e2e, "queue_and_wait", queue)
+    if message is None:
+        assert e2e.lane_h5(TokenHost(removed), loaded, directories)["per_node_addresses"] == 404
+    else:
+        with pytest.raises(e2e.LaneFailure, match=message):
+            e2e.lane_h5(TokenHost(removed), loaded, directories)
 
 
 def a_a_b_a(tmp_path, loaded) -> list:
@@ -264,7 +295,7 @@ def a_a_b_a(tmp_path, loaded) -> list:
             "5": {"class_type": class_type, "inputs": {"image": ["1", 0], "preset": preset, "raw_settings": raw}},
             "2": {"class_type": "SaveImage", "inputs": {"images": ["5", 0], "filename_prefix": "aba"}},
         }
-        entries = execute(prompt).get("5", {}).get("orion4d_fxmax_preview", [])
+        entries = execute(prompt).get("5", {}).get("filmhouse_preview", [])
         return entries[0]["token"] if entries else None
 
     return [token_of(name) for name in ("a.png", "a.png", "b.png", "a.png")]
@@ -287,7 +318,7 @@ def test_the_fake_host_sends_no_cached_ui_without_the_flag(tmp_path, loaded, mon
 
 def used_urls(**changes) -> dict:
     """What tests/js/app_prefix.mjs prints for an APP that keeps the prefix."""
-    base = "/comfy/api/orion4d_fxmax"
+    base = "/comfy/api/filmhouse"
     used = {
         "requests": [
             {"method": "GET", "url": f"{base}/schema", "status": 200},
@@ -311,7 +342,7 @@ def test_h6_accepts_urls_under_the_prefix():
 @pytest.mark.parametrize(
     "changes, problem",
     [
-        ({"requests": [{"method": "GET", "url": "/orion4d_fxmax/presets/clarity", "status": 404}]}, "has no prefix"),
+        ({"requests": [{"method": "GET", "url": "/filmhouse/presets/clarity", "status": 404}]}, "has no prefix"),
         ({"requests": []}, "the APP sent no DELETE or GET or POST"),
         ({"requests": []}, "the APP asked for no exact preview"),
         ({"requests": []}, "the APP asked for no settings schema"),
@@ -364,9 +395,9 @@ def test_h0_fails_when_a_web_module_is_not_served(tmp_path):
             return {}
 
         def request(self, _method, path, _body=None):
-            return (404 if path.endswith("fxmax_preview_core.js") else 200), b""
+            return (404 if path.endswith("filmhouse_preview_core.js") else 200), b""
 
-    with pytest.raises(e2e.LaneFailure, match="H0: fxmax_preview_core.js answered 404"):
+    with pytest.raises(e2e.LaneFailure, match="H0: filmhouse_preview_core.js answered 404"):
         e2e.lane_h0(Host(), {}, log, tmp_path)
 
 
@@ -402,7 +433,7 @@ def test_the_host_child_gets_a_cache_directory_of_the_run(tmp_path, fake_checkou
     assert seen == report["numba_cache"]["dir"] != "-"
     assert report["numba_cache"]["source"] == "run"
     cache = Path(seen)
-    assert cache.name == "numba-cache" and cache.parent.name.startswith("fxmax-e2e-")
+    assert cache.name == "numba-cache" and cache.parent.name.startswith("filmhouse-e2e-")
     assert fake_checkout not in cache.parents
     assert not (fake_checkout / "__pycache__" / "standin.nbi").exists(), "numba wrote into the checkout"
     assert not (fake_checkout / "__pycache__").exists()
@@ -517,5 +548,5 @@ def test_the_pycache_check_never_hides_an_earlier_failure(tmp_path, fake_checkou
     monkeypatch.setenv("FAKE_NUMBA_INTO_CHECKOUT", "1")
     code, report = run(tmp_path, fake_checkout, "--negative-control")
     assert code == e2e.EXIT_LANE_FAILURE
-    assert "Orion4D_FXMax_NegativeControl: not registered" in report["error"]
+    assert "FilmHouse_NegativeControl: not registered" in report["error"]
     assert report["host_pycache"]["added"] == ["__pycache__"]

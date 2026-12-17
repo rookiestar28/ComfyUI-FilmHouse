@@ -28,13 +28,13 @@ test("under a path prefix every request and image URL carries it", async () => {
   const graph = graphOf({ 1: { origin_id: 3 } }, [loader(3, "a b.png")]);
   const inputs = [{ name: "image", link: 1 }];
   for (const options of [{ inputs, graph }, { token: "abc" }]) {
-    const { overlay, requests, images } = await open("Orion4D_FXMax_Clarity", { ...options, apiBase: "/comfy" });
+    const { overlay, requests, images } = await open("FilmHouse_Clarity", { ...options, apiBase: "/comfy" });
     const [newBtn, saveBtn, deleteBtn] = overlay.all("ppx-secondary");
     for (const button of [newBtn, saveBtn, deleteBtn]) { button.click(); await drain(); }
-    for (const request of requests) assert.match(request, /^\w+ \/comfy\/api\/orion4d_fxmax\//);
+    for (const request of requests) assert.match(request, /^\w+ \/comfy\/api\/filmhouse\//);
     assert.ok(requests.some((r) => r.startsWith("POST ")) && requests.some((r) => r.startsWith("DELETE ")));
     assert.ok(images.length > 0);
-    for (const image of images) assert.match(image, /^\/comfy\/api\/(view\?|orion4d_fxmax\/(preview|image)\/)/);
+    for (const image of images) assert.match(image, /^\/comfy\/api\/(view\?|filmhouse\/preview\/)/);
   }
 });
 
@@ -43,7 +43,7 @@ test("a node inside a subgraph resolves its image and mask from its own graph", 
   const graph = graphOf({ 1: { origin_id: 3 }, 2: { origin_id: 4 } }, [loader(3, "inner.png"), loader(4, "mask.png")]);
   const appGraph = graphOf({ 1: { origin_id: 9 } }, [loader(9, "root.png")]);
   const inputs = [{ name: "image", link: 1 }, { name: "mask", link: 2 }];
-  const { images, overlay } = await open("Orion4D_FXMax_Clarity", { inputs, graph, appGraph });
+  const { images, overlay } = await open("FilmHouse_Clarity", { inputs, graph, appGraph });
   await drain();
   assert.deepEqual(images, [
     "/api/view?filename=inner.png&type=input&subfolder=",
@@ -57,18 +57,18 @@ test("a node inside a subgraph never reads the node-id route", async () => {
   const scale = { id: 3, type: "ImageScale", widgets: [] };
   const inner = () => ({ inputs: [{ name: "image", link: 1 }], graph: graphOf({ 1: { origin_id: 3 } }, [scale]), appGraph: graphOf({}, []) });
   for (const options of [{}, { token: "abc", stored: false }]) {
-    const { images, overlay } = await open("Orion4D_FXMax_Clarity", { ...inner(), ...options });
+    const { images, overlay } = await open("FilmHouse_Clarity", { ...inner(), ...options });
     await drain();
     assert.deepEqual(images, []);
     assert.equal(overlay.one("ppx-parity").textContent, "Waiting for a run");
   }
-  const { images } = await open("Orion4D_FXMax_Clarity", { ...inner(), token: "abc" });
+  const { images } = await open("FilmHouse_Clarity", { ...inner(), token: "abc" });
   await drain();
-  assert.deepEqual(images, ["/api/orion4d_fxmax/preview/abc?kind=original", "/api/orion4d_fxmax/preview/abc?kind=mask"]);
+  assert.deepEqual(images, ["/api/filmhouse/preview/abc?kind=original", "/api/filmhouse/preview/abc?kind=mask"]);
 });
 
 test("edited settings mark the preset widget, and saving clears the mark", async () => {
-  const { overlay, node } = await open("Orion4D_FXMax_Clarity");
+  const { overlay, node } = await open("FilmHouse_Clarity");
   const preset = node.widgets[0];
   assert.equal(preset.label, undefined);
   overlay.all("ppx-section")[0].all("ppx-key")[0].click(); // Color mode is a two-way segmented control (R7)
@@ -81,14 +81,14 @@ test("edited settings mark the preset widget, and saving clears the mark", async
 // Every server route goes through fetchJSON or serverUrl; a raw one loses the path prefix.
 test("the web files send no root-absolute request of their own", async () => {
   const read = async (name) => (await readFile(new URL(`../../web/${name}`, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
-  const app = await read("orion4d_fxmax.js");
-  const ui = await read("fxmax_ui_core.js");
+  const app = await read("filmhouse.js");
+  const ui = await read("filmhouse_ui_core.js");
   assert.equal(app.match(/\bfetch\(/g).length, 1);
   assert.match(app, /: fetch\(route, options\)/);
-  assert.equal(app.match(/["'`]\/(orion4d_fxmax|view|preview|image|status|api|render)\b/g).length, 1);
+  assert.equal(app.match(/["'`]\/(filmhouse|view|preview|image|status|api|render)\b/g).length, 1);
   // The render route is derived from a cache root and fetched like every other one.
   assert.match(app, /fetchResponse\(exactUrl,/);
-  assert.match(app, /^const BACKEND_BASE = "\/orion4d_fxmax";$/m);
+  assert.match(app, /^const BACKEND_BASE = "\/filmhouse";$/m);
   for (const use of app.match(/.*\$\{BACKEND_BASE\}.*|.*\(BACKEND_BASE\b.*/g)) {
     assert.match(use, /fetchJSON\(`\$\{BACKEND_BASE\}|previewCacheRoot\(BACKEND_BASE/);
   }
@@ -105,15 +105,15 @@ const ID_ROUTE_LITERAL = /["'`]\/(?:image|status)\/["'`]/;
 
 test("no web script builds a node-id route, and no caller passes previewCacheRoot a node id", async () => {
   const lines = async (name) => (await readFile(new URL(`../../web/${name}`, import.meta.url), "utf8")).split(/\r?\n/);
-  for (const name of ["orion4d_fxmax.js", "fxmax_ui_core.js", "fxmax_preview_core.js"]) {
+  for (const name of ["filmhouse.js", "filmhouse_ui_core.js", "filmhouse_preview_core.js"]) {
     const hits = (await lines(name))
       .map((text, i) => ({ line: i + 1, text }))
       .filter(({ text }) => ID_ROUTE_TEMPLATE.test(text) || ID_ROUTE_LITERAL.test(text));
     assert.deepEqual(hits, [], `${name} builds a node-id route`);
   }
-  const app = (await lines("orion4d_fxmax.js")).join("\n");
+  const app = (await lines("filmhouse.js")).join("\n");
   assert.doesNotMatch(app, /previewCacheRoot\(BACKEND_BASE, node\.id,/);
-  assert.match(app, /previewCacheRoot\(BACKEND_BASE, node\.__o4dPreviewToken, isStored\)/);
+  assert.match(app, /previewCacheRoot\(BACKEND_BASE, node\.__filmhousePreviewToken, isStored\)/);
 });
 
 test("the node-id route guard sees the shapes it exists for, and not the routes that are allowed", () => {

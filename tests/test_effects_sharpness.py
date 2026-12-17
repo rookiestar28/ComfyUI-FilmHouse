@@ -9,7 +9,7 @@ import pytest
 import torch
 
 NEUTRAL = {
-    "sharpnessmax": {
+    "sharpness": {
         "texture_strength": 0.0,
         "clarity_strength": 0.0,
         "sharpen_amount": 0.0,

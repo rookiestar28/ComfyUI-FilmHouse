@@ -26,6 +26,9 @@ import { deflateSync } from "node:zlib";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
+// The upstream names are not spelled in a tracked file: the local, git-ignored pattern file holds them (no file: no check).
+const NAMES_FILE = join(ROOT, ".planning", "release_names_pattern.txt");
+const UPSTREAM = existsSync(NAMES_FILE) ? new RegExp(readFileSync(NAMES_FILE, "utf8").trim(), "i") : null;
 const OWNER_PORT = 8188;
 
 const options = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, i, all) => {
@@ -103,14 +106,14 @@ function stubServer() {
       if (!existsSync(file) || !file.startsWith(WEB)) return send(404, "text/plain", "no");
       return send(200, types[file.slice(file.lastIndexOf("."))] ?? "text/plain", readFileSync(file));
     }
-    if (url.pathname === "/api/orion4d_fxmax/schema") return send(200, "application/json", SCHEMA);
-    if (url.pathname.startsWith("/api/orion4d_fxmax/preview/")) {
+    if (url.pathname === "/api/filmhouse/schema") return send(200, "application/json", SCHEMA);
+    if (url.pathname.startsWith("/api/filmhouse/preview/")) {
       if (url.pathname.endsWith("/status")) return json({ success: true, width: 1920, height: 1080 });
       if (url.searchParams.get("kind") === "mask") return send(404, "text/plain", "no mask");
       const answer = () => (url.searchParams.has("region") && flags.detail ? send(flags.detail, "text/plain", "stub failure") : send(200, "image/png", scene(false)));
       return url.searchParams.has("region") && flags.delay ? setTimeout(answer, flags.delay) : answer();
     }
-    if (url.pathname.startsWith("/api/orion4d_fxmax/render/")) {
+    if (url.pathname.startsWith("/api/filmhouse/render/")) {
       // The full-resolution tile is a render request that carries a region; `detail` fails that one, `render` fails the exact render.
       let posted = "";
       request.on("data", (chunk) => { posted += chunk; });
@@ -123,8 +126,8 @@ function stubServer() {
       return;
     }
     if (url.pathname === "/api/view") return send(200, "image/png", scene(false));
-    if (url.pathname.startsWith("/api/orion4d_fxmax/presets/") || url.pathname.startsWith("/api/orion4d_fxmax/preset/")) {
-      const type = url.pathname.split("/")[4] ?? "sharpnessmax";
+    if (url.pathname.startsWith("/api/filmhouse/presets/") || url.pathname.startsWith("/api/filmhouse/preset/")) {
+      const type = url.pathname.split("/")[4] ?? "sharpness";
       const list = ["Landscape Max", "Soft Portrait", "Street Crisp", "Night Detail", "Clean Web", "My Look"];
       return json({
         success: true, name: decodeURIComponent(url.pathname.split("/")[5] ?? "Landscape Max"), type, presets: list,
@@ -140,9 +143,9 @@ function stubServer() {
 const STUB_PAGE = `<!doctype html><meta charset="utf-8"><title>m2-07 stand-in</title>
 <style>html,body{margin:0;height:100%;background:#000}</style>
 <script type="module">
-import * as ui from "/web/fxmax_ui_core.js";
-import * as preview from "/web/fxmax_preview_core.js";
-const text = await (await fetch("/web/orion4d_fxmax.js")).text();
+import * as ui from "/web/filmhouse_ui_core.js";
+import * as preview from "/web/filmhouse_preview_core.js";
+const text = await (await fetch("/web/filmhouse.js")).text();
 const imported = new Set([...text.matchAll(/^import\\s+\\{([^}]*)\\}\\s+from\\s+"\\.\\/[^"]+";/gm)].flatMap(([, list]) => list.split(",").map((n) => n.trim()).filter(Boolean)));
 const source = text.replace(/^import\\s[\\s\\S]*?from\\s+"[^"]+";\\n/gm, "");
 const bound = Object.fromEntries(Object.entries({ ...ui, ...preview }).filter(([name]) => imported.has(name)));
@@ -166,7 +169,7 @@ window.__open = async (comfyClass, { link = true, token = true, file = "landscap
   if (token) {
     class NodeType {}
     await extension.beforeRegisterNodeDef(NodeType, { name: comfyClass });
-    NodeType.prototype.onExecuted.call(node, { orion4d_fxmax_preview: [{ token: ${JSON.stringify(TOKEN)} }] });
+    NodeType.prototype.onExecuted.call(node, { filmhouse_preview: [{ token: ${JSON.stringify(TOKEN)} }] });
   }
   await openApp(node);
 };
@@ -383,7 +386,7 @@ async function runApp(cdp, base) {
   await cdp.send("Page.navigate", { url: base + "/" });
   if (mode === "stub") {
     for (let i = 0; i < 100 && !(await cdp.evaluate("window.__ready === true")); i += 1) await new Promise((r) => setTimeout(r, 100));
-    await cdp.evaluate(`window.__open("Orion4D_FXMax")`);
+    await cdp.evaluate(`window.__open("FilmHouse_Sharpness")`);
     for (let i = 0; i < 100 && !(await cdp.evaluate(`document.querySelector(".ppx-parity:not([hidden])")?.textContent?.startsWith("Exact") ?? false`)); i += 1) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -440,7 +443,7 @@ async function hostPrepare(cdp, renderer) {
   const until = (expression, what, seconds) => untilIn(cdp, expression, what, seconds);
   await until(`Boolean(window.app?.graph && window.LiteGraph)`, "the ComfyUI frontend", 30);
   // The isolated host's own user directory: one user preset, so R29's destructive face can be measured.
-  await cdp.evaluate(`fetch("/api/orion4d_fxmax/preset/sharpnessmax/My%20Look", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: {} }) }).then((r) => r.status)`);
+  await cdp.evaluate(`fetch("/api/filmhouse/preset/sharpness/My%20Look", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: {} }) }).then((r) => r.status)`);
   await cdp.evaluate(`(async () => { for (const id of ["Comfy.TutorialCompleted", "Comfy.Release.Status"]) { try { await window.app.extensionManager.setting.set(id, id === "Comfy.TutorialCompleted" ? true : "skipped"); } catch {} } })()`);
   await cdp.evaluate(`(async () => {
     const wantVue = ${renderer === "nodes2"};
@@ -466,16 +469,16 @@ async function openInHost(cdp, renderer) {
     const { app, LiteGraph } = window;
     app.graph.clear();
     const loader = LiteGraph.createNode("LoadImage");
-    const sharp = LiteGraph.createNode("Orion4D_FXMax");
+    const sharp = LiteGraph.createNode("FilmHouse_Sharpness");
     const save = LiteGraph.createNode("SaveImage");
     for (const node of [loader, sharp, save]) app.graph.add(node);
-    loader.widgets.find((w) => w.name === "image").value = "fxmax_rgb_basic.png";
+    loader.widgets.find((w) => w.name === "image").value = "filmhouse_rgb_basic.png";
     loader.connect(0, sharp, 0);
     sharp.connect(0, save, 0);
     window.__sharp = sharp;
   })()`);
   await cdp.evaluate(`window.app.queuePrompt(0)`);
-  await until(`Boolean(window.app.nodeOutputs?.[window.__sharp.id]?.orion4d_fxmax_preview?.[0]?.token)`, "the run's preview token", 80);
+  await until(`Boolean(window.app.nodeOutputs?.[window.__sharp.id]?.filmhouse_preview?.[0]?.token)`, "the run's preview token", 80);
   await cdp.evaluate(`window.__sharp.widgets.find((w) => w.name === "Open APP").callback()`);
   await until(`document.querySelector(".ppx-parity:not([hidden])")?.textContent?.startsWith("Exact") ?? false`, "the exact preview", 30);
   await new Promise((r) => setTimeout(r, 1500));
@@ -659,31 +662,31 @@ const SHELL_TEXTS = [["footer caption", ".ppx-footer", /Saves the JSON preset an
   ["section meta", ".ppx-section-meta", /^\d+ settings?$/], ["zoom readout", ".ppx-zoom", /^(—|\d+%)$/]];
 const COMMON = (title, category) => [["title", ".ppx-title", new RegExp(`^${title}$`)], ["category", ".ppx-category", new RegExp(`^Node #\\d+ · ${category}$`)],
   ["compare mode", '[aria-label="View"] [aria-pressed="true"]', /^Split$/], ...SHELL_TEXTS];
-const HOST_IMAGE = "fxmax_rgb_basic.png", HOST_VIDEO = "fxmax_h264.mp4", HOST_BAD_VIDEO = "fxmax_truncated.mp4"; // the harness's own fixtures
+const HOST_IMAGE = "filmhouse_rgb_basic.png", HOST_VIDEO = "filmhouse_h264.mp4", HOST_BAD_VIDEO = "filmhouse_truncated.mp4"; // the harness's own fixtures
 const SCENARIOS = [
-  { id: "02", board: "02", name: "Film Grain, input without frames", host: { nodes: [["d", "VAEDecode"], ["t", "Orion4D_FXMax_FilmGrain"]], links: [["d", 0, "t", 0]] }, open: ["Orion4D_FXMax_FilmGrain", { token: false, loader: { type: "VAEDecode", title: "VAE Decode", id: 31 } }], extra: emptyCardParts,
+  { id: "02", board: "02", name: "Film Grain, input without frames", host: { nodes: [["d", "VAEDecode"], ["t", "FilmHouse_FilmGrain"]], links: [["d", 0, "t", 0]] }, open: ["FilmHouse_FilmGrain", { token: false, loader: { type: "VAEDecode", title: "VAE Decode", id: 31 } }], extra: emptyCardParts,
     texts: [...COMMON("Film Grain", "Color · Film emulation"), ["empty card title", ".ppx-empty h2", /^Video decoder output$/], ["empty card names the node", ".ppx-empty-text", /VAE Decode \(#\d+\)/],
       ["empty card note", ".ppx-empty-note", /^Settings stay editable meanwhile\.$/], ["source label", ".ppx-source-label", /^Video decoder output · queue the workflow once$/],
       ["source chip", ".ppx-source-badge", /^No preview$/], ["resolution meta", ".ppx-resolution", /^No cached frame yet$/], ["preview chip", ".ppx-parity", /^Waiting for a run$/], ["preset chip", ".ppx-preset-state", /^Saved$/],
       ["status message is empty while a waiting chip shows (R25)", ".ppx-message", /^$/], ["Monochrome switch is off", ".ppx-toggle", /^false$/, "aria-checked"]] },
-  { id: "05", board: "05", name: "Curves, exact preview", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["t", "Orion4D_FXMax_Curves"], ["s", "SaveImage"]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["Orion4D_FXMax_Curves", {}],
+  { id: "05", board: "05", name: "Curves, exact preview", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["t", "FilmHouse_Curves"], ["s", "SaveImage"]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["FilmHouse_Curves", {}],
     texts: [...COMMON("Curves", "Color · Tone curves"), ["preset chip", ".ppx-preset-state", /^Saved$/], ["curve mode Smooth is selected", '[aria-label="Curve mode"] [aria-pressed="true"]', /^Smooth$/],
       ["Reset channel", ".ppx-curves-reset .ppx-secondary", /^Reset channel$/], ["curve hint", ".ppx-curves-hint", /^Click to add • drag points • double-click a point to delete$/], ["preview chip", ".ppx-parity", /^Exact 1:\d(\.\d)?$/]] },
-  { id: "06", board: "06", name: "Photo Filter, approximate video frame", host: { nodes: [["v", "VHS_LoadVideo", { video: HOST_VIDEO, skip_first_frames: 3 }], ["t", "Orion4D_FXMax_PhotoFilter"], ["s", "SaveImage"]], links: [["v", 0, "t", 0], ["t", 0, "s", 0]] }, open: ["Orion4D_FXMax_PhotoFilter", { token: false, loader: GIF_LOADER(1) }],
+  { id: "06", board: "06", name: "Photo Filter, approximate video frame", host: { nodes: [["v", "VHS_LoadVideo", { video: HOST_VIDEO, skip_first_frames: 3 }], ["t", "FilmHouse_PhotoFilter"], ["s", "SaveImage"]], links: [["v", 0, "t", 0], ["t", 0, "s", 0]] }, open: ["FilmHouse_PhotoFilter", { token: false, loader: GIF_LOADER(1) }],
     texts: [...COMMON("Photo Filter", "Color · Tint"), ["hex field", ".ppx-hex", /^#EC8A3C$/i, "value"], ["Preserve luminosity switch is on", ".ppx-toggle", /^true$/, "aria-checked"],
       ["preview chip", ".ppx-parity", /^Fast · Run once for exact preview$/], ["source chip", ".ppx-source-badge", /^Approximate$/], ["source label", ".ppx-source-label", /^First frame · \S+\.(gif|mp4|webm) · /]] },
-  { id: "03", board: "03", name: "Controls and states (Film Grain)", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["t", "Orion4D_FXMax_FilmGrain"], ["s", "SaveImage"]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["Orion4D_FXMax_FilmGrain", {}], run: scenario03 },
-  { id: "03b", board: "03", name: "Waiting for an input (Film Grain, nothing connected)", host: { nodes: [["t", "Orion4D_FXMax_FilmGrain"]], links: [] }, open: ["Orion4D_FXMax_FilmGrain", { link: false, token: false }],
+  { id: "03", board: "03", name: "Controls and states (Film Grain)", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["t", "FilmHouse_FilmGrain"], ["s", "SaveImage"]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["FilmHouse_FilmGrain", {}], run: scenario03 },
+  { id: "03b", board: "03", name: "Waiting for an input (Film Grain, nothing connected)", host: { nodes: [["t", "FilmHouse_FilmGrain"]], links: [] }, open: ["FilmHouse_FilmGrain", { link: false, token: false }],
     run: (cdp) => chipState(cdp, "waiting for an input", { text: /^Waiting for an input$/, tone: "info", message: /^$/, shot: false }) },
-  { id: "07a", board: "07", name: "Input row: image, exact", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["t", "Orion4D_FXMax"], ["s", "SaveImage"]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["Orion4D_FXMax", {}], extra: sourceChip("07a", null),
+  { id: "07a", board: "07", name: "Input row: image, exact", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["t", "FilmHouse_Sharpness"], ["s", "SaveImage"]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["FilmHouse_Sharpness", {}], extra: sourceChip("07a", null),
     texts: [["source label", ".ppx-source-label", /^Connected image · \S+\.png$/], ["source chip is empty", ".ppx-source-badge", /^$/], ["preview chip", ".ppx-parity", /^Exact 1:\d(\.\d)?$/]] },
-  { id: "07b", board: "07", name: "Input row: first frame, approximate", host: { nodes: [["v", "VHS_LoadVideo", { video: HOST_VIDEO, skip_first_frames: 3 }], ["t", "Orion4D_FXMax"], ["s", "SaveImage"]], links: [["v", 0, "t", 0], ["t", 0, "s", 0]] }, open: ["Orion4D_FXMax", { token: false, loader: GIF_LOADER(1) }], extra: sourceChip("07b", "chipWarn"),
+  { id: "07b", board: "07", name: "Input row: first frame, approximate", host: { nodes: [["v", "VHS_LoadVideo", { video: HOST_VIDEO, skip_first_frames: 3 }], ["t", "FilmHouse_Sharpness"], ["s", "SaveImage"]], links: [["v", 0, "t", 0], ["t", 0, "s", 0]] }, open: ["FilmHouse_Sharpness", { token: false, loader: GIF_LOADER(1) }], extra: sourceChip("07b", "chipWarn"),
     texts: [["source label", ".ppx-source-label", /^First frame · \S+\.(gif|mp4|webm) · /], ["source chip", ".ppx-source-badge", /^Approximate$/], ["preview chip", ".ppx-parity", /^Fast · Run once for exact preview$/]] },
-  { id: "07c", board: "07", name: "Input row: frame 0 from last run (cached)", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["i", "ImageInvert"], ["t", "Orion4D_FXMax"], ["s", "SaveImage"]], links: [["a", 0, "i", 0], ["i", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["Orion4D_FXMax", { loader: { type: "VAEDecode", title: "VAE Decode", id: 31 } }], extra: sourceChip("07c", "chipInfo"),
+  { id: "07c", board: "07", name: "Input row: frame 0 from last run (cached)", host: { nodes: [["a", "LoadImage", { image: HOST_IMAGE }], ["i", "ImageInvert"], ["t", "FilmHouse_Sharpness"], ["s", "SaveImage"]], links: [["a", 0, "i", 0], ["i", 0, "t", 0], ["t", 0, "s", 0]], run: true }, open: ["FilmHouse_Sharpness", { loader: { type: "VAEDecode", title: "VAE Decode", id: 31 } }], extra: sourceChip("07c", "chipInfo"),
     texts: [["source label", ".ppx-source-label", /^Frame 0 from last run · .+ \(#\d+\)$/], ["source chip", ".ppx-source-badge", /^Cached$/]] },
-  { id: "07d", board: "07", name: "Input row: fallback to the last run (codec)", host: { nodes: [["v", "VHS_LoadVideo", { video: HOST_VIDEO }], ["t", "Orion4D_FXMax"], ["s", "SaveImage"]], links: [["v", 0, "t", 0], ["t", 0, "s", 0]], run: true, afterRun: ["v", { video: HOST_BAD_VIDEO }] }, open: ["Orion4D_FXMax", { loader: { type: "VHS_LoadVideo", title: "Load Video", id: 44, widgets: [{ name: "video", value: "clip_0412.mp4" }] } }], extra: sourceChip("07d", "chipWarn"),
+  { id: "07d", board: "07", name: "Input row: fallback to the last run (codec)", host: { nodes: [["v", "VHS_LoadVideo", { video: HOST_VIDEO }], ["t", "FilmHouse_Sharpness"], ["s", "SaveImage"]], links: [["v", 0, "t", 0], ["t", 0, "s", 0]], run: true, afterRun: ["v", { video: HOST_BAD_VIDEO }] }, open: ["FilmHouse_Sharpness", { loader: { type: "VHS_LoadVideo", title: "Load Video", id: 44, widgets: [{ name: "video", value: "clip_0412.mp4" }] } }], extra: sourceChip("07d", "chipWarn"),
     texts: [["source label", ".ppx-source-label", /^\S+\.mp4 cannot be decoded here \(codec\) · frame 0 from last run$/], ["source chip", ".ppx-source-badge", /^Fallback$/]] },
-  { id: "07e", board: "07", name: "Input row: no preview", host: { nodes: [["d", "VAEDecode"], ["t", "Orion4D_FXMax"]], links: [["d", 0, "t", 0]] }, open: ["Orion4D_FXMax", { token: false, loader: { type: "VAEDecode", title: "VAE Decode", id: 31 } }], extra: sourceChip("07e", "chipNone"),
+  { id: "07e", board: "07", name: "Input row: no preview", host: { nodes: [["d", "VAEDecode"], ["t", "FilmHouse_Sharpness"]], links: [["d", 0, "t", 0]] }, open: ["FilmHouse_Sharpness", { token: false, loader: { type: "VAEDecode", title: "VAE Decode", id: 31 } }], extra: sourceChip("07e", "chipNone"),
     texts: [["source label", ".ppx-source-label", /^Video decoder output · queue the workflow once$/], ["source chip", ".ppx-source-badge", /^No preview$/], ["resolution meta", ".ppx-resolution", /^No cached frame yet$/]] },
 ];
 
@@ -718,7 +721,7 @@ async function openScenarioHost(cdp, scenario) {
   })()`);
   if (recipe.run) {
     await cdp.evaluate(`window.app.queuePrompt(0)`);
-    await untilIn(cdp, `Boolean(window.app.nodeOutputs?.[window.__target.id]?.orion4d_fxmax_preview?.[0]?.token)`, `the run's preview token (${scenario.id})`, 80);
+    await untilIn(cdp, `Boolean(window.app.nodeOutputs?.[window.__target.id]?.filmhouse_preview?.[0]?.token)`, `the run's preview token (${scenario.id})`, 80);
     if (recipe.afterRun) {
       const [key, widgets] = recipe.afterRun;
       await cdp.evaluate(`(() => { const node = window.__made[${JSON.stringify(key)}]; for (const [name, value] of Object.entries(${JSON.stringify(widgets)})) node.widgets.find((w) => w.name === name).value = value; })()`);
@@ -904,7 +907,7 @@ async function scenario03(cdp) {
 // Plan section 11: every one of the 16 node types opens its APP in the real frontend with no console error or exception and with no
 // upstream name in the APP's text (visible text, button names and tooltips). Each APP is closed with a real click on Close.
 async function openAllTypes(cdp) {
-  const types = await cdp.evaluate(`Object.keys(window.LiteGraph.registered_node_types).filter((k) => k.startsWith("Orion4D_FXMax")).sort()`);
+  const types = await cdp.evaluate(`Object.keys(window.LiteGraph.registered_node_types).filter((k) => k.startsWith("FilmHouse_")).sort()`);
   record("16 node types are registered in the host", types.length === 16, `${types.length}: ${types.join(", ")}`);
   for (const type of types) {
     const from = consoleLines.length;
@@ -924,7 +927,7 @@ async function openAllTypes(cdp) {
         const names = [...o.querySelectorAll("[aria-label],[title]")].flatMap((e) => [e.getAttribute("aria-label"), e.getAttribute("title")]).filter(Boolean);
         return { title: o.querySelector(".ppx-title")?.textContent, category: o.querySelector(".ppx-category")?.textContent, text: o.innerText + " " + names.join(" "), controls: o.querySelectorAll(".ppx-row").length };
       })()`);
-      const legacy = /orion4d|fxmax/i.exec(facts.text);
+      const legacy = UPSTREAM?.exec(facts.text);
       record(`${type}: the APP opens`, Boolean(facts.title) && facts.controls > 0, `title "${facts.title}", ${facts.category}, ${facts.controls} control rows`);
       record(`${type}: no upstream name in the APP's text`, !legacy, legacy ? `found "${legacy[0]}"` : "clean");
       const box = await cdp.evaluate(`(() => { const r = document.querySelector('.ppx-overlay [aria-label="Close"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -948,8 +951,8 @@ async function openAllTypes(cdp) {
 // id and has not run, then B runs, then A's tab is opened again. The assertions are on text, on requests and on PNG bytes, not on
 // screen pixels. At the base tree 08a goes red (the foreign frame and the node-id request); at the candidate all of them pass.
 const T_ID = 803; // the target's id in every workflow below
-const ID_ROUTE = /\/orion4d_fxmax\/(?:image|status)\//;
-const TOKEN_OF = (id) => `window.app.nodeOutputs?.[${id}]?.orion4d_fxmax_preview?.[0]?.token ?? null`;
+const ID_ROUTE = /\/filmhouse\/(?:image|status)\//;
+const TOKEN_OF = (id) => `window.app.nodeOutputs?.[${id}]?.filmhouse_preview?.[0]?.token ?? null`;
 
 // Round 4: a workflow is made the way the UI makes one. The graph is built OFFSCREEN (never in the live graph of the active workflow, so no tab's
 // graph is edited behind the frontend's change tracker), serialized, and opened with loadGraphData and a name, as File > Open does.
@@ -1018,28 +1021,28 @@ async function scenario08(cdp) {
   const state = async () => cdp.evaluate(`(() => {
     const store = window.app.nodeOutputs ?? {};
     const wf = window.app.extensionManager?.workflow;
-    return { path: wf?.activeWorkflow?.path ?? null, open: (wf?.openWorkflows ?? []).map((w) => w.path), keys: Object.keys(store), target: store[${T_ID}]?.orion4d_fxmax_preview?.[0]?.token ?? null };
+    return { path: wf?.activeWorkflow?.path ?? null, open: (wf?.openWorkflows ?? []).map((w) => w.path), keys: Object.keys(store), target: store[${T_ID}]?.filmhouse_preview?.[0]?.token ?? null };
   })()`);
   // Probes, never assertions: what A's workflow object and the output store hold at a given moment (planner's 08c questions).
   const wfProbe = () => cdp.evaluate(`(() => {
     const wf = window.app.extensionManager?.workflow, a = window.__wfA, tracked = a?.changeTracker?.nodeOutputs ?? null, live = window.app.nodeOutputs ?? {};
-    const token = (output) => output?.orion4d_fxmax_preview?.[0]?.token ?? null, file = (output) => output?.images?.[0]?.filename ?? null;
+    const token = (output) => output?.filmhouse_preview?.[0]?.token ?? null, file = (output) => output?.images?.[0]?.filename ?? null;
     const node = window.app.graph?.getNodeById(${T_ID}) ?? null;
     return { active: wf?.activeWorkflow?.path ?? null, activeIsA: wf?.activeWorkflow === a, trackerKeys: tracked ? Object.keys(tracked) : null,
       trackerToken: token(tracked?.[${T_ID}]), trackerFile804: file(tracked?.[804]), appToken: token(live[${T_ID}]), appFile804: file(live[804]), appKeys: Object.keys(live),
-      nodeIsA: node !== null && node === window.__a803, nodeIsB: node !== null && node === window.__b803, nodeToken: node?.__o4dPreviewToken ?? null, nodeSourcesToken: node?.__o4dPreviewSources?.token ?? null };
+      nodeIsA: node !== null && node === window.__a803, nodeIsB: node !== null && node === window.__b803, nodeToken: node?.__filmhousePreviewToken ?? null, nodeSourcesToken: node?.__filmhousePreviewSources?.token ?? null };
   })()`);
   const probe = async (name) => { probes[name] = await wfProbe().catch((error) => ({ error: String(error.message).split("\n")[0] })); console.log(`08 probe ${name}:`, JSON.stringify(probes[name])); writeProbes(); };
-  const writeProbes = () => writeFileSync(join(out, "08-probes.json"), JSON.stringify({ tokenA, tokenB, dialogs, probes, requests: requests.filter((url) => url.includes("/orion4d_fxmax/")) }, null, 2));
+  const writeProbes = () => writeFileSync(join(out, "08-probes.json"), JSON.stringify({ tokenA, tokenB, dialogs, probes, requests: requests.filter((url) => url.includes("/filmhouse/")) }, null, 2));
   const segment = async (name, run) => {
     try { await run(); } catch (error) { record(`${name}: the driver stalled or threw`, false, String(error.message).split("\n")[0]); }
     writeProbes();
   };
 
-  const A = { nodes: [["a", "LoadImage", { image: HOST_IMAGE }, 801], ["i", "ImageInvert", {}, 802], ["t", "Orion4D_FXMax", {}, T_ID], ["s", "SaveImage", {}, 804]],
+  const A = { nodes: [["a", "LoadImage", { image: HOST_IMAGE }, 801], ["i", "ImageInvert", {}, 802], ["t", "FilmHouse_Sharpness", {}, T_ID], ["s", "SaveImage", {}, 804]],
     links: [["a", 0, "i", 0], ["i", 0, "t", 0], ["t", 0, "s", 0]] };
-  const B_UNRUN = { nodes: [["d", "VAEDecode", {}, 801], ["t", "Orion4D_FXMax", {}, T_ID]], links: [["d", 0, "t", 0]] };
-  const B_RUN = { nodes: [["a", "LoadImage", { image: HOST_IMAGE }, 801], ["t", "Orion4D_FXMax", {}, T_ID], ["s", "SaveImage", {}, 804]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]] };
+  const B_UNRUN = { nodes: [["d", "VAEDecode", {}, 801], ["t", "FilmHouse_Sharpness", {}, T_ID]], links: [["d", 0, "t", 0]] };
+  const B_RUN = { nodes: [["a", "LoadImage", { image: HOST_IMAGE }, 801], ["t", "FilmHouse_Sharpness", {}, T_ID], ["s", "SaveImage", {}, 804]], links: [["a", 0, "t", 0], ["t", 0, "s", 0]] };
 
   // 08a. Workflow A runs its target; workflow B, a new tab with the same ids, has not run.
   await segment("08a", async () => {
@@ -1094,7 +1097,7 @@ async function scenario08(cdp) {
     record("08b: B read its own run", askedB.some((url) => url.includes(`/preview/${tokenB}`)), askedB.join(" "));
     record("08b: B made no request to a node-id route, and none to A's run", !askedB.some((url) => ID_ROUTE.test(url) || url.includes(tokenA)), askedB.join(" "));
     const inverse = await cdp.evaluate(`(async () => {
-      const load = async (token) => { const blob = await (await fetch("/api/orion4d_fxmax/preview/" + token + "?kind=original")).blob(); const bitmap = await createImageBitmap(blob);
+      const load = async (token) => { const blob = await (await fetch("/api/filmhouse/preview/" + token + "?kind=original")).blob(); const bitmap = await createImageBitmap(blob);
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx = canvas.getContext("2d"); ctx.drawImage(bitmap, 0, 0); return ctx.getImageData(0, 0, bitmap.width, bitmap.height); };
       const a = await load(${JSON.stringify(tokenA)}), b = await load(${JSON.stringify(tokenB)});
       if (a.width !== b.width || a.height !== b.height) return { ok: false, why: "sizes differ" };

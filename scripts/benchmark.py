@@ -49,7 +49,7 @@ STAGE_FUNCTIONS = ("_texture", "_clarity", "_unsharp", "_smart", "_high_pass", "
 
 # The heavy case of a node type, besides its default settings.
 HEAVY_CASES = {
-    "sharpnessmax": ("max_stack", {"pipeline": "Maximum Stack"}),
+    "sharpness": ("max_stack", {"pipeline": "Maximum Stack"}),
     "clarity": ("radius36", {"clarity_radius": 36.0}),
     "smart_sharpen": ("radius50", {"smart_radius": 50.0}),
     "color_fx_css_filters": (
@@ -179,7 +179,7 @@ def worker(request: dict) -> int:
     import torch
     from harness import load_package, stand_in_model_management
 
-    with tempfile.TemporaryDirectory(prefix="fxmax-bench-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="filmhouse-bench-") as tmp:
         loaded = load_package(Path(tmp), fake_server=False)
         stages: dict[str, float] = {}
         synchronize = [False]
@@ -468,10 +468,10 @@ def markdown(report: dict) -> str:
             f" {seconds_text(r)} | {p90} | {store} | {r['status']} |"
         )
     stages = [n.lstrip("_") for n in STAGE_FUNCTIONS]
-    lines += ["", "## SharpnessMax stages (median seconds)", "", f"| Case | {' | '.join(stages)} |"]
+    lines += ["", "## Sharpness stages (median seconds)", "", f"| Case | {' | '.join(stages)} |"]
     lines += ["| --- |" + " --- |" * len(stages)]
     for r in report["results"]:
-        if r["node_type"] == "sharpnessmax" and "stages" in r:
+        if r["node_type"] == "sharpness" and "stages" in r:
             cells = [f"{r['stages'][name]:.4f}" if name in r["stages"] else "-" for name in stages]
             lines.append(f"| {r['id']} | {' | '.join(cells)} |")
     return "\n".join(lines) + "\n"
@@ -522,7 +522,7 @@ def environment(cuda: bool) -> dict:
 def node_types() -> list[str]:
     from harness import load_package
 
-    with tempfile.TemporaryDirectory(prefix="fxmax-bench-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="filmhouse-bench-") as tmp:
         loaded = load_package(Path(tmp), fake_server=False)
         return [cls.NODE_TYPE for cls in loaded.package.NODE_CLASS_MAPPINGS.values()]
 

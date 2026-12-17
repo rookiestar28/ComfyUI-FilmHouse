@@ -77,15 +77,15 @@ lists the rest.
 
 ### `--serve`
 
-Starts the same isolated CPU host, runs no lane, prints `SERVING <url>` and puts `fxmax_rgb_basic.png`
+Starts the same isolated CPU host, runs no lane, prints `SERVING <url>` and puts `filmhouse_rgb_basic.png`
 into its input folder. It stops when the file `<evidence dir>/stop` appears, or after `--serve-cap`
 seconds (default and maximum 1800), then checks for leftover processes. Use a new evidence directory:
 an old `stop` file stops the host at once. Run it under
 `guarded_run.py --max-gb 16 --timeout-sec 2100`, and state that cap in the start record.
 
 `--video-fixtures` (with `--serve`) writes test videos into the input folder with the host
-interpreter's PyAV before the host starts: `fxmax_h264.mp4`, `fxmax_vp9.webm` and one that a browser
-cannot decode (ProRes `fxmax_undecodable.mov`, or `fxmax_truncated.mp4` when the build has no ProRes
+interpreter's PyAV before the host starts: `filmhouse_h264.mp4`, `filmhouse_vp9.webm` and one that a browser
+cannot decode (ProRes `filmhouse_undecodable.mov`, or `filmhouse_truncated.mp4` when the build has no ProRes
 encoder). Each has 24 frames of its own color with the frame number; frame 0 is red.
 
 `--vhs-dir <checkout> --vhs-revision <commit>` (with `--serve`) also writes a VideoHelperSuite
@@ -100,11 +100,11 @@ it only when the owner has allowed it for the run.
 | --- | --- |
 | H0 | no import error; the log does not name the checkout's `custom_nodes`; `/object_info` lists all 16 nodes with the input names, order, types, combo choices and outputs of this source tree; every script of `web/` is served |
 | H1 | per node type, `LoadImage -> node -> SaveImage` with `neutral` and one bundled preset; the saved PNG is within 1/255 of `floor(255 * golden)` (`SaveImage` truncates). `neutral` has no settings, so it renders the type's first default preset |
-| H2 | the schema route sends the package's schema; preset list, save, get and delete for every node type, in the isolated user directory; preview status and images, by node id, of the last 8 nodes H1 ran |
+| H2 | the schema route sends the package's schema; preset list, save, get and delete for every node type, in the isolated user directory; preview status and images, by each run's token, of the last 8 nodes H1 ran |
 | H2b | not part of the harness: `deploy_runtime.py --verify` on a deployed folder (below) |
 | H3 | a node whose `mask` input is the MASK output of an unmasked node still shows its full effect (one chain per engine) |
 | H4 | `/prompt` refuses a LATENT linked into `image` with `return_type_mismatch`, and a missing preset without embedded settings with the message that names it; the same preset with embedded settings renders its golden. Not part of the GPU lane |
-| H5 | two prompts with node id 5 and different inputs: each run's token reads its own preview, a cached run reports the same token, the deprecated node-id route shows the latest run, an unknown token is 404, and a third run with the first input again reports a token that reads the first input, never the second's. Not part of the GPU lane |
+| H5 | two prompts with node id 5 and different inputs: each run's token reads its own preview, a cached run reports the same token, an unknown token is 404, the two removed per-node addresses (`/image/{node_id}`, `/status/{node_id}`) answer 404, and a third run with the first input again reports a token that reads the first input, never the second's. Not part of the GPU lane |
 | H6 | behind a reverse proxy that serves the host only under `/comfy/`: the APP of the package, run by `tests/js/app_prefix.mjs` with Node, takes the settings schema, shows a run's preview and a connected input image and does New, Save and Delete, with every URL under the prefix and answered; `/comfy/scripts/api.js` and the extension's scripts are served. The APP runs against a stand-in DOM, and the prefix is given to its API client, not derived by the frontend. Not part of the GPU lane |
 | H7 | a preset planted in the package before the host starts is copied to the isolated user directory, byte for byte, and stays where it was; a user override of a built-in preset changes the render of an unchanged prompt and deleting it restores it; a built-in preset cannot be deleted (409), and a bad body (400), a large one (413) and a save to an unknown node type (404) are refused. Not part of the GPU lane |
 | H8 | per node type, `LoadImage -> node -> SaveImage` with the default preset, then `POST /render/{token}` with the same settings: the PNG is within 1/255 of the saved image (`SaveImage` truncates, the preview rounds); an unknown token answers 404 and another node type 409. One run on a 1248-wide picture then asks for a region of the render (within 1/255 of the saved image) and of the original (the input's bytes), and an out-of-frame region answers 400 on both routes. Not part of the GPU lane |

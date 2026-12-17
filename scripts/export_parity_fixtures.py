@@ -91,7 +91,7 @@ EXTRA_CASES = [
         1.0,
     ),
     (
-        "sharpnessmax",
+        "sharpness",
         "maximum stack at half",
         {
             "pipeline": "Maximum Stack",
@@ -140,7 +140,7 @@ def export(loaded, directory: Path) -> int:
         image = response["result"][0]
         # The APP gets the mask the preview cache holds, so a wrong one shows in the figures.
         if mask is not None:
-            token = response["ui"]["orion4d_fxmax_preview"][0]["token"]
+            token = response["ui"]["filmhouse_preview"][0]["token"]
             mask = loaded.core._PREVIEW_CACHE[token]["mask"][0].numpy().astype(np.float32) / 255.0
         height, width = source.shape[1:3]
         cases.append(

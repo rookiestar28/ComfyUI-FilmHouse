@@ -7,6 +7,7 @@ working tree directly: every load goes through a copy in a caller-provided tempo
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 import sys
 import tempfile
@@ -15,17 +16,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PACKAGE_NAME = "orion4d_fxmax"
+PACKAGE_NAME = "filmhouse"
 # `.coveragerc` maps this directory name back to the repository root. It must not equal the
 # repository folder name: path patterns are case-insensitive on Windows.
-COPY_DIR_NAME = "fxmax_pkg_copy"
+COPY_DIR_NAME = "filmhouse_pkg_copy"
 PACKAGE_FILES = (
     "__init__.py",
-    "Orion4D_FXMax.py",
+    "filmhouse_nodes.py",
     "_host.py",
     "color_fx_common.py",
     "color_fx_torch.py",
-    "fxmax_schema.py",
+    "filmhouse_schema.py",
     "preset_store.py",
     "utils.py",
 )
@@ -48,6 +49,12 @@ class LoadedPackage:
             if cls.NODE_TYPE == node_type:
                 return cls
         raise KeyError(node_type)
+
+
+def upstream_pattern() -> re.Pattern | None:
+    """The upstream names, from the git-ignored local file; no tracked file spells them. None when the file is absent."""
+    path = REPO_ROOT / ".planning" / "release_names_pattern.txt"
+    return re.compile(path.read_text(encoding="utf-8").strip(), re.IGNORECASE) if path.is_file() else None
 
 
 def copy_package(parent: Path, directory_name: str = COPY_DIR_NAME) -> Path:
@@ -121,11 +128,11 @@ def load_package(parent: Path, fake_server: bool = True) -> LoadedPackage:
     return LoadedPackage(
         root=root,
         package=package,
-        core=sys.modules[f"{PACKAGE_NAME}.Orion4D_FXMax"],
+        core=sys.modules[f"{PACKAGE_NAME}.filmhouse_nodes"],
         fx=sys.modules[f"{PACKAGE_NAME}.color_fx_common"],
         fx_torch=sys.modules[f"{PACKAGE_NAME}.color_fx_torch"],
         utils=sys.modules[f"{PACKAGE_NAME}.utils"],
-        schema=sys.modules[f"{PACKAGE_NAME}.fxmax_schema"],
+        schema=sys.modules[f"{PACKAGE_NAME}.filmhouse_schema"],
         routes=routes,
     )
 

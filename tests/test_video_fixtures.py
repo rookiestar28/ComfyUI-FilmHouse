@@ -75,14 +75,14 @@ class FakeAv:
 @pytest.mark.parametrize(
     "missing, third, kind",
     [
-        ((), "fxmax_undecodable.mov", "prores"),
-        (("prores_ks",), "fxmax_truncated.mp4", "truncated mp4 (ValueError)"),
+        ((), "filmhouse_undecodable.mov", "prores"),
+        (("prores_ks",), "filmhouse_truncated.mp4", "truncated mp4 (ValueError)"),
     ],
 )
 def test_fixtures_are_two_playable_videos_and_one_undecodable(tmp_path, missing, third, kind):
     av = FakeAv(missing)
     summary = fixtures_script.write_fixtures(av, tmp_path)
-    assert summary == {"files": ["fxmax_h264.mp4", "fxmax_vp9.webm", third], "undecodable": kind}
+    assert summary == {"files": ["filmhouse_h264.mp4", "filmhouse_vp9.webm", third], "undecodable": kind}
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted(summary["files"])
     assert all(stream.frames == fixtures_script.FRAMES for _, stream in av.encoded.values())
     if missing:

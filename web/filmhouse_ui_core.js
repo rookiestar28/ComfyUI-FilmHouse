@@ -4,11 +4,11 @@
 // from a data: URL, so it must keep having no imports and no side effects at load.
 
 // ---------------------------------------------------------------- settings schema
-// The server's fxmax_schema.py is the only definition of settings: every default, range, choice and
+// The server's filmhouse_schema.py is the only definition of settings: every default, range, choice and
 // control comes from the schema its route sends, which the functions below take as an argument.
 
 export function typeSchema(schema, nodeType) {
-  return schema.types[Object.hasOwn(schema.types, nodeType) ? nodeType : "sharpnessmax"];
+  return schema.types[Object.hasOwn(schema.types, nodeType) ? nodeType : "sharpness"];
 }
 
 export function numericSpec(schema, nodeType, key) {
@@ -36,7 +36,7 @@ export function appLayout(schema, nodeType) {
 }
 
 // ---------------------------------------------------------------- settings normalization
-// The same conversions as fxmax_schema.py, so the APP shows and writes what the render reads. They copy
+// The same conversions as filmhouse_schema.py, so the APP shows and writes what the render reads. They copy
 // Python's rules, the odd ones included: "nan" reads as the maximum, [] and {} as false.
 
 export function clamp(v, min, max) {
@@ -125,7 +125,7 @@ function convert(field, value, fallback) {
   return pyClamp(pyFloat(value) ?? fallback, field.min, field.max);
 }
 
-/** Every key of the node type and no other, as fxmax_schema.normalize gives them. */
+/** Every key of the node type and no other, as filmhouse_schema.normalize gives them. */
 export function normalizeSettings(raw, nodeType, schema) {
   const source = raw || {};
   const has = (key) => Object.hasOwn(source, key) && source[key] !== undefined;
@@ -493,7 +493,7 @@ const FAILURES = {
 // The token an executed node reports, or null. A run that ends while its workflow is not the active
 // tab delivers none.
 export function previewToken(output) {
-  return output?.orion4d_fxmax_preview?.[0]?.token || null;
+  return output?.filmhouse_preview?.[0]?.token || null;
 }
 
 // The token the frontend's output store (`app.nodeOutputs`) still holds for a node. The store is keyed by node

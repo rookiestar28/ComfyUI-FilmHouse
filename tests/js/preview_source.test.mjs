@@ -1,10 +1,10 @@
 // Preview-source resolution, frame verdicts, video frame extraction and the load order of
-// web/fxmax_ui_core.js, with plain objects standing in for graph nodes and the <video> element.
+// web/filmhouse_ui_core.js, with plain objects standing in for graph nodes and the <video> element.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-const source = await readFile(new URL("../../web/fxmax_ui_core.js", import.meta.url), "utf8");
+const source = await readFile(new URL("../../web/filmhouse_ui_core.js", import.meta.url), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 
 const node = (type, { id = 1, title, widgets = {}, linked = [], feeds = {}, imgs } = {}) => ({

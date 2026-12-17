@@ -25,7 +25,7 @@ test("the scale is preview pixels per render pixel; a video loader's custom size
 });
 
 test("the source size of a stored frame is asked from the status route of its root", () => {
-  assert.equal(core.previewStatusUrl("/orion4d_fxmax/preview/abc"), "/orion4d_fxmax/preview/abc/status");
+  assert.equal(core.previewStatusUrl("/filmhouse/preview/abc"), "/filmhouse/preview/abc/status");
 });
 
 test("a scaled value is not clamped back to the minimum of its range", () => {
@@ -62,12 +62,12 @@ async function opened(comfyClass, size) {
 }
 
 test("a stored frame is scaled by the size the server kept; without it the frame counts as full", async () => {
-  assert.deepEqual((await opened("Orion4D_FXMax_Clarity", { width: 8, height: 6 })).last(), [4, 0.5]);
-  assert.deepEqual((await opened("Orion4D_FXMax_Clarity", undefined)).last(), [4, 1]);
+  assert.deepEqual((await opened("FilmHouse_Clarity", { width: 8, height: 6 })).last(), [4, 0.5]);
+  assert.deepEqual((await opened("FilmHouse_Clarity", undefined)).last(), [4, 1]);
 });
 
 test("a dragged color picker is computed at half size, and in full when it lets go", async () => {
-  const app = await opened("Orion4D_FXMax_PhotoFilter", { width: 8, height: 6 });
+  const app = await opened("FilmHouse_PhotoFilter", { width: 8, height: 6 });
   const picker = app.all.find((el) => el.type === "color");
   picker.value = "#102030";
   picker.fire("input");
@@ -77,7 +77,7 @@ test("a dragged color picker is computed at half size, and in full when it lets 
 });
 
 test("a held arrow key is computed at half size, a single press in full", async () => {
-  const app = await opened("Orion4D_FXMax_Clarity");
+  const app = await opened("FilmHouse_Clarity");
   const field = app.all.find((el) => el.classes.has("ppx-num"));
   field.fire("keydown", { key: "ArrowUp", repeat: false });
   assert.deepEqual(app.last(), [4, 1]);
@@ -88,7 +88,7 @@ test("a held arrow key is computed at half size, a single press in full", async 
 });
 
 test("a dragged curve point is computed at half size, and in full when it is let go", async () => {
-  const app = await opened("Orion4D_FXMax_Curves");
+  const app = await opened("FilmHouse_Curves");
   const canvas = app.all.find((el) => el.classes.has("ppx-curves-canvas"));
   canvas.fire("mousedown", { clientX: 400, clientY: 200 });
   assert.deepEqual(app.last(), [2, 0.5]);

@@ -9,36 +9,36 @@ import {
   detailView, pictureRect, tilePlacement, visibleRegion, actualZoom, zoomLimits, zoomPercent,
   resolutionLabel, resolveEdit, presetFallbackNotice, presetLabel, resolvePreviewSource, serverUrl, stepValue,
   changedKeys, chipTone, controlKind, presetOrigin, sectionMeta, sectionRuns,
-} from "./fxmax_ui_core.js";
-import { applyPreviewEffect, halvePreview } from "./fxmax_preview_core.js";
+} from "./filmhouse_ui_core.js";
+import { applyPreviewEffect, halvePreview } from "./filmhouse_preview_core.js";
 
-const EXTENSION_NAME = "Orion4D.FXMax";
-const BACKEND_BASE = "/orion4d_fxmax";
+const EXTENSION_NAME = "FilmHouse";
+const BACKEND_BASE = "/filmhouse";
 const CURVE_LABELS = { rgb: "RGB", r: "Red", g: "Green", b: "Blue" };
 const CURVE_COLORS = { rgb: "rgba(255,220,0,1)", r: "rgba(255,80,80,1)", g: "rgba(80,230,80,1)", b: "rgba(80,130,255,1)" };
 
-// The sidebar, header name and icon of each node type come with the settings schema (fxmax_schema.py).
+// The sidebar, header name and icon of each node type come with the settings schema (filmhouse_schema.py).
 const NODE_SPECS = {
-  Orion4D_FXMax: { nodeType: "sharpnessmax" },
-  Orion4D_FXMax_Clarity: { nodeType: "clarity" },
-  Orion4D_FXMax_Texture: { nodeType: "texture" },
-  Orion4D_FXMax_SmartSharpen: { nodeType: "smart_sharpen" },
-  Orion4D_FXMax_UnsharpMask: { nodeType: "unsharp_mask" },
-  Orion4D_FXMax_HighPass: { nodeType: "high_pass" },
-  Orion4D_FXMax_ChannelMixer: { nodeType: "color_fx_channel_mixer" },
-  Orion4D_FXMax_ColorBalance: { nodeType: "color_fx_color_balance" },
-  Orion4D_FXMax_CSSFilters: { nodeType: "color_fx_css_filters" },
-  Orion4D_FXMax_DCTLToneMapper: { nodeType: "color_fx_dctl_tone_mapper" },
-  Orion4D_FXMax_HSL: { nodeType: "color_fx_hsl" },
-  Orion4D_FXMax_Matrix3x3: { nodeType: "color_fx_matrix_3x3" },
-  Orion4D_FXMax_PhotoFilter: { nodeType: "color_fx_photo_filter" },
-  Orion4D_FXMax_Vibrance: { nodeType: "color_fx_vibrance" },
-  Orion4D_FXMax_Curves: { nodeType: "color_fx_curves" },
-  Orion4D_FXMax_FilmGrain: { nodeType: "color_fx_film_grain" },
+  FilmHouse_Sharpness: { nodeType: "sharpness" },
+  FilmHouse_Clarity: { nodeType: "clarity" },
+  FilmHouse_Texture: { nodeType: "texture" },
+  FilmHouse_SmartSharpen: { nodeType: "smart_sharpen" },
+  FilmHouse_UnsharpMask: { nodeType: "unsharp_mask" },
+  FilmHouse_HighPass: { nodeType: "high_pass" },
+  FilmHouse_ChannelMixer: { nodeType: "color_fx_channel_mixer" },
+  FilmHouse_ColorBalance: { nodeType: "color_fx_color_balance" },
+  FilmHouse_CSSFilters: { nodeType: "color_fx_css_filters" },
+  FilmHouse_DCTLToneMapper: { nodeType: "color_fx_dctl_tone_mapper" },
+  FilmHouse_HSL: { nodeType: "color_fx_hsl" },
+  FilmHouse_Matrix3x3: { nodeType: "color_fx_matrix_3x3" },
+  FilmHouse_PhotoFilter: { nodeType: "color_fx_photo_filter" },
+  FilmHouse_Vibrance: { nodeType: "color_fx_vibrance" },
+  FilmHouse_Curves: { nodeType: "color_fx_curves" },
+  FilmHouse_FilmGrain: { nodeType: "color_fx_film_grain" },
 };
 
 function getSpecForNode(node) {
-  return NODE_SPECS[node?.comfyClass || node?.type] || NODE_SPECS.Orion4D_FXMax;
+  return NODE_SPECS[node?.comfyClass || node?.type] || NODE_SPECS.FilmHouse_Sharpness;
 }
 
 function widget(node, name) {
@@ -62,11 +62,11 @@ function setWidgetValue(node, name, value) {
 // The preset widget's label marks edited settings: both node renderers draw it, while only the classic
 // one calls onDrawForeground.
 function setPresetModified(node, modified) {
-  node.__o4dSharpnessPresetDirty = modified;
+  node.__filmhouseSharpnessPresetDirty = modified;
   const w = widget(node, "preset");
   if (!w) return;
-  if (w.__o4dFxMaxLabel === undefined) w.__o4dFxMaxLabel = w.label ?? null;
-  w.label = modified ? `${w.__o4dFxMaxLabel || w.name} • modified` : w.__o4dFxMaxLabel ?? undefined;
+  if (w.__filmhouseLabel === undefined) w.__filmhouseLabel = w.label ?? null;
+  w.label = modified ? `${w.__filmhouseLabel || w.name} • modified` : w.__filmhouseLabel ?? undefined;
 }
 
 function hideRawSettingsWidget(node) {
@@ -109,7 +109,7 @@ function readEmbeddedSettings(node, nodeType) {
       settings,
     };
   } catch (err) {
-    console.warn("[Orion4D_FXMax] Invalid raw_settings JSON ignored:", err);
+    console.warn("[FilmHouse] Invalid raw_settings JSON ignored:", err);
     return null;
   }
 }
@@ -151,9 +151,9 @@ function embeddedSettingsMatchesPreset(node, nodeType, presetName) {
 }
 
 async function syncEmbeddedSettingsFromSelectedPreset(node, spec, presetName) {
-  const nodeType = spec?.nodeType || "sharpnessmax";
+  const nodeType = spec?.nodeType || "sharpness";
   const name = String(presetName || getWidgetValue(node, "preset", "") || "");
-  if (!name || node.__o4dFxMaxAppIsWritingPreset) return;
+  if (!name || node.__filmhouseAppIsWritingPreset) return;
   if (embeddedSettingsMatchesPreset(node, nodeType, name)) return;
   try {
     const payload = await getPreset(nodeType, name);
@@ -168,13 +168,13 @@ async function syncEmbeddedSettingsFromSelectedPreset(node, spec, presetName) {
     node.setDirtyCanvas?.(true, true);
     app.graph?.setDirtyCanvas?.(true, true);
   } catch (err) {
-    console.warn(`[Orion4D_FXMax] Unable to sync raw_settings from preset ${name}:`, err);
+    console.warn(`[FilmHouse] Unable to sync raw_settings from preset ${name}:`, err);
   }
 }
 
 function bindPresetWidgetToEmbeddedSettings(node, spec) {
   const w = widget(node, "preset");
-  if (!w || w.__o4dFxMaxPresetSyncBound) return;
+  if (!w || w.__filmhousePresetSyncBound) return;
   const oldCallback = w.callback;
   w.callback = function(value, ...args) {
     const result = oldCallback?.call(this, value, ...args);
@@ -182,7 +182,7 @@ function bindPresetWidgetToEmbeddedSettings(node, spec) {
     setTimeout(() => syncEmbeddedSettingsFromSelectedPreset(node, spec, selected), 0);
     return result;
   };
-  w.__o4dFxMaxPresetSyncBound = true;
+  w.__filmhousePresetSyncBound = true;
   setTimeout(() => syncEmbeddedSettingsFromSelectedPreset(node, spec, w.value), 250);
 }
 
@@ -294,7 +294,7 @@ const frameGone = (error) => error.status === 404 && !/^(Unknown node type|Too l
 let schemaRequest = null;
 function loadSchema() {
   schemaRequest ??= fetchJSON(`${BACKEND_BASE}/schema?t=${Date.now()}`).then((schema) => {
-    if (!schema?.types?.sharpnessmax) throw new Error("the reply is not a settings schema");
+    if (!schema?.types?.sharpness) throw new Error("the reply is not a settings schema");
     return schema;
   }).catch((error) => {
     schemaRequest = null;
@@ -303,7 +303,7 @@ function loadSchema() {
   return schemaRequest;
 }
 
-async function listPresets(nodeType = "sharpnessmax") {
+async function listPresets(nodeType = "sharpness") {
   return await fetchJSON(`${BACKEND_BASE}/presets/${encodeURIComponent(nodeType)}?t=${Date.now()}`);
 }
 
@@ -819,7 +819,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
 
   injectStyles();
 
-  const nodeType = spec.nodeType || "sharpnessmax";
+  const nodeType = spec.nodeType || "sharpness";
   const layout = appLayout(schema, nodeType);
   hideRawSettingsWidget(node);
   const overlay = makeOverlay();
@@ -978,7 +978,7 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
   function setPresetDirty(value) {
     isDirty = Boolean(value);
     const presetWidget = widget(node, "preset");
-    if (presetWidget) presetWidget.__o4dSharpnessDirty = isDirty;
+    if (presetWidget) presetWidget.__filmhouseSharpnessDirty = isDirty;
     setPresetModified(node, isDirty);
     presetBlock.classList.toggle("dirty", isDirty);
     presetState.textContent = isDirty ? "Modified" : "Saved";
@@ -1494,9 +1494,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       stored = { ...state };
       presetSelect.value = presetName;
       syncDeleteButton();
-      node.__o4dFxMaxAppIsWritingPreset = true;
+      node.__filmhouseAppIsWritingPreset = true;
       setWidgetValue(node, "preset", presetName);
-      node.__o4dFxMaxAppIsWritingPreset = false;
+      node.__filmhouseAppIsWritingPreset = false;
       embedState(presetName);
       notices.clear();
       refreshControlsValues();
@@ -1796,15 +1796,15 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     // again, so a token kept only on the node is lost, and this read gets it back. A missing token means "not run yet"
     // and never a reason to look the node id up: the server's node-id routes answer with the latest run of that id,
     // which can be another workflow's frame under this node's label. Do not add a fallback to them here.
-    if (!node.__o4dPreviewToken) {
+    if (!node.__filmhousePreviewToken) {
       const stored = storedPreviewToken(app.nodeOutputs, node.id, inRootGraph ? null : node.graph.id);
-      if (stored) node.__o4dPreviewToken = stored;
+      if (stored) node.__filmhousePreviewToken = stored;
     }
     // One root for the frame and its mask, so the two never come from different runs.
     const isStored = (url) => fetchJSON(`${url}?t=${stamp}`).then(() => true, () => false);
     let root = null;
     const cacheRoot = () => {
-      return (root ??= previewCacheRoot(BACKEND_BASE, node.__o4dPreviewToken, isStored));
+      return (root ??= previewCacheRoot(BACKEND_BASE, node.__filmhousePreviewToken, isStored));
     };
     const cacheUrl = async (kind) => {
       const base = await cacheRoot();
@@ -1858,8 +1858,8 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
     sourceScale = previewScale(sourceData.width, frame);
     halfSize = null;
 
-    const token = node.__o4dPreviewToken;
-    const recorded = node.__o4dPreviewSources;
+    const token = node.__filmhousePreviewToken;
+    const recorded = node.__filmhousePreviewSources;
     refusal = exactRefusal({ token, recorded, tone: row.tone, image: source, mask: maskSource, maskFromFile });
     const storedRoot = refusal ? null : await cacheRoot();
     exactUrl = previewRenderUrl(storedRoot);
@@ -1886,9 +1886,9 @@ async function openSharpnessApp(node, spec = getSpecForNode(node)) {
       syncDeleteButton();
       ensurePresetOption(node, presetName);
 
-      node.__o4dFxMaxAppIsWritingPreset = true;
+      node.__filmhouseAppIsWritingPreset = true;
       setWidgetValue(node, "preset", presetName);
-      node.__o4dFxMaxAppIsWritingPreset = false;
+      node.__filmhouseAppIsWritingPreset = false;
 
       refreshControlsValues();
 
@@ -2108,10 +2108,10 @@ app.registerExtension({
       const token = previewToken(output);
       // The same token again is a cached run: what that run read was recorded then. A token taken back from the
       // frontend's store has no record yet, and a cached run reads what that run read, so it records it.
-      if (!token || (token === this.__o4dPreviewToken && this.__o4dPreviewSources?.token === token)) return;
-      this.__o4dPreviewToken = token;
+      if (!token || (token === this.__filmhousePreviewToken && this.__filmhousePreviewSources?.token === token)) return;
+      this.__filmhousePreviewToken = token;
       const identity = (name) => sourceIdentity(resolvePreviewSource(this, previewGraph, name));
-      this.__o4dPreviewSources = { token, image: identity("image"), mask: identity("mask") };
+      this.__filmhousePreviewSources = { token, image: identity("image"), mask: identity("mask") };
     };
   },
 });

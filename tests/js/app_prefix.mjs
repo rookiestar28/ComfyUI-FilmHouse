@@ -40,7 +40,7 @@ const { open } = await loadApp(pathToFileURL(web + sep));
 const options = { apiBase: prefix, fetch, loadImage, preset };
 
 // The preview of a finished run, then New, Save and Delete.
-const first = await open("Orion4D_FXMax_Clarity", { ...options, token });
+const first = await open("FilmHouse_Clarity", { ...options, token });
 await idle();
 for (const button of first.overlay.all("ppx-secondary")) {
   button.click();
@@ -50,7 +50,7 @@ for (const button of first.overlay.all("ppx-secondary")) {
 // A connected Load Image node.
 const source = { id: 3, type: "LoadImage", widgets: [{ name: "image", value: input }] };
 const graph = { links: { 1: { origin_id: 3 } }, getNodeById: (id) => (id === 3 ? source : null), setDirtyCanvas() {} };
-await open("Orion4D_FXMax_Clarity", { ...options, graph, inputs: [{ name: "image", link: 1 }] });
+await open("FilmHouse_Clarity", { ...options, graph, inputs: [{ name: "image", link: 1 }] });
 await idle();
 
 console.log(JSON.stringify({ requests, images }));

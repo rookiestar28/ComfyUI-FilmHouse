@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-const source = await readFile(new URL("../../web/fxmax_ui_core.js", import.meta.url), "utf8");
+const source = await readFile(new URL("../../web/filmhouse_ui_core.js", import.meta.url), "utf8");
 const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 
 test("a run's token is read from its output, when there is one", () => {
-  assert.equal(core.previewToken({ orion4d_fxmax_preview: [{ token: "abc" }] }), "abc");
-  for (const output of [undefined, null, {}, { orion4d_fxmax_preview: [] }]) assert.equal(core.previewToken(output), null);
+  assert.equal(core.previewToken({ filmhouse_preview: [{ token: "abc" }] }), "abc");
+  for (const output of [undefined, null, {}, { filmhouse_preview: [] }]) assert.equal(core.previewToken(output), null);
 });
 
 const root = async (token, stored) => {

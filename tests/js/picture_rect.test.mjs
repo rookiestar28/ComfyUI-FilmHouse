@@ -3,7 +3,7 @@
 // outermost row partly covered (0.67), so the 1 px outline read dark on bright pictures.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pictureRect } from "../../web/fxmax_ui_core.js";
+import { pictureRect } from "../../web/filmhouse_ui_core.js";
 
 test("a fractional fit is snapped to whole pixels whose edges are the rounded edges", () => {
   const r = pictureRect(96, 64, 1064, 768);

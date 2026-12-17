@@ -64,7 +64,7 @@ test("on the source's pixel grid a tile is not moved off whole pixels", () => {
 
 test("on a 3840 source \"100%\" reads 100% and turns the detail view on; wheel steps go on from there", async () => {
   // The stand-in's preview is 4 x 3, so the source is too.
-  const app = await open("Orion4D_FXMax_Clarity", { size: { width: 3840, height: 2880 }, token: "A".repeat(22) });
+  const app = await open("FilmHouse_Clarity", { size: { width: 3840, height: 2880 }, token: "A".repeat(22) });
   await drain();
   const readout = () => app.overlay.one("ppx-zoom").textContent;
   const button = (label) => [...app.overlay.walk()].find((el) => el.tagName === "BUTTON" && el.textContent === label);

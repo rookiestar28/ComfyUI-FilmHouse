@@ -23,6 +23,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PRODUCTION_RULES = "E9,F63,F7,F82,F401"
 # Top-level directories that may change while the gate runs (other tools and sessions write there).
 UNWATCHED = {".git", ".venv", ".venv-wsl", ".tmp", ".planning", "reference"}
+# The names of the upstream project live in this git-ignored file only, so no tracked file spells them.
+NAMES_PATTERN_FILE = REPO_ROOT / ".planning" / "release_names_pattern.txt"
+# Files that name the upstream project on purpose: the license text and the attribution notice.
+NAMES_ALLOWED = ("LICENSE", "NOTICE.md")
 PACKAGES = ("torch", "numpy", "Pillow", "aiohttp", "pytest", "pytest-cov", "ruff", "detect-secrets")
 
 
@@ -37,9 +41,9 @@ def run(command: list, env: dict) -> None:
         raise StageFailed(f"exit code {result.returncode} from: {' '.join(parts[:6])}")
 
 
-def git_files(*args: str) -> list[str]:
+def git_files(*args: str, root: Path = REPO_ROOT) -> list[str]:
     command = ["git", "ls-files", "-z", *args]
-    output = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, check=True).stdout
+    output = subprocess.run(command, cwd=root, capture_output=True, check=True).stdout
     return [name for name in output.decode("utf-8").split("\0") if name]
 
 
@@ -62,6 +66,37 @@ def stage_hygiene(work: Path, env: dict) -> str:
     shutil.copy2(REPO_ROOT / ".secrets.baseline", baseline)  # the hook may rewrite its baseline
     run(python("-m", "detect_secrets.pre_commit_hook", "--baseline", baseline, *files), env)
     return f"{len(files)} files scanned for secrets"
+
+
+def names_problems(pattern: str, root: Path = REPO_ROOT) -> list[str]:
+    """Where the upstream names appear in a tracked or new file (`path:line`) or in a file path. The tree is read, not changed."""
+    compiled = re.compile(pattern, re.IGNORECASE)
+    problems = [f"path: {name}" for name in git_files("-co", "--exclude-standard", root=root) if compiled.search(name)]
+    excluded = [f":(exclude){name}" for name in NAMES_ALLOWED]
+    result = subprocess.run(
+        ["git", "grep", "-I", "-n", "-i", "-E", "--untracked", "-e", pattern, "--", ".", *excluded],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode not in (0, 1):
+        raise StageFailed(f"git grep failed with exit code {result.returncode}")
+    for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+        name, number, _ = line.split(":", 2)
+        problems.append(f"{name}:{number}")
+    return problems
+
+
+def stage_names(work: Path, env: dict) -> str:
+    if not NAMES_PATTERN_FILE.is_file():
+        return "SKIPPED (no local pattern file)"
+    pattern = NAMES_PATTERN_FILE.read_text(encoding="utf-8").strip()
+    if not pattern:
+        raise StageFailed("the local pattern file is empty")
+    problems = names_problems(pattern)
+    if problems:
+        raise StageFailed(f"{len(problems)} upstream-name hits: {', '.join(problems[:20])}")
+    return "no upstream name in any tracked or new file or path (LICENSE and NOTICE.md excepted)"
 
 
 def stage_lint(work: Path, env: dict) -> str:
@@ -101,7 +136,7 @@ def stage_js(work: Path, env: dict) -> str:
         raise StageFailed(f"{parity.name} not found")
     export = work / "parity"
     run(python("scripts/export_parity_fixtures.py", export), env)
-    env = {**env, "FXMAX_PARITY_DIR": str(export)}
+    env = {**env, "FILMHOUSE_PARITY_DIR": str(export)}
     run([node, "--test", *(suite for suite in suites if suite != parity)], env)
     run_without_skips([node, "--test", "--test-reporter=tap", parity], env)
     return f"{len(suites)} node:test file(s); preview parity enforced"
@@ -150,6 +185,7 @@ def stage_host(work: Path, env: dict) -> str:
 
 STAGES = {
     "hygiene": stage_hygiene,
+    "names": stage_names,
     "lint": stage_lint,
     "web": stage_web,
     "js": stage_js,
@@ -201,7 +237,7 @@ def main() -> int:
     started = time.perf_counter()
     failed = False
 
-    with tempfile.TemporaryDirectory(prefix="fxmax-gate-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="filmhouse-gate-") as tmp:
         for name in selected:
             print(f"\n=== {name}", flush=True)
             work = Path(tmp) / name

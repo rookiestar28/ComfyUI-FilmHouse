@@ -1,6 +1,6 @@
-// createNumberField of web/orion4d_fxmax.js against a minimal fake DOM. The APP file imports the
+// createNumberField of web/filmhouse.js against a minimal fake DOM. The APP file imports the
 // ComfyUI frontend, so the function's own source is cut out of it and evaluated with the real
-// helpers of fxmax_ui_core.js. Layout, focus and the browser's own events are the host checklist's.
+// helpers of filmhouse_ui_core.js. Layout, focus and the browser's own events are the host checklist's.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -8,8 +8,8 @@ import { test } from "node:test";
 import { SCHEMA } from "./app_stand_in.mjs";
 
 const read = (name) => readFile(new URL(`../../web/${name}`, import.meta.url), "utf8");
-const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("fxmax_ui_core.js"))}`);
-const app = await read("orion4d_fxmax.js");
+const core = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(await read("filmhouse_ui_core.js"))}`);
+const app = await read("filmhouse.js");
 const body = app.slice(app.indexOf("function createNumberField("), app.indexOf("function createSelect("));
 
 class Element {
@@ -28,7 +28,7 @@ const createNumberField = new Function(
 )(() => new Element(), { createElement: () => new Element() }, core.formatNumeric, core.rangeLabel,
   core.resolveEdit, core.stepValue, core.clampNotice, core.rejectNotice);
 
-function mount(value, nodeType = "sharpnessmax", key = "sharpen_radius", names = {}) {
+function mount(value, nodeType = "sharpness", key = "sharpen_radius", names = {}) {
   const commits = [];
   const notices = [];
   const tones = [];
@@ -59,7 +59,7 @@ test("the field is a labelled decimal text input", () => {
 });
 
 test("a shortened label keeps the full name for assistive technology and notices", () => {
-  const { field, notices, tones, type, press } = mount(50, "sharpnessmax", "sharpen_radius",
+  const { field, notices, tones, type, press } = mount(50, "sharpness", "sharpen_radius",
     { name: "Sharpen radius", ariaLabel: "Sharpen radius" });
   assert.equal(field.input.attributes["aria-label"], "Sharpen radius");
   type("80");

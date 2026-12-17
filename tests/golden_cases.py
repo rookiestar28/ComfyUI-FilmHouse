@@ -19,7 +19,7 @@ import torch
 from harness import REPO_ROOT, LoadedPackage
 
 GOLDEN_DIR = REPO_ROOT / "tests" / "goldens"
-SHARPNESS_TYPES = ("sharpnessmax", "clarity", "texture", "smart_sharpen", "unsharp_mask", "high_pass")
+SHARPNESS_TYPES = ("sharpness", "clarity", "texture", "smart_sharpen", "unsharp_mask", "high_pass")
 COLOR_TYPES = (
     "color_fx_channel_mixer",
     "color_fx_color_balance",
@@ -40,7 +40,7 @@ THRESHOLDS = dict.fromkeys(NODE_TYPES, 1e-5)
 # Preset cases are listed explicitly, so that untracked preset files in a working tree cannot change
 # the case list. test_goldens.py checks this list against the tracked preset files.
 PRESET_FOLDERS = {
-    "sharpnessmax": "Sharpness_SharpnessMax",
+    "sharpness": "Sharpness_Sharpness",
     "clarity": "Sharpness_Clarity",
     "texture": "Sharpness_Texture",
     "smart_sharpen": "Sharpness_SmartSharpen",
@@ -50,7 +50,7 @@ PRESET_FOLDERS = {
     "color_fx_film_grain": "filters_film_grain",
 }
 PRESET_NAMES = {
-    "sharpnessmax": ("Clean Upscale", "Landscape Max", "Micro Texture", "Product Crisp", "Soft Portrait"),
+    "sharpness": ("Clean Upscale", "Landscape Max", "Micro Texture", "Product Crisp", "Soft Portrait"),
     "clarity": ("Natural Clarity", "Soft Portrait Clarity", "Strong Local Contrast"),
     "texture": ("Fine Texture", "Natural Texture", "Strong Texture"),
     "smart_sharpen": ("Clean Upscale Smart", "Crisp Smart Sharpen", "Natural Smart Sharpen"),
@@ -104,7 +104,7 @@ def _mask_controls(**settings) -> Case:
 
 
 def _boundary_cases(node_type: str) -> list[Case]:
-    if node_type == "sharpnessmax":
+    if node_type == "sharpness":
         pipelines = ("USM Only", "Smart Only", "HighPass Only", "Texture + Clarity", "Maximum Stack")
         return [
             *_value_cases("pipeline", *pipelines),

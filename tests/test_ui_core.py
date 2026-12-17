@@ -22,7 +22,7 @@ const fs = require("fs");
 const request = JSON.parse(fs.readFileSync(0, "utf8"));
 const source = fs.readFileSync(request.module, "utf8");
 const url = (text) => "data:text/javascript;charset=utf-8," + encodeURIComponent(text);
-const preview = fs.readFileSync(request.preview, "utf8").replace('"./fxmax_ui_core.js"', JSON.stringify(url(source)));
+const preview = fs.readFileSync(request.preview, "utf8").replace('"./filmhouse_ui_core.js"', JSON.stringify(url(source)));
 Promise.all([import(url(source)), import(url(preview))]).then(([core, math]) => {
   const schema = JSON.parse(fs.readFileSync(request.schema, "utf8"));
   const results = request.cases.map(([nodeType, raw]) => core.normalizeSettings(raw, nodeType, schema));
@@ -46,8 +46,8 @@ def js(cases: list, curves: list | None = None) -> dict:
         pytest.skip("Node.js not found")
     web = REPO_ROOT / "web"
     request = {
-        "module": str(web / "fxmax_ui_core.js"),
-        "preview": str(web / "fxmax_preview_core.js"),
+        "module": str(web / "filmhouse_ui_core.js"),
+        "preview": str(web / "filmhouse_preview_core.js"),
         "schema": str(REPO_ROOT / "tests" / "schema_snapshot.json"),
         "cases": cases,
         "curves": curves or [],

@@ -15,7 +15,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
-BASE = "/orion4d_fxmax"
+BASE = "/filmhouse"
 MASKED = {"invert_mask": "Yes", "mask_blur": 4.0, "mask_opacity": 0.8}
 
 
@@ -52,7 +52,7 @@ def run(loaded, node_type: str, settings: dict, image: torch.Tensor, mask=None, 
     preset, payload = golden_cases.node_inputs(loaded, node_type, settings)
     response = loaded.node_class(node_type)().apply(image.clone(), preset, payload, mask=mask, unique_id=unique_id)
     resolved = loaded.core.resolve_node_settings(preset, payload, node_type)
-    token = response["ui"]["orion4d_fxmax_preview"][0]["token"] if response["ui"] else None
+    token = response["ui"]["filmhouse_preview"][0]["token"] if response["ui"] else None
     return token, resolved, response["result"][0]
 
 

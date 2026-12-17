@@ -1,4 +1,4 @@
-# Orion4D_FXMax/Orion4D_FXMax.py
+# ComfyUI-FilmHouse/filmhouse_nodes.py
 # Preset-driven receiver nodes + HTML/JS app bridge for ComfyUI.
 
 import asyncio
@@ -48,7 +48,7 @@ from .utils import (
     merge_channels,
 )
 from ._host import compute_device, frames_per_chunk, intermediate_device, map_frames
-from . import fxmax_schema, preset_store
+from . import filmhouse_schema, preset_store
 from .color_fx_torch import FRAME_AWARE_FX, TORCH_REGISTRY, legacy_noise_threads
 from .preset_store import safe_name as _safe_preset_name
 
@@ -56,7 +56,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 PRESETS_DIR = ROOT_DIR / "presets"
 
 NODE_TYPE_SPECS: Dict[str, Dict[str, str]] = {
-    "sharpnessmax": {"folder": "Sharpness_SharpnessMax", "label": "SharpnessMax"},
+    "sharpness": {"folder": "Sharpness_Sharpness", "label": "Sharpness"},
     "clarity": {"folder": "Sharpness_Clarity", "label": "Clarity"},
     "texture": {"folder": "Sharpness_Texture", "label": "Texture"},
     "smart_sharpen": {"folder": "Sharpness_SmartSharpen", "label": "Smart Sharpen"},
@@ -79,20 +79,20 @@ COLOR_NODE_TYPE_SPECS: Dict[str, Dict[str, str]] = {
 }
 NODE_TYPE_SPECS.update(COLOR_NODE_TYPE_SPECS)
 
-# Every setting is declared in fxmax_schema.py. These are its views that the presets below are built from:
+# Every setting is declared in filmhouse_schema.py. These are its views that the presets below are built from:
 # the sharpness defaults, and what each node type declares of its own.
-DEFAULT_SETTINGS: Dict[str, Any] = {f.key: f.default for f in fxmax_schema.FIELDS["sharpnessmax"]}
+DEFAULT_SETTINGS: Dict[str, Any] = {f.key: f.default for f in filmhouse_schema.FIELDS["sharpness"]}
 TYPE_DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     node_type: {
         f.key: f.default
         for f in fields
-        if (f not in fxmax_schema.MASK_FIELDS if node_type.startswith("color_fx_") else f.fallback is not None)
+        if (f not in filmhouse_schema.MASK_FIELDS if node_type.startswith("color_fx_") else f.fallback is not None)
     }
-    for node_type, fields in fxmax_schema.FIELDS.items()
+    for node_type, fields in filmhouse_schema.FIELDS.items()
 }
 
 DEFAULT_PRESETS: Dict[str, Dict[str, Dict[str, Any]]] = {
-    "sharpnessmax": {
+    "sharpness": {
         "Soft Portrait": {
             **DEFAULT_SETTINGS,
             "pipeline": "Balanced",
@@ -281,8 +281,6 @@ DEFAULT_PRESETS: Dict[str, Dict[str, Dict[str, Any]]] = {
 _CACHE_LOCK = threading.Lock()
 # token -> {"original", "processed", "mask", "node_id"}: one entry per execution, oldest first.
 _PREVIEW_CACHE: Dict[str, Dict[str, Any]] = {}
-# node id -> the token of its latest entry, for the deprecated node-id routes only.
-_NODE_INDEX: Dict[str, str] = {}
 PREVIEW_CACHE_MAX_ITEMS = 32
 PREVIEW_CACHE_MAX_BYTES = 128 * 1024 * 1024
 PREVIEW_CACHE_MAX_LONG_EDGE = 1024
@@ -306,7 +304,7 @@ MAX_PRESET_BODY = 64 * 1024
 log = logging.getLogger(__name__)
 
 # The settings measured in pixels: a render of a downscaled frame multiplies them by its scale.
-PIXEL_SETTINGS = fxmax_schema.PIXEL_SETTINGS
+PIXEL_SETTINGS = filmhouse_schema.PIXEL_SETTINGS
 
 # Guard: an exact preview render runs on these threads, never on the event loop, which would freeze the
 # whole server. A slot is free again only when its render thread ends, not when a request is dropped.
@@ -321,8 +319,8 @@ _FULL_RENDER_SLOTS = threading.BoundedSemaphore(PREVIEW_FULL_RENDER_SLOTS)
 
 
 def _safe_node_type(node_type: str) -> str:
-    key = str(node_type or "sharpnessmax").strip().lower()
-    return key if key in NODE_TYPE_SPECS else "sharpnessmax"
+    key = str(node_type or "sharpness").strip().lower()
+    return key if key in NODE_TYPE_SPECS else "sharpness"
 
 
 def _user_home() -> Optional[Path]:
@@ -353,16 +351,16 @@ def _find_preset(name: str, node_type: str) -> Optional[preset_store.Entry]:
     return _preset_index(node_type).get(preset_store.key_of(name))
 
 
-def _preset_names(node_type: str = "sharpnessmax") -> list[str]:
+def _preset_names(node_type: str = "sharpness") -> list[str]:
     return [entry.name for entry in _preset_index(node_type).values()]
 
 
-def normalize_settings(raw: Optional[Dict[str, Any]] = None, node_type: str = "sharpnessmax") -> Dict[str, Any]:
-    return fxmax_schema.normalize(raw, _safe_node_type(node_type))
+def normalize_settings(raw: Optional[Dict[str, Any]] = None, node_type: str = "sharpness") -> Dict[str, Any]:
+    return filmhouse_schema.normalize(raw, _safe_node_type(node_type))
 
 
 # The names the APP shows for the node types.
-NODE_TITLES = fxmax_schema.NODE_TITLES
+NODE_TITLES = filmhouse_schema.NODE_TITLES
 
 
 def _look_up(name: str, node_type: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -401,7 +399,7 @@ def missing_preset_error(preset: str, raw_settings: Any, node_type: str) -> Opti
     return None if problem is None else _refusal(problem)
 
 
-def load_preset(name: str, node_type: str = "sharpnessmax") -> Dict[str, Any]:
+def load_preset(name: str, node_type: str = "sharpness") -> Dict[str, Any]:
     """The settings of a preset. A missing or unreadable one reads as the first preset: for the APP's
     routes only, which say so; a render goes through resolve_node_settings, which refuses."""
     key = _safe_node_type(node_type)
@@ -422,7 +420,7 @@ def _preset_payload(node_type: str, name: str) -> Dict[str, Any]:
     return payload
 
 
-def save_preset(name: str, settings: Dict[str, Any], node_type: str = "sharpnessmax") -> str:
+def save_preset(name: str, settings: Dict[str, Any], node_type: str = "sharpness") -> str:
     key = _safe_node_type(node_type)
     _preset_index(key)  # copy older user presets first, so a new one is never mistaken for them
     return preset_store.save(_user_home(), NODE_TYPE_SPECS[key]["folder"], name, normalize_settings(settings, key))
@@ -444,7 +442,7 @@ def _raw_settings_payload(raw_settings: Any) -> Optional[Dict[str, Any]]:
     return payload if isinstance(payload, dict) else None
 
 
-def _raw_settings_matches_preset(raw_settings: Any, preset: str, node_type: str = "sharpnessmax") -> bool:
+def _raw_settings_matches_preset(raw_settings: Any, preset: str, node_type: str = "sharpness") -> bool:
     """Return True only when embedded settings belong to the current preset.
 
     This prevents a stale raw_settings payload from a previous APP edit from
@@ -464,7 +462,7 @@ def _raw_settings_matches_preset(raw_settings: Any, preset: str, node_type: str 
     return True
 
 
-def _parse_raw_settings(raw_settings: Any, node_type: str = "sharpnessmax") -> Optional[Dict[str, Any]]:
+def _parse_raw_settings(raw_settings: Any, node_type: str = "sharpness") -> Optional[Dict[str, Any]]:
     """Parse embedded workflow settings from the hidden raw_settings widget.
 
     Accepts either a plain settings dict or a wrapper such as:
@@ -480,7 +478,7 @@ def _parse_raw_settings(raw_settings: Any, node_type: str = "sharpnessmax") -> O
     return normalize_settings(payload, node_type)
 
 
-def resolve_node_settings(preset: str, raw_settings: Any = "", node_type: str = "sharpnessmax") -> Dict[str, Any]:
+def resolve_node_settings(preset: str, raw_settings: Any = "", node_type: str = "sharpness") -> Dict[str, Any]:
     if _raw_settings_matches_preset(raw_settings, preset, node_type):
         embedded = _parse_raw_settings(raw_settings, node_type)
         if embedded is not None:
@@ -492,7 +490,7 @@ def resolve_node_settings(preset: str, raw_settings: Any = "", node_type: str = 
     return settings
 
 
-def embedded_settings_fingerprint(raw_settings: Any, preset: str = "", node_type: str = "sharpnessmax") -> str:
+def embedded_settings_fingerprint(raw_settings: Any, preset: str = "", node_type: str = "sharpness") -> str:
     if not _raw_settings_matches_preset(raw_settings, preset, node_type):
         return ""
     embedded = _parse_raw_settings(raw_settings, node_type)
@@ -502,7 +500,7 @@ def embedded_settings_fingerprint(raw_settings: Any, preset: str = "", node_type
     return hashlib.sha256(stable.encode("utf-8")).hexdigest()
 
 
-def preset_file_fingerprint(name: str, node_type: str = "sharpnessmax") -> str:
+def preset_file_fingerprint(name: str, node_type: str = "sharpness") -> str:
     key = _safe_node_type(node_type)
     entry = _find_preset(name, key)
     if entry is None:
@@ -517,7 +515,7 @@ def preset_file_fingerprint(name: str, node_type: str = "sharpnessmax") -> str:
     return f"{key}:{entry.source}:{entry.path.name}:{stat.st_mtime_ns}:{stat.st_size}:{hashlib.sha256(data).hexdigest()}"
 
 
-def delete_preset(name: str, node_type: str = "sharpnessmax") -> None:
+def delete_preset(name: str, node_type: str = "sharpness") -> None:
     preset_store.delete(_find_preset(name, _safe_node_type(node_type)))
 
 
@@ -597,9 +595,7 @@ def _trim_preview_cache() -> None:
         len(_PREVIEW_CACHE) > PREVIEW_CACHE_MAX_ITEMS or _cache_nbytes() > PREVIEW_CACHE_MAX_BYTES
     ):
         token = next(iter(_PREVIEW_CACHE))
-        node_id = _PREVIEW_CACHE.pop(token)["node_id"]
-        if _NODE_INDEX.get(node_id) == token:
-            del _NODE_INDEX[node_id]
+        del _PREVIEW_CACHE[token]
         _drop_full(token)
 
 
@@ -648,7 +644,7 @@ def _to_full_uint8(tensor: torch.Tensor) -> torch.Tensor:
 
 
 def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, processed_bhwc: torch.Tensor,
-                   mask_b1hw: Optional[torch.Tensor], node_type: str = "sharpnessmax") -> Optional[str]:
+                   mask_b1hw: Optional[torch.Tensor], node_type: str = "sharpness") -> Optional[str]:
     """Store frame 0 of a run and return the token that reads it back."""
     if unique_id is None:
         return None
@@ -678,7 +674,6 @@ def _store_preview(unique_id: Optional[str], original_bhwc: torch.Tensor, proces
     token = secrets.token_urlsafe(16)
     with _CACHE_LOCK:
         _PREVIEW_CACHE[token] = payload
-        _NODE_INDEX[payload["node_id"]] = token
         if full is not None:
             _FULL_FRAMES[token] = full
         _trim_preview_cache()
@@ -691,11 +686,6 @@ def _preview_entry(token: str) -> Optional[Dict[str, Any]]:
         return None
     with _CACHE_LOCK:
         return _PREVIEW_CACHE.get(token)
-
-
-def _latest_entry(node_id: str) -> Optional[Dict[str, Any]]:
-    with _CACHE_LOCK:
-        return _PREVIEW_CACHE.get(_NODE_INDEX.get(node_id, ""))
 
 
 def _preview_kinds(entry: Optional[Dict[str, Any]]) -> list[str]:
@@ -898,9 +888,9 @@ def register_preview_routes() -> None:
     if _ROUTES_REGISTERED or PromptServer is None or web is None:
         return
 
-    @PromptServer.instance.routes.get("/orion4d_fxmax/preview/{token}")
+    @PromptServer.instance.routes.get("/filmhouse/preview/{token}")
     @_refusing
-    async def get_orion4d_fxmax_preview(request):
+    async def get_filmhouse_preview(request):
         token = request.match_info.get("token", "")
         entry = _preview_entry(token)
         kind, region = request.query.get("kind", "original"), request.query.get("region")
@@ -908,17 +898,17 @@ def register_preview_routes() -> None:
             return _preview_response(entry, kind, "No preview is stored for this token.")
         return web.Response(body=await _original_region(token, entry, kind, region), content_type="image/png")
 
-    @PromptServer.instance.routes.get("/orion4d_fxmax/preview/{token}/status")
-    async def get_orion4d_fxmax_preview_status(request):
+    @PromptServer.instance.routes.get("/filmhouse/preview/{token}/status")
+    async def get_filmhouse_preview_status(request):
         token = request.match_info.get("token", "")
         entry = _preview_entry(token)
         if entry is None:
             return web.Response(status=404, text="No preview is stored for this token.")
         return web.json_response({"available": _preview_kinds(entry), **_preview_size(token, entry)})
 
-    @PromptServer.instance.routes.post("/orion4d_fxmax/render/{token}")
+    @PromptServer.instance.routes.post("/filmhouse/render/{token}")
     @_refusing
-    async def render_orion4d_fxmax_preview(request):
+    async def render_filmhouse_preview(request):
         token = request.match_info.get("token", "")
         entry = _preview_entry(token)
         if entry is None:
@@ -937,33 +927,14 @@ def register_preview_routes() -> None:
             png = await _render_preview(entry, settings, node_type)
         return web.Response(body=png, content_type="image/png")
 
-    # Deprecated, kept for one release: these two serve the latest run of a node id, which may belong
-    # to another workflow. The APP asks by token and, since M2-08, no longer calls these two at all;
-    # they stay for scripts.
-    @PromptServer.instance.routes.get("/orion4d_fxmax/image/{node_id}")
-    async def get_orion4d_fxmax_image(request):
-        entry = _latest_entry(request.match_info.get("node_id", ""))
-        kind = request.query.get("kind", "original")
-        return _preview_response(entry, kind, "No cached preview is available for this node yet.")
-
-    @PromptServer.instance.routes.get("/orion4d_fxmax/status/{node_id}")
-    async def get_orion4d_fxmax_status(request):
-        node_id = request.match_info.get("node_id", "")
-        with _CACHE_LOCK:
-            token = _NODE_INDEX.get(node_id, "")
-        entry = _preview_entry(token)
-        return web.json_response(
-            {"node_id": node_id, "available": _preview_kinds(entry), **_preview_size(token, entry)}
-        )
-
     # The APP's copy of the settings definitions: static, and it takes no input.
-    @PromptServer.instance.routes.get("/orion4d_fxmax/schema")
-    async def get_orion4d_fxmax_schema(request):
-        return web.json_response(fxmax_schema.payload())
+    @PromptServer.instance.routes.get("/filmhouse/schema")
+    async def get_filmhouse_schema(request):
+        return web.json_response(filmhouse_schema.payload())
 
-    @PromptServer.instance.routes.get("/orion4d_fxmax/presets/{node_type}")
-    async def list_orion4d_presets_for_type(request):
-        key = _safe_node_type(request.match_info.get("node_type", "sharpnessmax"))
+    @PromptServer.instance.routes.get("/filmhouse/presets/{node_type}")
+    async def list_filmhouse_presets_for_type(request):
+        key = _safe_node_type(request.match_info.get("node_type", "sharpness"))
         return web.json_response({
             "node_type": key,
             **_preset_list(key),
@@ -971,20 +942,20 @@ def register_preview_routes() -> None:
             "folder": NODE_TYPE_SPECS[key]["folder"],
         })
 
-    @PromptServer.instance.routes.get("/orion4d_fxmax/presets")
-    async def list_orion4d_presets(request):
-        return web.json_response({"node_type": "sharpnessmax", **_preset_list("sharpnessmax"), "defaults": normalize_settings({}, "sharpnessmax")})
+    @PromptServer.instance.routes.get("/filmhouse/presets")
+    async def list_filmhouse_presets(request):
+        return web.json_response({"node_type": "sharpness", **_preset_list("sharpness"), "defaults": normalize_settings({}, "sharpness")})
 
-    @PromptServer.instance.routes.get("/orion4d_fxmax/preset/{node_type}/{preset_name}")
-    async def get_orion4d_preset_for_type(request):
-        key = _safe_node_type(request.match_info.get("node_type", "sharpnessmax"))
+    @PromptServer.instance.routes.get("/filmhouse/preset/{node_type}/{preset_name}")
+    async def get_filmhouse_preset_for_type(request):
+        key = _safe_node_type(request.match_info.get("node_type", "sharpness"))
         name = _safe_preset_name(request.match_info.get("preset_name", ""))
         return web.json_response(_preset_payload(key, name))
 
-    @PromptServer.instance.routes.get("/orion4d_fxmax/preset/{preset_name}")
-    async def get_orion4d_preset(request):
+    @PromptServer.instance.routes.get("/filmhouse/preset/{preset_name}")
+    async def get_filmhouse_preset(request):
         name = _safe_preset_name(request.match_info.get("preset_name", ""))
-        return web.json_response(_preset_payload("sharpnessmax", name))
+        return web.json_response(_preset_payload("sharpness", name))
 
     async def save_for(request, key):
         name = _safe_preset_name(request.match_info.get("preset_name", ""))
@@ -995,25 +966,25 @@ def register_preview_routes() -> None:
         delete_preset(_safe_preset_name(request.match_info.get("preset_name", "")), key)
         return web.json_response({"ok": True, "node_type": key, "presets": _preset_names(key)})
 
-    @PromptServer.instance.routes.post("/orion4d_fxmax/preset/{node_type}/{preset_name}")
+    @PromptServer.instance.routes.post("/filmhouse/preset/{node_type}/{preset_name}")
     @_refusing
-    async def save_orion4d_preset_for_type(request):
+    async def save_filmhouse_preset_for_type(request):
         return await save_for(request, _written_type(request))
 
-    @PromptServer.instance.routes.post("/orion4d_fxmax/preset/{preset_name}")
+    @PromptServer.instance.routes.post("/filmhouse/preset/{preset_name}")
     @_refusing
-    async def save_orion4d_preset(request):
-        return await save_for(request, "sharpnessmax")
+    async def save_filmhouse_preset(request):
+        return await save_for(request, "sharpness")
 
-    @PromptServer.instance.routes.delete("/orion4d_fxmax/preset/{node_type}/{preset_name}")
+    @PromptServer.instance.routes.delete("/filmhouse/preset/{node_type}/{preset_name}")
     @_refusing
-    async def delete_orion4d_preset_for_type(request):
+    async def delete_filmhouse_preset_for_type(request):
         return await delete_for(request, _written_type(request))
 
-    @PromptServer.instance.routes.delete("/orion4d_fxmax/preset/{preset_name}")
+    @PromptServer.instance.routes.delete("/filmhouse/preset/{preset_name}")
     @_refusing
-    async def delete_orion4d_preset(request):
-        return await delete_for(request, "sharpnessmax")
+    async def delete_filmhouse_preset(request):
+        return await delete_for(request, "sharpness")
 
     _ROUTES_REGISTERED = True
 
@@ -1095,7 +1066,7 @@ def _scaled_pixels(settings: Dict[str, Any], pixel_scale: float) -> Dict[str, An
     return {name: value * pixel_scale if name in PIXEL_SETTINGS else value for name, value in settings.items()}
 
 
-def apply_settings_for_type(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str = "sharpnessmax",
+def apply_settings_for_type(base_bchw: torch.Tensor, settings: Dict[str, Any], node_type: str = "sharpness",
                             frame_offset: int = 0, pixel_scale: float = 1.0) -> torch.Tensor:
     key = _safe_node_type(node_type)
     if key.startswith("color_fx_"):
@@ -1182,7 +1153,7 @@ def _render_effect(base_bchw: torch.Tensor, mask_b1hw: Optional[torch.Tensor], s
 
 
 class _PresetAppNodeBase:
-    NODE_TYPE = "sharpnessmax"
+    NODE_TYPE = "sharpness"
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -1207,7 +1178,7 @@ class _PresetAppNodeBase:
     RETURN_TYPES = ("IMAGE", "MASK")
     RETURN_NAMES = ("image", "mask")
     FUNCTION = "apply"
-    CATEGORY = "Orion4D_FXMax/Sharpness"
+    CATEGORY = "FilmHouse/Sharpness"
     # Guard: a fully cached run sends a node's `ui`, and with it the preview token, again only when the class sets
     # this flag. Without it the APP keeps the token of the last executed run: after inputs A, B, A it shows B's
     # frame for a node that is now fed A. That these are not output nodes is no reason to remove it.
@@ -1285,109 +1256,109 @@ class _PresetAppNodeBase:
         # prepared one made its preview invert the mask a second time.
         token = _store_preview(unique_id, rgb_bhwc, out_bhwc, input_mask, self.NODE_TYPE)
         # Interim name, like the routes; M6-02 renames them together.
-        ui = {} if token is None else {"orion4d_fxmax_preview": [{"token": token}]}
+        ui = {} if token is None else {"filmhouse_preview": [{"token": token}]}
         return {"ui": ui, "result": (merge_channels(out_bhwc, alpha), out_mask)}
 
 
-class Orion4DFXMaxNode(_PresetAppNodeBase):
-    NODE_TYPE = "sharpnessmax"
+class FilmHouseSharpnessNode(_PresetAppNodeBase):
+    NODE_TYPE = "sharpness"
 
 
-class Orion4DClarityAppNode(_PresetAppNodeBase):
+class FilmHouseClarityNode(_PresetAppNodeBase):
     NODE_TYPE = "clarity"
 
 
-class Orion4DTextureAppNode(_PresetAppNodeBase):
+class FilmHouseTextureNode(_PresetAppNodeBase):
     NODE_TYPE = "texture"
 
 
-class Orion4DSmartSharpenAppNode(_PresetAppNodeBase):
+class FilmHouseSmartSharpenNode(_PresetAppNodeBase):
     NODE_TYPE = "smart_sharpen"
 
 
-class Orion4DUnsharpMaskAppNode(_PresetAppNodeBase):
+class FilmHouseUnsharpMaskNode(_PresetAppNodeBase):
     NODE_TYPE = "unsharp_mask"
 
 
-class Orion4DHighPassAppNode(_PresetAppNodeBase):
+class FilmHouseHighPassNode(_PresetAppNodeBase):
     NODE_TYPE = "high_pass"
 
 
-class Orion4DChannelMixerAppNode(_PresetAppNodeBase):
+class FilmHouseChannelMixerNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_channel_mixer"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DColorBalanceAppNode(_PresetAppNodeBase):
+class FilmHouseColorBalanceNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_color_balance"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DCSSFiltersAppNode(_PresetAppNodeBase):
+class FilmHouseCSSFiltersNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_css_filters"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DDCTLToneMapperAppNode(_PresetAppNodeBase):
+class FilmHouseDCTLToneMapperNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_dctl_tone_mapper"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DHSLAppNode(_PresetAppNodeBase):
+class FilmHouseHSLNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_hsl"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DMatrix3x3AppNode(_PresetAppNodeBase):
+class FilmHouseMatrix3x3Node(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_matrix_3x3"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DPhotoFilterAppNode(_PresetAppNodeBase):
+class FilmHousePhotoFilterNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_photo_filter"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DVibranceAppNode(_PresetAppNodeBase):
+class FilmHouseVibranceNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_vibrance"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DCurvesAppNode(_PresetAppNodeBase):
+class FilmHouseCurvesNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_curves"
-    CATEGORY = "Orion4D_FXMax/Color"
+    CATEGORY = "FilmHouse/Color"
 
-class Orion4DFilmGrainAppNode(_PresetAppNodeBase):
+class FilmHouseFilmGrainNode(_PresetAppNodeBase):
     NODE_TYPE = "color_fx_film_grain"
-    CATEGORY = "Orion4D_FXMax/filters"
+    CATEGORY = "FilmHouse/Color"
 
 
 NODE_CLASS_MAPPINGS = {
-    "Orion4D_FXMax": Orion4DFXMaxNode,
-    "Orion4D_FXMax_Clarity": Orion4DClarityAppNode,
-    "Orion4D_FXMax_Texture": Orion4DTextureAppNode,
-    "Orion4D_FXMax_SmartSharpen": Orion4DSmartSharpenAppNode,
-    "Orion4D_FXMax_UnsharpMask": Orion4DUnsharpMaskAppNode,
-    "Orion4D_FXMax_HighPass": Orion4DHighPassAppNode,
-    "Orion4D_FXMax_ChannelMixer": Orion4DChannelMixerAppNode,
-    "Orion4D_FXMax_ColorBalance": Orion4DColorBalanceAppNode,
-    "Orion4D_FXMax_CSSFilters": Orion4DCSSFiltersAppNode,
-    "Orion4D_FXMax_DCTLToneMapper": Orion4DDCTLToneMapperAppNode,
-    "Orion4D_FXMax_HSL": Orion4DHSLAppNode,
-    "Orion4D_FXMax_Matrix3x3": Orion4DMatrix3x3AppNode,
-    "Orion4D_FXMax_PhotoFilter": Orion4DPhotoFilterAppNode,
-    "Orion4D_FXMax_Vibrance": Orion4DVibranceAppNode,
-    "Orion4D_FXMax_Curves": Orion4DCurvesAppNode,
-    "Orion4D_FXMax_FilmGrain": Orion4DFilmGrainAppNode,
+    "FilmHouse_Sharpness": FilmHouseSharpnessNode,
+    "FilmHouse_Clarity": FilmHouseClarityNode,
+    "FilmHouse_Texture": FilmHouseTextureNode,
+    "FilmHouse_SmartSharpen": FilmHouseSmartSharpenNode,
+    "FilmHouse_UnsharpMask": FilmHouseUnsharpMaskNode,
+    "FilmHouse_HighPass": FilmHouseHighPassNode,
+    "FilmHouse_ChannelMixer": FilmHouseChannelMixerNode,
+    "FilmHouse_ColorBalance": FilmHouseColorBalanceNode,
+    "FilmHouse_CSSFilters": FilmHouseCSSFiltersNode,
+    "FilmHouse_DCTLToneMapper": FilmHouseDCTLToneMapperNode,
+    "FilmHouse_HSL": FilmHouseHSLNode,
+    "FilmHouse_Matrix3x3": FilmHouseMatrix3x3Node,
+    "FilmHouse_PhotoFilter": FilmHousePhotoFilterNode,
+    "FilmHouse_Vibrance": FilmHouseVibranceNode,
+    "FilmHouse_Curves": FilmHouseCurvesNode,
+    "FilmHouse_FilmGrain": FilmHouseFilmGrainNode,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "Orion4D_FXMax": "Orion4D · SharpnessMax APP",
-    "Orion4D_FXMax_Clarity": "Orion4D · Clarity APP",
-    "Orion4D_FXMax_Texture": "Orion4D · Texture APP",
-    "Orion4D_FXMax_SmartSharpen": "Orion4D · Smart Sharpen APP",
-    "Orion4D_FXMax_UnsharpMask": "Orion4D · Unsharp Mask APP",
-    "Orion4D_FXMax_HighPass": "Orion4D · High Pass APP",
-    "Orion4D_FXMax_ChannelMixer": "Orion4D · Channel Mixer APP",
-    "Orion4D_FXMax_ColorBalance": "Orion4D · Color Balance APP",
-    "Orion4D_FXMax_CSSFilters": "Orion4D · CSS Filters APP",
-    "Orion4D_FXMax_DCTLToneMapper": "Orion4D · DCTL Tone Mapper APP",
-    "Orion4D_FXMax_HSL": "Orion4D · HSL APP",
-    "Orion4D_FXMax_Matrix3x3": "Orion4D · Matrix 3x3 APP",
-    "Orion4D_FXMax_PhotoFilter": "Orion4D · Photo Filter APP",
-    "Orion4D_FXMax_Vibrance": "Orion4D · Vibrance APP",
-    "Orion4D_FXMax_Curves": "Orion4D · Curves APP",
-    "Orion4D_FXMax_FilmGrain": "Orion4D · Film Grain APP",
+    "FilmHouse_Sharpness": "FilmHouse · Sharpness",
+    "FilmHouse_Clarity": "FilmHouse · Clarity",
+    "FilmHouse_Texture": "FilmHouse · Texture",
+    "FilmHouse_SmartSharpen": "FilmHouse · Smart Sharpen",
+    "FilmHouse_UnsharpMask": "FilmHouse · Unsharp Mask",
+    "FilmHouse_HighPass": "FilmHouse · High Pass",
+    "FilmHouse_ChannelMixer": "FilmHouse · Channel Mixer",
+    "FilmHouse_ColorBalance": "FilmHouse · Color Balance",
+    "FilmHouse_CSSFilters": "FilmHouse · CSS Filters",
+    "FilmHouse_DCTLToneMapper": "FilmHouse · DCTL Tone Mapper",
+    "FilmHouse_HSL": "FilmHouse · HSL",
+    "FilmHouse_Matrix3x3": "FilmHouse · Matrix 3x3",
+    "FilmHouse_PhotoFilter": "FilmHouse · Photo Filter",
+    "FilmHouse_Vibrance": "FilmHouse · Vibrance",
+    "FilmHouse_Curves": "FilmHouse · Curves",
+    "FilmHouse_FilmGrain": "FilmHouse · Film Grain",
 }

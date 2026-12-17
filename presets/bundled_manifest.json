@@ -1,7 +1,7 @@
 {
   "version": 1,
   "files": {
-    "Sharpness_SharpnessMax": {
+    "Sharpness_Sharpness": {
       "Clean Upscale": "sha256:2765b6bfa84e06b8343e75dc26f8f1c9c5904b40e76494b8dd8c75d4f288737a",
       "Landscape Max": "sha256:70088b2c55cb2234d2dca9c3df1b3308159049227cb3f8e646fa56c25ef6342a",
       "Micro Texture": "sha256:7ba0ca6ba278abac24d609149a37b541993193e7b57814e4bb31de18fcd059a0",

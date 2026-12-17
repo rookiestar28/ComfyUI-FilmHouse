@@ -15,7 +15,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
-BASE = "/orion4d_fxmax"
+BASE = "/filmhouse"
 
 
 def call(loaded, scenario):
@@ -41,8 +41,6 @@ def test_the_schema_route_sends_the_schema(loaded):
 def test_route_table_is_complete(loaded):
     registered = {(route.method, route.path) for route in loaded.routes}
     assert registered == {
-        ("GET", f"{BASE}/image/{{node_id}}"),
-        ("GET", f"{BASE}/status/{{node_id}}"),
         ("GET", f"{BASE}/preview/{{token}}"),
         ("GET", f"{BASE}/preview/{{token}}/status"),
         ("POST", f"{BASE}/render/{{token}}"),
@@ -88,11 +86,11 @@ def test_preset_lifecycle_per_type(loaded, presets_dir):
 def test_preset_lifecycle_default_type(loaded, presets_dir):
     async def scenario(client):
         listing = await (await client.get(f"{BASE}/presets")).json()
-        assert listing["node_type"] == "sharpnessmax" and "Soft Portrait" in listing["presets"]
+        assert listing["node_type"] == "sharpness" and "Soft Portrait" in listing["presets"]
         url = f"{BASE}/preset/Mine"
         saved = await (await client.post(url, json={"sharpen_amount": 2.0})).json()
         assert saved["settings"]["sharpen_amount"] == 2.0
-        assert (await (await client.get(url)).json())["node_type"] == "sharpnessmax"
+        assert (await (await client.get(url)).json())["node_type"] == "sharpness"
         assert "Mine" not in (await (await client.delete(url)).json())["presets"]
 
     call(loaded, scenario)
@@ -110,11 +108,11 @@ def test_save_refuses_a_body_that_is_not_an_object(loaded, presets_dir, body):
     assert kept["settings"]["mask_opacity"] == 0.5
 
 
-def test_unknown_node_type_is_treated_as_sharpnessmax(loaded, presets_dir):
+def test_unknown_node_type_is_treated_as_sharpness(loaded, presets_dir):
     async def scenario(client):
         return await (await client.get(f"{BASE}/presets/nonsense")).json()
 
-    assert call(loaded, scenario)["node_type"] == "sharpnessmax"
+    assert call(loaded, scenario)["node_type"] == "sharpness"
 
 
 def test_preset_names_stay_inside_the_preset_folder(loaded, presets_dir, tmp_path):
@@ -142,10 +140,12 @@ def test_a_bundled_preset_cannot_be_deleted(loaded, presets_dir):
 def test_preview_image(loaded, presets_dir, preview_cache, kind):
     node = loaded.node_class("clarity")()
     preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
-    node.apply(fixtures.tensor("rgb_basic"), preset, payload, mask=fixtures.tensor("mask_soft"), unique_id="7")
+    token = node.apply(fixtures.tensor("rgb_basic"), preset, payload, mask=fixtures.tensor("mask_soft"), unique_id="7")[
+        "ui"
+    ]["filmhouse_preview"][0]["token"]
 
     async def scenario(client):
-        response = await client.get(f"{BASE}/image/7?kind={kind}")
+        response = await client.get(f"{BASE}/preview/{token}?kind={kind}")
         assert response.status == 200 and response.content_type == "image/png"
         return await response.read()
 
@@ -156,22 +156,31 @@ def test_preview_image(loaded, presets_dir, preview_cache, kind):
 
 def test_preview_missing(loaded, preview_cache):
     async def scenario(client):
-        missing = await client.get(f"{BASE}/image/404")
-        status = await (await client.get(f"{BASE}/status/404")).json()
-        return missing.status, status
+        missing = await client.get(f"{BASE}/preview/{'A' * 22}")
+        status = await client.get(f"{BASE}/preview/{'A' * 22}/status")
+        return missing.status, status.status
 
-    status_code, status = call(loaded, scenario)
-    assert status_code == 404
-    assert status == {"node_id": "404", "available": []}
+    assert call(loaded, scenario) == (404, 404)
+
+
+def test_the_per_node_addresses_are_not_registered(loaded, presets_dir, preview_cache):
+    preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
+    loaded.node_class("clarity")().apply(fixtures.tensor("rgb_basic"), preset, payload, unique_id="7")
+
+    async def scenario(client):
+        return [(await client.get(f"{BASE}/{path}")).status for path in ("image/7", "image/7?kind=mask", "status/7")]
+
+    assert call(loaded, scenario) == [404, 404, 404]
 
 
 def test_preview_status_without_mask(loaded, presets_dir, preview_cache):
     preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
-    loaded.node_class("clarity")().apply(fixtures.tensor("rgb_basic"), preset, payload, unique_id="3")
+    result = loaded.node_class("clarity")().apply(fixtures.tensor("rgb_basic"), preset, payload, unique_id="3")
+    token = result["ui"]["filmhouse_preview"][0]["token"]
 
     async def scenario(client):
-        mask = await client.get(f"{BASE}/image/3?kind=mask")
-        return mask.status, await (await client.get(f"{BASE}/status/3")).json()
+        mask = await client.get(f"{BASE}/preview/{token}?kind=mask")
+        return mask.status, await (await client.get(f"{BASE}/preview/{token}/status")).json()
 
     status_code, status = call(loaded, scenario)
     assert status_code == 404 and status["available"] == ["original", "processed"]
@@ -183,7 +192,6 @@ def test_preview_cache_keeps_at_most_32_entries(loaded, presets_dir, preview_cac
     for index in range(40):
         node.apply(fixtures.tensor("rgb_basic"), preset, payload, unique_id=str(index))
     assert [entry["node_id"] for entry in preview_cache.values()] == [str(index) for index in range(8, 40)]
-    assert list(loaded.core._NODE_INDEX) == [str(index) for index in range(8, 40)]
 
 
 def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_cache, monkeypatch):
@@ -192,7 +200,9 @@ def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_
     frames = torch.cat([fixtures.tensor("rgb_basic") * (1.0 - index / 10) for index in range(8)])
     masks = torch.cat([fixtures.tensor("mask_soft") * (1.0 - index / 10) for index in range(8)])
     preset, payload = golden_cases.node_inputs(loaded, "clarity", {})
-    out, _ = loaded.node_class("clarity")().apply(frames, preset, payload, mask=masks, unique_id="9")["result"]
+    response = loaded.node_class("clarity")().apply(frames, preset, payload, mask=masks, unique_id="9")
+    out, _ = response["result"]
+    token = response["ui"]["filmhouse_preview"][0]["token"]
 
     (entry,) = preview_cache.values()
     planes = {kind: entry[kind] for kind in loaded.core.PREVIEW_KINDS}
@@ -205,7 +215,7 @@ def test_preview_cache_keeps_frame_zero_of_a_batch(loaded, presets_dir, preview_
         assert value.untyped_storage().nbytes() == value.element_size() * value.nelement()
 
     async def scenario(client):
-        response = await client.get(f"{BASE}/image/9?kind=original")
+        response = await client.get(f"{BASE}/preview/{token}?kind=original")
         assert response.status == 200
         return await response.read()
 
@@ -222,4 +232,3 @@ def test_full_size_entries_stay_within_the_byte_cap(loaded, preview_cache):
         loaded.core._store_preview(str(index), image, image, torch.zeros((1, 1, 1024, 1024)))
     assert loaded.core._cache_nbytes() <= loaded.core.PREVIEW_CACHE_MAX_BYTES == 128 * 1024 * 1024
     assert len(preview_cache) == loaded.core.PREVIEW_CACHE_MAX_BYTES // one
-    assert set(loaded.core._NODE_INDEX.values()) == set(preview_cache)

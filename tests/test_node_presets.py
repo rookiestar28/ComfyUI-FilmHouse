@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import make_preset_manifest
 
-BASE = "/orion4d_fxmax"
+BASE = "/filmhouse"
 CLARITY = "Sharpness_Clarity"
 EDITED = "Soft Portrait"  # the bundled preset of the default type that the old install changed
 LONG = "L" * 80
@@ -30,7 +30,7 @@ LONG = "L" * 80
 ADDED = {
     "Sharpness_Clarity": ["My Clarity", LONG],
     "Sharpness_Texture": ["My Texture"],
-    "Sharpness_SharpnessMax": ["My Sharpness"],
+    "Sharpness_Sharpness": ["My Sharpness"],
     "color_fx_curves": ["My Curve", "New Preset"],
     "filters_film_grain": ["My Grain"],
 }
@@ -80,7 +80,7 @@ def old_install(package):
     for folder, names in ADDED.items():
         for name in names:
             put(package / folder / f"{name}.json", {"mask_opacity": 0.25, "note": f"{folder}/{name}"})
-    put(package / "Sharpness_SharpnessMax" / f"{EDITED}.json", {"sharpen_amount": 3.5})
+    put(package / "Sharpness_Sharpness" / f"{EDITED}.json", {"sharpen_amount": 3.5})
     return package
 
 
@@ -94,7 +94,7 @@ def actions(user: Path) -> dict[str, str]:
 
 def expected_copies() -> set[str]:
     added = {f"{folder}/{name}.json" for folder, names in ADDED.items() for name in names}
-    return added | {f"Sharpness_SharpnessMax/{EDITED}.json"}
+    return added | {f"Sharpness_Sharpness/{EDITED}.json"}
 
 
 # ---------------------------------------------------------------- import, manifest
@@ -222,9 +222,9 @@ def test_migration_copies_the_users_presets_and_only_them(loaded, old_install, u
     assert set(tree(user)) == expected_copies()
     assert all((user / source).read_bytes() == before[source] for source in expected_copies())
     assert str(user.parents[3]) not in marker(user).read_text(encoding="utf-8")
-    listed = core._preset_list("sharpnessmax")["sources"]
+    listed = core._preset_list("sharpness")["sources"]
     assert listed[EDITED] == {"source": "user", "overrides_bundled": True}
-    assert core.load_preset(EDITED, "sharpnessmax")["sharpen_amount"] == 3.5
+    assert core.load_preset(EDITED, "sharpness")["sharpen_amount"] == 3.5
 
 
 def test_migration_runs_once_and_deleted_presets_stay_deleted(loaded, old_install, user):
@@ -569,7 +569,7 @@ def test_the_body_of_a_save_is_capped(loaded, package, user):
 
 
 def test_a_write_to_an_unknown_node_type_acts_on_nothing(loaded, package, user):
-    loaded.core.save_preset("Keep", {}, "sharpnessmax")
+    loaded.core.save_preset("Keep", {}, "sharpness")
 
     async def scenario(client):
         post = await client.post(f"{BASE}/preset/nonsense/Keep", json={"settings": {"sharpen_amount": 3.0}})
@@ -578,7 +578,7 @@ def test_a_write_to_an_unknown_node_type_acts_on_nothing(loaded, package, user):
         return post.status, delete.status, (await read.json())["node_type"]
 
     before = tree(user)
-    assert call(loaded, scenario) == (404, 404, "sharpnessmax")
+    assert call(loaded, scenario) == (404, 404, "sharpness")
     assert tree(user) == before
 
 

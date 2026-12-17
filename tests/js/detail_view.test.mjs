@@ -56,7 +56,7 @@ test("a tile is drawn where its region is", () => {
 
 // The APP on a node whose run stored a frame of `size`, its canvas 800 x 600.
 async function opened(size = UHD, more = {}) {
-  const app = await open("Orion4D_FXMax_Clarity", { size, token: TOKEN, ...more });
+  const app = await open("FilmHouse_Clarity", { size, token: TOKEN, ...more });
   await drain();
   const button = (label) => [...app.overlay.walk()].find((el) => el.tagName === "BUTTON" && el.textContent === label);
   const press = async (label) => { button(label).click(); await drain(); };
@@ -80,7 +80,7 @@ test("the view takes tiles of both sides and says so", async () => {
   const [region] = app.regions();
   assert.ok(region.w < 3840, JSON.stringify(region));
   const at = [region.x, region.y, region.w, region.h].join(",");
-  assert.deepEqual(app.originals(), [`/api/orion4d_fxmax/preview/${TOKEN}?kind=original&region=${at}`]);
+  assert.deepEqual(app.originals(), [`/api/filmhouse/preview/${TOKEN}?kind=original&region=${at}`]);
   assert.equal(app.badge(), "Exact · full resolution");
   assert.ok(app.delays.includes(250));
   for (const view of ["Before", "After", "Split"]) await app.press(view);

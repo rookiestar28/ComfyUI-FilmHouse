@@ -63,8 +63,8 @@
 - After a run, a node shows only its own workflow's preview, even when another workflow has a node with the
   same id. A node that has not run in its workflow shows no preview frame and says "Waiting for a run", even
   when another workflow has run a node with the same id. After the page is reloaded, a node waits for a run
-  again until the workflow is queued once. The older per-node preview addresses still work and are deprecated;
-  they will be removed after one release.
+  again until the workflow is queued once. The older per-node preview addresses are removed: a preview is read
+  only with the token of its own run.
 - Film Grain with a grain size just above 1 no longer fails for the gaussian, uniform and laplacian types.
 - Images smaller than a filter radius no longer raise an error.
 - The APP reads and writes settings exactly as the render does. A hand-edited preset or workflow with an unknown

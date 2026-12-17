@@ -2,12 +2,12 @@
 // import: the backend also loads this file on its own, and Node runs it in the tests.
 // Images are {data, width, height} with 8-bit RGBA bytes, the layout of ImageData.
 //
-// Guard: this mirrors utils.py, color_fx_torch.py and the sharpness functions of Orion4D_FXMax.py.
+// Guard: this mirrors utils.py, color_fx_torch.py and the sharpness functions of filmhouse_nodes.py.
 // Change both together: tests/js/preview_parity.test.mjs holds the 15 deterministic types to a maximum
 // of 2/255 and a mean of 0.25/255 against the Python output. Values stay floats in [0, 1] until the one
 // rounding at the end; rounding between steps breaks that bound. Film Grain has its own noise and stays
 // an approximation.
-import { clamp, filmPreviewNoise, normalizeSettings, renderCurves, typeSchema } from "./fxmax_ui_core.js";
+import { clamp, filmPreviewNoise, normalizeSettings, renderCurves, typeSchema } from "./filmhouse_ui_core.js";
 
 export { renderCurves };
 
@@ -152,7 +152,7 @@ function lumaDetail(rgb, luma, detail, amount) {
   return rgb.map((p) => mapPlane(p, (v, i) => clamp01(v * scale[i])));
 }
 
-// ---------------------------------------------------------------- sharpness (Orion4D_FXMax.py)
+// ---------------------------------------------------------------- sharpness (filmhouse_nodes.py)
 
 // _texture
 function texture(rgb, w, h, radius, strength, lumaOnly) {

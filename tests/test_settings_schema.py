@@ -1,4 +1,4 @@
-"""The settings schema (fxmax_schema.py): one definition for the render path and the APP (M4-01)."""
+"""The settings schema (filmhouse_schema.py): one definition for the render path and the APP (M4-01)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ BASE_DIGESTS = {
     "color_fx_photo_filter": "6869c451cf714f244da868b2",  # pragma: allowlist secret
     "color_fx_vibrance": "5a89f2c7b2169957e8eaefb7",  # pragma: allowlist secret
     "high_pass": "ec3c14b6eec2a2d49e579161",  # pragma: allowlist secret
-    "sharpnessmax": "7b8f4591a24b3f368f676868",  # pragma: allowlist secret
+    "sharpness": "7b8f4591a24b3f368f676868",  # pragma: allowlist secret
     "smart_sharpen": "ea724ed453d526f3c4e5c040",  # pragma: allowlist secret
     "texture": "eeb48ab9f8bda54dfe8caf2a",  # pragma: allowlist secret
     "unsharp_mask": "1aa545ba49039e96e86c5f8f",  # pragma: allowlist secret
@@ -56,7 +56,7 @@ import(url).then((core) => {
 def js(cases: list) -> list:
     if NODE is None:
         pytest.skip("Node.js not found")
-    request = {"module": str(REPO_ROOT / "web" / "fxmax_ui_core.js"), "schema": str(SNAPSHOT), "cases": cases}
+    request = {"module": str(REPO_ROOT / "web" / "filmhouse_ui_core.js"), "schema": str(SNAPSHOT), "cases": cases}
     done = subprocess.run(
         [NODE, "-e", PROBE], input=json.dumps(request), capture_output=True, encoding="utf-8", check=True
     )

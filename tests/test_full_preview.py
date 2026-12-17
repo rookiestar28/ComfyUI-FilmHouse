@@ -175,7 +175,7 @@ def test_a_frame_that_was_dropped_is_named_as_no_longer_stored(loaded, preview_c
     for status, body in (post(loaded, first, REGION), get(loaded, f"preview/{first}?kind=original&region=0,0,1,1")):
         assert status == 404 and GONE in body and b"Run again" not in body
     assert json.loads(get(loaded, f"preview/{first}/status")[1])["full_resolution"] is False
-    assert json.loads(get(loaded, "status/2")[1])["full_resolution"] is True
+    assert json.loads(get(loaded, f"preview/{second}/status")[1])["full_resolution"] is True
     assert get(loaded, f"preview/{first}?kind=original")[0] == 200
 
 
@@ -303,7 +303,7 @@ def test_a_render_that_outlives_its_token_is_not_kept(loaded, preview_cache):
 
 
 def test_the_app_and_the_server_hold_the_same_limits(loaded):
-    web = (REPO_ROOT / "web" / "fxmax_ui_core.js").read_text(encoding="utf-8")
+    web = (REPO_ROOT / "web" / "filmhouse_ui_core.js").read_text(encoding="utf-8")
     edge = re.search(r"export const PREVIEW_LONG_EDGE = (\d+);", web)
     area = re.search(r"export const REGION_MAX_AREA = (\d+) \* (\d+);", web)
     assert int(edge[1]) == loaded.core.PREVIEW_CACHE_MAX_LONG_EDGE

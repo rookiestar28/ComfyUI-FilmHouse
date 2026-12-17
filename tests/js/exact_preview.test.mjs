@@ -23,7 +23,7 @@ function fed({ image = ["LoadImage", { image: "a.png" }], mask } = {}) {
   return { graph, appGraph: graph, inputs, set };
 }
 
-async function opened(options = {}, comfyClass = "Orion4D_FXMax_Clarity") {
+async function opened(options = {}, comfyClass = "FilmHouse_Clarity") {
   const app = await open(comfyClass, { size: { width: 8, height: 6 }, ...options });
   await drain();
   const renders = () => app.calls.filter((c) => c.url.includes("/render/"));
@@ -40,7 +40,7 @@ test("an unchanged source gets the exact render of the stored frame", async () =
   assert.equal(app.renders().length, 1);
   const [{ method, url, body }] = app.renders();
   assert.equal(method, "POST");
-  assert.equal(url, `/api/orion4d_fxmax/render/${TOKEN}`);
+  assert.equal(url, `/api/filmhouse/render/${TOKEN}`);
   const sent = JSON.parse(body);
   assert.equal(sent.node_type, "clarity");
   assert.equal(sent.settings.clarity_radius, core.normalizeSettings({}, "clarity", SCHEMA).clarity_radius);
@@ -117,7 +117,7 @@ for (const [status, reason] of [[429, "Server busy"], [404, "No longer stored"],
 }
 
 test("Film Grain is labelled approximate and asks sooner", async () => {
-  const waiting = await opened({ token: TOKEN, render: () => new Promise(() => {}) }, "Orion4D_FXMax_FilmGrain");
+  const waiting = await opened({ token: TOKEN, render: () => new Promise(() => {}) }, "FilmHouse_FilmGrain");
   assert.equal(waiting.badge(), "Approximate");
   // The exact request comes 200 ms after a change for Film Grain, 400 ms for the others.
   assert.deepEqual(waiting.delays.filter((ms) => ms !== undefined).slice(-3), [70, 15, 130]);

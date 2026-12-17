@@ -7,22 +7,22 @@ import golden_cases
 from harness import REPO_ROOT
 
 EXPECTED_NODE_IDS = {
-    "Orion4D_FXMax",
-    "Orion4D_FXMax_Clarity",
-    "Orion4D_FXMax_Texture",
-    "Orion4D_FXMax_SmartSharpen",
-    "Orion4D_FXMax_UnsharpMask",
-    "Orion4D_FXMax_HighPass",
-    "Orion4D_FXMax_ChannelMixer",
-    "Orion4D_FXMax_ColorBalance",
-    "Orion4D_FXMax_CSSFilters",
-    "Orion4D_FXMax_DCTLToneMapper",
-    "Orion4D_FXMax_HSL",
-    "Orion4D_FXMax_Matrix3x3",
-    "Orion4D_FXMax_PhotoFilter",
-    "Orion4D_FXMax_Vibrance",
-    "Orion4D_FXMax_Curves",
-    "Orion4D_FXMax_FilmGrain",
+    "FilmHouse_Sharpness",
+    "FilmHouse_Clarity",
+    "FilmHouse_Texture",
+    "FilmHouse_SmartSharpen",
+    "FilmHouse_UnsharpMask",
+    "FilmHouse_HighPass",
+    "FilmHouse_ChannelMixer",
+    "FilmHouse_ColorBalance",
+    "FilmHouse_CSSFilters",
+    "FilmHouse_DCTLToneMapper",
+    "FilmHouse_HSL",
+    "FilmHouse_Matrix3x3",
+    "FilmHouse_PhotoFilter",
+    "FilmHouse_Vibrance",
+    "FilmHouse_Curves",
+    "FilmHouse_FilmGrain",
 }
 
 
@@ -57,5 +57,5 @@ def test_import_without_comfyui_server():
 
 def test_working_tree_is_not_the_package_under_test(loaded):
     assert REPO_ROOT not in loaded.root.parents and loaded.root != REPO_ROOT
-    assert "orion4d_fxmax" in sys.modules
-    assert sys.modules["orion4d_fxmax"].__file__.startswith(str(loaded.root))
+    assert "filmhouse" in sys.modules
+    assert sys.modules["filmhouse"].__file__.startswith(str(loaded.root))

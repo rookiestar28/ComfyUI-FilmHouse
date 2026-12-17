@@ -184,7 +184,7 @@ def test_a_used_up_budget_skips_and_records_the_rest(monkeypatch):
 
 
 def test_the_worker_times_a_node_and_its_stages():
-    case = benchmark.Case("sharpnessmax", "max_stack", {"pipeline": "Maximum Stack"}, 128, 2, "cpu")
+    case = benchmark.Case("sharpness", "max_stack", {"pipeline": "Maximum Stack"}, 128, 2, "cpu")
     (result,) = benchmark.run_worker([case], 1, 1, 60.0)
     assert result["status"] == "ok", result
     assert set(result["stages"]) == {"texture", "clarity", "unsharp", "smart", "high_pass", "store_preview"}
@@ -200,7 +200,7 @@ def test_quick_mode_runs_every_case_and_reports(types, tmp_path, monkeypatch, ca
     assert [r["status"] for r in report["results"]] == ["ok"] * 21
     assert report["environment"]["torch"] and report["environment"]["logical_cores"]
     table = benchmark.markdown(report)
-    assert "| sharpnessmax:max_stack:256:b1:cpu |" in table and "| color_fx_curves | default |" in table
+    assert "| sharpness:max_stack:256:b1:cpu |" in table and "| color_fx_curves | default |" in table
     assert "cases: 21 ok" in capsys.readouterr().out
     assert benchmark.main(["--compare", str(tmp_path / "results.json"), str(tmp_path / "results.json")]) == 0
     assert benchmark.main(["--quick", "--only", "nothing"]) == 2

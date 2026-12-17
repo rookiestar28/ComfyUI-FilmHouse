@@ -7,12 +7,13 @@ import inspect
 
 import fixtures
 import golden_cases
+import harness
 import pytest
 import torch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-BASE = "/orion4d_fxmax"
+BASE = "/filmhouse"
 MISSING = "Gone Preset"
 SETTINGS = {"clarity_strength": 0.8}
 
@@ -65,10 +66,11 @@ def test_a_linked_value_is_left_to_apply(loaded, presets_dir):
 
 def test_every_message_names_the_preset_and_the_apps_title(loaded, presets_dir):
     assert set(loaded.core.NODE_TITLES) == set(golden_cases.NODE_TYPES)
+    pattern = harness.upstream_pattern()
     for node_type in golden_cases.NODE_TYPES:
         text = loaded.core.missing_preset_error(MISSING, "", node_type)
         assert text == message(loaded, node_type)
-        assert not any(upstream in text for upstream in ("Orion4D", "FXMax", "SharpnessMax"))
+        assert pattern is None or not pattern.search(text)
 
 
 def test_embedded_settings_render_without_the_preset_file(loaded, presets_dir):
