@@ -4,6 +4,12 @@
 
 ### Changes that affect saved workflows or presets
 
+- **New identity, version 1.0.0.** Every node has a new ID, a new name and a new category: the nodes are `FilmHouse_Sharpness`, `FilmHouse_Clarity`
+  and so on, shown as "FilmHouse · Clarity", in the categories `FilmHouse/Sharpness` and `FilmHouse/Color`
+  (Film Grain moved from `filters` to `FilmHouse/Color`). The routes are under `/filmhouse/`, the settings
+  key of the Sharpness node is `sharpness`, and its preset folder is `Sharpness_Sharpness`. Saved workflows
+  and presets of the earlier names are **not converted**: they open with the "missing nodes" report, and
+  [NOTICE.md](NOTICE.md) lists the old and new name of each node and how to copy presets.
 - Every node keeps alpha: an RGBA input returns RGBA with the alpha unchanged (before: RGB). One- and
   two-channel inputs are processed as gray; five or more channels are refused.
 - With no mask connected, the `mask` output is all white (before: all black). This changes workflows that use

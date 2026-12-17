@@ -1,67 +1,89 @@
 # ComfyUI-FilmHouse
 
-Post-production nodes for ComfyUI: sharpness, color grading, tone mapping and film simulation.
-There are 16 nodes. Each one has its own APP, a browser editor with a preview and JSON presets, and each
-one saves its settings inside the workflow.
+Pro-grade cinematic finishing for ComfyUI. 16 GPU-accelerated nodes for sharpening, color grading, tone mapping and film grain, each with a built-in live-preview editor and presets.
+Every node saves its settings inside the workflow, so a saved workflow keeps its settings, even on a machine without your preset files.
 
 ![The APP of the Sharpness node in Split view: the original on the left, the sharpened picture on the right](docs/images/app-sharpness-split.png)
 
+## Contents
+
+- [Installation](#installation)
+- [Nodes](#nodes)
+  - [Sharpness nodes](#sharpness-nodes)
+  - [Color and film nodes](#color-and-film-nodes)
+- [Nodes 2.0](#nodes-20)
+- [The APP](#the-app)
+  - [What the preview shows](#what-the-preview-shows)
+- [Presets](#presets)
+- [Sharpness](#sharpness)
+- [Color and film](#color-and-film)
+- [Film Grain](#film-grain)
+- [Inputs and outputs](#inputs-and-outputs)
+- [Devices and performance](#devices-and-performance)
+  - [Measured speed-ups](#measured-speed-ups)
+- [Known limitations](#known-limitations)
+- [Credits and license](#credits-and-license)
+
 ## Installation
 
-1. Clone this repository into `ComfyUI/custom_nodes/`.
+1. Clone this repository into `ComfyUI/custom_nodes/`:
+   `git clone https://github.com/rookiestar28/ComfyUI-FilmHouse`
 2. Restart ComfyUI.
 
 The only listed dependency is Pillow. PyTorch, NumPy and aiohttp come with ComfyUI.
 
+The nodes appear in the **Add Node** menu under **FilmHouse**, in the groups **Sharpness** and **Color**.
+
+**Upgrading from the upstream package.** Node names, routes and preset folders differ, and
+saved workflows are not converted: they open with ComfyUI's "missing nodes" report, and you replace each node by
+hand. [NOTICE.md](NOTICE.md) lists the old and the new name of every node, and how to copy your presets.
+
 ## Nodes
 
-### Sharpness
+![A Load Image node, a FilmHouse node and a Save Image node on ComfyUI's canvas](docs/images/nodes-classic.png)
 
-| Node | What it does |
-| --- | --- |
-| Sharpness | The five effects below in one node, with a choice of pipeline |
-| Clarity | Local contrast in the midtones |
-| Texture | Fine detail, up or down |
-| Smart Sharpen | Edge-aware sharpening with noise reduction and shadow and highlight fade |
-| Unsharp Mask | Amount, radius and threshold |
-| High Pass | High pass sharpening with an Overlay or Soft Light blend |
+Connect **Load Image**, a FilmHouse node and **Save Image**. Each FilmHouse node has an **Open APP** button on its body that opens its editor.
+The 16 nodes are in two groups. Sharpness holds six nodes and Color holds ten, Film Grain among them.
+
+### Sharpness nodes
+
+| Node | ID | What it does |
+| --- | --- | --- |
+| Sharpness | `FilmHouse_Sharpness` | The five effects below in one node, with a choice of pipeline |
+| Clarity | `FilmHouse_Clarity` | Local contrast in the midtones |
+| Texture | `FilmHouse_Texture` | Fine detail, up or down |
+| Smart Sharpen | `FilmHouse_SmartSharpen` | Edge-aware sharpening with noise reduction and shadow and highlight fade |
+| Unsharp Mask | `FilmHouse_UnsharpMask` | Amount, radius and threshold |
+| High Pass | `FilmHouse_HighPass` | High pass sharpening with an Overlay or Soft Light blend |
 
 The sharpness nodes work on luminance or on RGB.
 
-### Color and film
+### Color and film nodes
 
-| Node | What it does |
-| --- | --- |
-| Channel Mixer | Each output channel from the three source channels, or monochrome |
-| Color Balance | Cyan/Red, Magenta/Green and Yellow/Blue for shadows, midtones or highlights |
-| CSS Filters | Blur, brightness, contrast, saturate, grayscale, sepia, hue rotate and invert |
-| DCTL Tone Mapper | Filmic Soft, Filmic Strong, ACES Approx, Reinhard or Cineon-ish, with exposure, contrast and roll-off |
-| HSL | Hue, saturation and lightness for the whole image or one color range; colorize |
-| Matrix 3x3 | A color matrix with offsets |
-| Photo Filter | A color filter with a density |
-| Vibrance | Vibrance and saturation, with skin tone protection |
-| Curves | RGB and per-channel curves, smooth or linear |
-| Film Grain | Grain, halation, vignette, chromatic aberration and lens distortion |
+| Node | ID | What it does |
+| --- | --- | --- |
+| Channel Mixer | `FilmHouse_ChannelMixer` | Each output channel from the three source channels, or monochrome |
+| Color Balance | `FilmHouse_ColorBalance` | Cyan/Red, Magenta/Green and Yellow/Blue for shadows, midtones or highlights |
+| CSS Filters | `FilmHouse_CSSFilters` | Blur, brightness, contrast, saturate, grayscale, sepia, hue rotate and invert |
+| DCTL Tone Mapper | `FilmHouse_DCTLToneMapper` | Filmic Soft, Filmic Strong, ACES Approx, Reinhard or Cineon-ish, with exposure, contrast and roll-off |
+| HSL | `FilmHouse_HSL` | Hue, saturation and lightness for the whole image or one color range; colorize |
+| Matrix 3x3 | `FilmHouse_Matrix3x3` | A color matrix with offsets |
+| Photo Filter | `FilmHouse_PhotoFilter` | A color filter with a density |
+| Vibrance | `FilmHouse_Vibrance` | Vibrance and saturation, with skin tone protection |
+| Curves | `FilmHouse_Curves` | RGB and per-channel curves, smooth or linear |
+| Film Grain | `FilmHouse_FilmGrain` | Grain, halation, vignette, chromatic aberration and lens distortion |
 
-![The APP of the Curves node with an S-curve on the RGB channel, in Split view](docs/images/app-color-node.png)
+## Nodes 2.0
 
-## Inputs and outputs
+![The same graph in the Nodes 2.0 frontend, with the Open APP button on the FilmHouse node](docs/images/nodes-v2.png)
 
-| Name | Meaning |
-| --- | --- |
-| `image` | The image or batch to process |
-| `preset` | The preset to use |
-| `mask` (optional) | White: the effect applies. Black: the original stays |
-| `image` output | The result, at the input's size |
-| `mask` output | The mask as applied, after invert and blur. All white when no mask is connected |
-
-**Channels.** RGB in, RGB out. With RGBA, the alpha passes through unchanged. A one- or two-channel input is
-processed as gray and returns RGB, or RGB plus alpha. Five or more channels are refused.
-
-**Masks.** A mask of another size is resized to the image. One mask frame applies to every frame of a batch;
-otherwise the mask needs as many frames as the image. Invert, blur and opacity are in the APP's Mask section.
+The nodes work the same in ComfyUI's Nodes 2.0 frontend. The **Open APP** button sits on the node body in
+both frontends, and the editor, the presets and the preview behave the same. The preset widget marks edited
+settings in both.
 
 ## The APP
+
+![The APP of the Sharpness node in Split view: the original on the left, the sharpened picture on the right](docs/images/app-sharpness-split.png)
 
 Click **Open APP** on a node.
 
@@ -109,7 +131,39 @@ The badge says how the picture was made:
   and in full when you let go. In a timing of the preview code (see below), the half-size computation took at most
   0.87 of the time that the previous version needed for the preview at full size, for every one of the 16 nodes.
 
-![The APP zoomed in to 200 %, with the Exact · full resolution badge](docs/images/app-full-resolution.png)
+## Presets
+
+![The preset list of the Sharpness node, opened on ComfyUI's canvas](docs/images/presets.png)
+
+- Your presets are stored in `<ComfyUI user directory>/default/filmhouse/presets/`, one folder per node type.
+- The presets that ship with the package are read only. Saving under one of their names makes your own version;
+  deleting it brings the shipped one back.
+- On first use, presets you had added or changed in the package folder are copied to the user directory. The
+  originals stay.
+- A workflow carries its settings, so it renders the same on a machine without your preset files. A node whose
+  preset is missing and that carries no settings is refused with a message.
+- Limits: 500 presets per node type, 64 KiB per save. Names that Windows reserves for devices are refused.
+
+## Sharpness
+
+The six sharpness nodes share the mask controls and the APP, and work on luminance or on RGB. They differ in what they do:
+
+- **Sharpness** is the all-in-one node. It chains the five effects below and lets you choose the pipeline, so one node can replace a small stack.
+- **Clarity** changes local contrast in the midtones.
+- **Texture** works on fine detail, up or down.
+- **Smart Sharpen** is edge-aware. It adds noise reduction and a fade in shadows and highlights.
+- **Unsharp Mask** is the classic control set: amount, radius and threshold.
+- **High Pass** sharpens with a high pass layer blended by Overlay or Soft Light.
+
+## Color and film
+
+The ten color nodes cover the usual grading tasks. Pick by the kind of change:
+
+- **Primary balance:** Color Balance moves cyan/red, magenta/green and yellow/blue in shadows, midtones or highlights. Photo Filter adds a color filter with a density. Channel Mixer rebuilds each output channel from the three source channels, or makes a monochrome picture.
+- **Saturation and hue:** Vibrance changes vibrance and saturation, with skin tone protection. HSL changes hue, saturation and lightness for the whole image or one color range, and can colorize.
+- **Tone:** Curves draws RGB and per-channel curves, smooth or linear. DCTL Tone Mapper offers Filmic Soft, Filmic Strong, ACES Approx, Reinhard and Cineon-ish tone mapping, with exposure, contrast and roll-off.
+- **Math and utility:** Matrix 3x3 applies a color matrix with offsets. CSS Filters offers the familiar web filters: blur, brightness, contrast, saturate, grayscale, sepia, hue rotate and invert.
+- **Finish:** Film Grain adds grain, halation, vignette, chromatic aberration and lens distortion (next chapter).
 
 ## Film Grain
 
@@ -123,16 +177,21 @@ The badge says how the picture was made:
 - The same settings, seed and input give the same grain. Grain finer than one preview pixel is drawn at one
   pixel in the preview.
 
-## Presets
+## Inputs and outputs
 
-- Your presets are stored in `<ComfyUI user directory>/default/filmhouse/presets/`, one folder per node type.
-- The presets that ship with the package are read only. Saving under one of their names makes your own version;
-  deleting it brings the shipped one back.
-- On first use, presets you had added or changed in the package folder are copied to the user directory. The
-  originals stay.
-- A workflow carries its settings, so it renders the same on a machine without your preset files. A node whose
-  preset is missing and that carries no settings is refused with a message.
-- Limits: 500 presets per node type, 64 KiB per save. Names that Windows reserves for devices are refused.
+| Name | Meaning |
+| --- | --- |
+| `image` | The image or batch to process |
+| `preset` | The preset to use |
+| `mask` (optional) | White: the effect applies. Black: the original stays |
+| `image` output | The result, at the input's size |
+| `mask` output | The mask as applied, after invert and blur. All white when no mask is connected |
+
+**Channels.** RGB in, RGB out. With RGBA, the alpha passes through unchanged. A one- or two-channel input is
+processed as gray and returns RGB, or RGB plus alpha. Five or more channels are refused.
+
+**Masks.** A mask of another size is resized to the image. One mask frame applies to every frame of a batch;
+otherwise the mask needs as many frames as the image. Invert, blur and opacity are in the APP's Mask section.
 
 ## Devices and performance
 

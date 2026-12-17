@@ -6,7 +6,7 @@ Read `tests/E2E_TESTING_NOTICE.md` first.
 
 Approved host revision: `8211077f111dec73ff98be20e77e88b928072f1b`
 
-The harness reads the line above. Change it only after the repository owner approves a new revision.
+The harness reads the line above. Change it only after the maintainer approves a new revision.
 Local paths and machine details are not recorded in this file.
 
 ## 2. Environment variables
@@ -38,7 +38,7 @@ into the checkout.
 ## 3. Before a run
 
 1. Book a window with every active project on the machine, and send a START note when it begins.
-2. Sample the host: the CPU lane is **Medium**, the GPU lane is **Strict** (limits in
+2. Sample the host: the CPU run is **Medium**, the GPU run is **Strict** (limits in
    `tests/TEST_SOP.md`). A run of `full_gate.ps1 --with-host` is Strict.
 3. Record the readings and the `host_guard.py` level and top memory holders.
 4. Run under a memory and time cap: `guarded_run.py --max-gb 16 --timeout-sec 600 -- <command>`.
@@ -48,13 +48,13 @@ into the checkout.
 
 | Purpose | Command |
 | --- | --- |
-| Host lanes H0 to H8 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
+| Host checks H0 to H8 | `.venv\Scripts\python.exe -B scripts/run_comfyui_e2e.py` |
 | Negative control (must fail H0, exit code 1) | the same with `--negative-control` |
-| GPU lane (H0, H1 and H3) | the same with `--gpu-lane` |
+| GPU run (H0, H1 and H3) | the same with `--gpu-lane` |
 | Full Gate with host | `powershell -File scripts\full_gate.ps1 --with-host` |
 | Host kept up for the browser checklist | `... scripts/run_comfyui_e2e.py --serve --evidence-dir <dir>` (below) |
 
-Exit codes: 0 pass, 1 lane failure, 2 environment or approval failure.
+Exit codes: 0 pass, 1 check failure, 2 environment or approval failure.
 
 The package under test is a copy of the working tree's package files. Each run records their SHA-256;
 `--expect-commit <hash>` also fails the run (exit 2) unless they are the files of that commit.
@@ -63,7 +63,7 @@ The package under test is a copy of the working tree's package files. Each run r
 
 `scripts/deploy_runtime.py` writes the runtime files of an accepted commit (one on `dev/filmhouse`)
 into a folder directly inside `<COMFYUI_ROOT>\custom_nodes`. It is light work, but writing into an
-installation is done only by whoever the repository owner named for it.
+installation is done only by whoever the maintainer named for it.
 
 | Purpose | Command |
 | --- | --- |
@@ -77,7 +77,7 @@ lists the rest.
 
 ### `--serve`
 
-Starts the same isolated CPU host, runs no lane, prints `SERVING <url>` and puts `filmhouse_rgb_basic.png`
+Starts the same isolated CPU host, runs no check, prints `SERVING <url>` and puts `filmhouse_rgb_basic.png`
 into its input folder. It stops when the file `<evidence dir>/stop` appears, or after `--serve-cap`
 seconds (default and maximum 1800), then checks for leftover processes. Use a new evidence directory:
 an old `stop` file stops the host at once. Run it under
@@ -92,29 +92,29 @@ encoder). Each has 24 frames of its own color with the frame number; frame 0 is 
 checkout's files into the temporary `custom_nodes`, so that host loads it. The checkout is only read
 and must have that commit as HEAD; the files come from the commit, so local edits and untracked files
 are left out (the evidence lists the local edits). It loads code from outside this repository, so use
-it only when the owner has allowed it for the run.
+it only when the maintainer has allowed it for the run.
 
-## 5. Lanes
+## 5. Host checks
 
-| Lane | Checks |
+| Check | What it verifies |
 | --- | --- |
 | H0 | no import error; the log does not name the checkout's `custom_nodes`; `/object_info` lists all 16 nodes with the input names, order, types, combo choices and outputs of this source tree; every script of `web/` is served |
 | H1 | per node type, `LoadImage -> node -> SaveImage` with `neutral` and one bundled preset; the saved PNG is within 1/255 of `floor(255 * golden)` (`SaveImage` truncates). `neutral` has no settings, so it renders the type's first default preset |
 | H2 | the schema route sends the package's schema; preset list, save, get and delete for every node type, in the isolated user directory; preview status and images, by each run's token, of the last 8 nodes H1 ran |
 | H2b | not part of the harness: `deploy_runtime.py --verify` on a deployed folder (below) |
 | H3 | a node whose `mask` input is the MASK output of an unmasked node still shows its full effect (one chain per engine) |
-| H4 | `/prompt` refuses a LATENT linked into `image` with `return_type_mismatch`, and a missing preset without embedded settings with the message that names it; the same preset with embedded settings renders its golden. Not part of the GPU lane |
-| H5 | two prompts with node id 5 and different inputs: each run's token reads its own preview, a cached run reports the same token, an unknown token is 404, the two removed per-node addresses (`/image/{node_id}`, `/status/{node_id}`) answer 404, and a third run with the first input again reports a token that reads the first input, never the second's. Not part of the GPU lane |
-| H6 | behind a reverse proxy that serves the host only under `/comfy/`: the APP of the package, run by `tests/js/app_prefix.mjs` with Node, takes the settings schema, shows a run's preview and a connected input image and does New, Save and Delete, with every URL under the prefix and answered; `/comfy/scripts/api.js` and the extension's scripts are served. The APP runs against a stand-in DOM, and the prefix is given to its API client, not derived by the frontend. Not part of the GPU lane |
-| H7 | a preset planted in the package before the host starts is copied to the isolated user directory, byte for byte, and stays where it was; a user override of a built-in preset changes the render of an unchanged prompt and deleting it restores it; a built-in preset cannot be deleted (409), and a bad body (400), a large one (413) and a save to an unknown node type (404) are refused. Not part of the GPU lane |
-| H8 | per node type, `LoadImage -> node -> SaveImage` with the default preset, then `POST /render/{token}` with the same settings: the PNG is within 1/255 of the saved image (`SaveImage` truncates, the preview rounds); an unknown token answers 404 and another node type 409. One run on a 1248-wide picture then asks for a region of the render (within 1/255 of the saved image) and of the original (the input's bytes), and an out-of-frame region answers 400 on both routes. Not part of the GPU lane |
+| H4 | `/prompt` refuses a LATENT linked into `image` with `return_type_mismatch`, and a missing preset without embedded settings with the message that names it; the same preset with embedded settings renders its reference output. Not part of the GPU run |
+| H5 | two prompts with node id 5 and different inputs: each run's token reads its own preview, a cached run reports the same token, an unknown token is 404, the two removed per-node addresses (`/image/{node_id}`, `/status/{node_id}`) answer 404, and a third run with the first input again reports a token that reads the first input, never the second's. Not part of the GPU run |
+| H6 | behind a reverse proxy that serves the host only under `/comfy/`: the APP of the package, run by `tests/js/app_prefix.mjs` with Node, takes the settings schema, shows a run's preview and a connected input image and does New, Save and Delete, with every URL under the prefix and answered; `/comfy/scripts/api.js` and the extension's scripts are served. The APP runs against a stand-in DOM, and the prefix is given to its API client, not derived by the frontend. Not part of the GPU run |
+| H7 | a preset planted in the package before the host starts is copied to the isolated user directory, byte for byte, and stays where it was; a user override of a built-in preset changes the render of an unchanged prompt and deleting it restores it; a built-in preset cannot be deleted (409), and a bad body (400), a large one (413) and a save to an unknown node type (404) are refused. Not part of the GPU run |
+| H8 | per node type, `LoadImage -> node -> SaveImage` with the default preset, then `POST /render/{token}` with the same settings: the PNG is within 1/255 of the saved image (`SaveImage` truncates, the preview rounds); an unknown token answers 404 and another node type 409. One run on a 1248-wide picture then asks for a region of the render (within 1/255 of the saved image) and of the original (the input's bytes), and an out-of-frame region answers 400 on both routes. Not part of the GPU run |
 
-The GPU lane starts the host without `--cpu` and runs H0, H1 and H3. Without CUDA in the host
+The GPU run starts the host without `--cpu` and runs H0, H1 and H3. Without CUDA in the host
 environment it is reported as unavailable, not failed. It records the GPU model and driver.
 
 ## 6. Evidence
 
-Each run writes `evidence.json` (revision, library versions, command, port, lane results, durations,
+Each run writes `evidence.json` (revision, library versions, command, port, check results, durations,
 leftover processes) and `host.log` to `.planning/evidence/<date>-M0-02/<time>/`, which Git ignores.
 `--evidence-dir` changes the place.
 
@@ -127,7 +127,7 @@ that passes the Strict limits, and rerun once.
 
 ## 8. Browser APP: manual checklist
 
-The harness does not drive a browser. When an item changes the web extension, check by hand in a
+The harness does not drive a browser. When a change touches the web extension, check by hand in a
 running ComfyUI and record the result, the frontend version and the renderer (canvas or Nodes 2.0):
 
 1. **Open APP** opens from each affected node, and closes with the close button.

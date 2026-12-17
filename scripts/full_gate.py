@@ -27,6 +27,31 @@ UNWATCHED = {".git", ".venv", ".venv-wsl", ".tmp", ".planning", "reference"}
 NAMES_PATTERN_FILE = REPO_ROOT / ".planning" / "release_names_pattern.txt"
 # Files that name the upstream project on purpose: the license text and the attribution notice.
 NAMES_ALLOWED = ("LICENSE", "NOTICE.md")
+# The public documents: their prose has no repository-internal term and no item or decision code.
+PUBLIC_DOCS = (
+    "README.md",
+    "CHANGELOG.md",
+    "NOTICE.md",
+    "tests/TEST_SOP.md",
+    "tests/E2E_TESTING_SOP.md",
+    "tests/E2E_TESTING_NOTICE.md",
+    "tests/CI_TEST_MATRIX.md",
+)
+INTERNAL_WORDS = re.compile(
+    r"\b(?:lanes?|goldens?|owner|reviewer|planner|implementer|roadmap|checkpoint|AGENTS|collaboration mode)\b",
+    re.IGNORECASE,
+)
+INTERNAL_STRINGS = (".planning", "reference/")
+# Case-sensitive: an item or decision code such as an M-number, never ordinary text.
+INTERNAL_CODES = re.compile(
+    r"(?<![A-Za-z0-9-])(?:M[0-9]+-[0-9]+|OD-[0-9]+|NAME-[0-9]|RUNTIME-[0-9]|BATCH-[0-9]+|FH-[A-Z0-9]+|UI-[0-9]+"
+    r"|LICENSE-[0-9]|REF-[0-9]+)(?![A-Za-z0-9])"
+)
+# README: each of these chapters opens with a product screenshot.
+CORE_CHAPTERS = ("Nodes", "Nodes 2.0", "The APP", "Presets")
+IMAGE_DIR = "docs/images"
+IMAGE_MAX_BYTES = 600_000
+IMAGE_MAX_SIZE = (1480, 900)
 PACKAGES = ("torch", "numpy", "Pillow", "aiohttp", "pytest", "pytest-cov", "ruff", "detect-secrets")
 
 
@@ -97,6 +122,114 @@ def stage_names(work: Path, env: dict) -> str:
     if problems:
         raise StageFailed(f"{len(problems)} upstream-name hits: {', '.join(problems[:20])}")
     return "no upstream name in any tracked or new file or path (LICENSE and NOTICE.md excepted)"
+
+
+def prose(text: str) -> str:
+    """The text without fenced code blocks and code spans, line for line: identifiers and paths may be quoted there."""
+    text = re.sub(r"(?ms)^(```|~~~).*?^\1[^\n]*$", lambda found: "\n" * found.group(0).count("\n"), text)
+    return re.sub(r"(`+)(?:(?!\1).)+?\1", "", text)
+
+
+def heading_slug(title: str) -> str:
+    """GitHub's anchor for a heading: lowercase, punctuation dropped, spaces to hyphens."""
+    title = re.sub(r"[`*_]|\[([^\]]*)\]\([^)]*\)", lambda found: found.group(1) or "", title).strip().lower()
+    return re.sub(r" ", "-", re.sub(r"[^\w\- ]", "", title))
+
+
+def headings(text: str) -> list[tuple[int, str]]:
+    return [
+        (len(m.group(1)), m.group(2).strip())
+        for m in re.finditer(r"(?m)^(#{1,6})\s+(.+?)\s*#*\s*$", prose_blocks(text))
+    ]
+
+
+def prose_blocks(text: str) -> str:
+    """The text without fenced code blocks only (headings inside a fence are not headings)."""
+    return re.sub(r"(?ms)^(```|~~~).*?^\1[^\n]*$", lambda found: "\n" * found.group(0).count("\n"), text)
+
+
+def png_problems(path: Path) -> list[str]:
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return [f"{path.name}: not a PNG"]
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    problems = []
+    if len(data) > IMAGE_MAX_BYTES:
+        problems.append(f"{path.name}: {len(data)} bytes, over {IMAGE_MAX_BYTES}")
+    if width > IMAGE_MAX_SIZE[0] or height > IMAGE_MAX_SIZE[1]:
+        problems.append(f"{path.name}: {width}x{height}, over {IMAGE_MAX_SIZE[0]}x{IMAGE_MAX_SIZE[1]}")
+    if any(tag in data for tag in (b"tEXt", b"iTXt", b"zTXt")):
+        problems.append(f"{path.name}: carries a text chunk")
+    return problems
+
+
+def readme_problems(root: Path) -> list[str]:
+    text = (root / "README.md").read_text(encoding="utf-8")
+    found = headings(text)
+    problems = []
+    if not found or found[0][0] != 1:
+        problems.append("README.md: the first heading must be the title")
+    chapters = [title for level, title in found if level == 2]
+    if not chapters or chapters[0] != "Contents":
+        problems.append("README.md: `## Contents` must be the first chapter")
+    for level, title in found:
+        if re.search(r"last update|updated", title, re.IGNORECASE):
+            problems.append(f"README.md: no `{title}` heading")
+    slugs: dict[str, int] = {}
+    anchors = set()
+    for _, title in found:
+        slug = heading_slug(title)
+        anchors.add(slug if slug not in slugs else f"{slug}-{slugs[slug]}")
+        slugs[slug] = slugs.get(slug, 0) + 1
+    contents = re.search(r"(?ms)^## Contents\s*$(.*?)(?=^## |\Z)", prose_blocks(text))
+    listed = re.findall(r"\]\(#([^)]+)\)", contents.group(1)) if contents else []
+    problems += [f"README.md: the contents link #{anchor} has no heading" for anchor in listed if anchor not in anchors]
+    for title in chapters:
+        if title != "Contents" and heading_slug(title) not in listed:
+            problems.append(f"README.md: the contents omit the chapter `{title}`")
+    image_files = {path.name for path in (root / IMAGE_DIR).glob("*.png")} if (root / IMAGE_DIR).is_dir() else set()
+    used = set(re.findall(rf"{IMAGE_DIR}/([\w.\-]+\.png)", text))
+    problems += [f"README.md: the image {name} does not exist" for name in sorted(used - image_files)]
+    problems += [f"README.md: the image {name} is not used" for name in sorted(image_files - used)]
+    intro = text.split("\n## ", 1)[0]
+    if not re.search(rf"{IMAGE_DIR}/[\w.\-]+\.png", intro):
+        problems.append("README.md: the hero image is missing before the first chapter")
+    sections = dict(re.findall(r"(?ms)^## (.+?)\s*$\n(.*?)(?=^## |\Z)", prose_blocks(text)))
+    for chapter in CORE_CHAPTERS:
+        body = sections.get(chapter)
+        first = next((line for line in (body or "").splitlines() if line.strip()), "")
+        if body is None:
+            problems.append(f"README.md: the core chapter `{chapter}` is missing")
+        elif not re.search(rf"{IMAGE_DIR}/[\w.\-]+\.png", first):
+            problems.append(f"README.md: the core chapter `{chapter}` must open with its screenshot")
+    for name in sorted(image_files):
+        problems += png_problems(root / IMAGE_DIR / name)
+    return problems
+
+
+def prose_problems(root: Path = REPO_ROOT, names: tuple[str, ...] = PUBLIC_DOCS) -> list[str]:
+    """Internal terms and item codes in the prose of the public documents, as `path:line: text`."""
+    problems = []
+    for name in names:
+        text = (root / name).read_text(encoding="utf-8")
+        for number, line in enumerate(prose(text).splitlines(), 1):
+            hit = INTERNAL_WORDS.search(line) or INTERNAL_CODES.search(line)
+            hit = hit or next((re.search(re.escape(item), line) for item in INTERNAL_STRINGS if item in line), None)
+            if hit:
+                problems.append(f"{name}:{number}: {hit.group(0)}")
+    return problems
+
+
+def docs_problems(root: Path = REPO_ROOT, names: tuple[str, ...] = PUBLIC_DOCS) -> list[str]:
+    """The prose rule, then the README rules."""
+    return prose_problems(root, names) + (readme_problems(root) if "README.md" in names else [])
+
+
+def stage_docs(work: Path, env: dict) -> str:
+    problems = docs_problems()
+    if problems:
+        raise StageFailed(f"{len(problems)} hits: {'; '.join(problems[:20])}")
+    return f"{len(PUBLIC_DOCS)} public documents: no internal term or item code in the prose; README structure"
 
 
 def stage_lint(work: Path, env: dict) -> str:
@@ -186,6 +319,7 @@ def stage_host(work: Path, env: dict) -> str:
 STAGES = {
     "hygiene": stage_hygiene,
     "names": stage_names,
+    "docs": stage_docs,
     "lint": stage_lint,
     "web": stage_web,
     "js": stage_js,
