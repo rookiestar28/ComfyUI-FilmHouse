@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-17)
 
 ### Changes that affect saved workflows or presets
 
