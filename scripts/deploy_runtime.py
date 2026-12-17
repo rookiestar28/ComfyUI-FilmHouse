@@ -43,6 +43,7 @@ RUNTIME_PATHS = (
     "web",
     "presets",
     "LICENSE",
+    "NOTICE.md",
     "README.md",
     "pyproject.toml",
     "requirements.txt",

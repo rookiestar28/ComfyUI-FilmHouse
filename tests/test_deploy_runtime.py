@@ -252,3 +252,9 @@ def test_command_line_exit_codes(world, capsys):
     assert deploy_runtime.main(["--target", str(world.target)], environ) == deploy_runtime.EXIT_REFUSED
     assert deploy_runtime.main(["--target", str(world.old), "--verify"], environ) == deploy_runtime.EXIT_REFUSED
     assert "refused:" in capsys.readouterr().out
+
+
+def test_every_runtime_path_exists_and_the_notice_ships_with_the_license():
+    assert {"LICENSE", "NOTICE.md"} <= set(deploy_runtime.RUNTIME_PATHS)
+    missing = [name for name in deploy_runtime.RUNTIME_PATHS if not (REPO_ROOT / name).exists()]
+    assert missing == []
