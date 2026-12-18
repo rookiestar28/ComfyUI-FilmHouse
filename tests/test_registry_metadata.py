@@ -59,9 +59,31 @@ def test_the_command_line_passes_and_publishes_nothing(capsys):
         ),
         (
             ".github/workflows/publish.yml",
-            "publish-node-action@d2366e7abb6ab16f3bb03e3520ae25c8cf749bc9",
-            "publish-node-action@main",
-            "publish action",
+            "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+            "actions/setup-python@v6",
+            "setup-python action",
+        ),
+        (".github/workflows/publish.yml", '"comfy-cli==1.32.0"', "comfy-cli", "comfy-cli must be installed"),
+        (
+            ".github/workflows/publish.yml",
+            "      - name: Install comfy-cli\n",
+            (
+                "      - uses: Comfy-Org/publish-node-action@d2366e7abb6ab16f3bb03e3520ae25c8cf749bc9\n"
+                "      - name: Install comfy-cli\n"
+            ),
+            "must not use publish-node-action",
+        ),
+        (
+            ".github/workflows/publish.yml",
+            'comfy node publish --token "$REGISTRY_ACCESS_TOKEN"',
+            "comfy node publish --token ${{ secrets.REGISTRY_ACCESS_TOKEN }}",
+            "through its environment",
+        ),
+        (
+            ".github/workflows/publish.yml",
+            "comfy --skip-prompt --no-enable-telemetry env",
+            "echo ${{ secrets.OTHER }}\n          comfy --skip-prompt --no-enable-telemetry env",
+            "A secret may appear only",
         ),
         (
             ".github/workflows/publish.yml",
@@ -86,8 +108,8 @@ def test_the_command_line_passes_and_publishes_nothing(capsys):
         (".github/workflows/publish.yml", "  push:", "  pull_request_target:\n  push:", "push to main"),
         (
             ".github/workflows/publish.yml",
-            "should_publish == 'true'\n        # Pinned",
-            "should_publish != 'false'\n        # Pinned",
+            "should_publish == 'true'\n        env:",
+            "should_publish != 'false'\n        env:",
             "only when the guard",
         ),
     ],

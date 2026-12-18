@@ -30,7 +30,11 @@ EXPECTED_DESCRIPTION = (
 )
 NAMES_PATTERN_FILE = REPO_ROOT / ".planning" / "release_names_pattern.txt"
 CHECKOUT_PIN = re.compile(r"(?m)^\s*uses:\s*actions/checkout@[0-9a-f]{40}\b")
-PUBLISH_PIN = re.compile(r"(?m)^\s*uses:\s*Comfy-Org/publish-node-action@[0-9a-f]{40}\b")
+SETUP_PYTHON_PIN = re.compile(r"(?m)^\s*uses:\s*actions/setup-python@[0-9a-f]{40}\b")
+COMFY_CLI_PIN = re.compile(r"(?m)^\s*run:\s*python -m pip install \"comfy-cli==\d+\.\d+\.\d+\"\s*$")
+# The secret reaches the publish command only through the step's environment, never through the command text.
+TOKEN_ENV = re.compile(r"(?m)^\s*REGISTRY_ACCESS_TOKEN:\s*\$\{\{\s*secrets\.REGISTRY_ACCESS_TOKEN\s*\}\}\s*$")
+PUBLISH_COMMAND = 'comfy node publish --token "$REGISTRY_ACCESS_TOKEN"'
 FLOATING_ACTION = re.compile(r"(?m)^\s*uses:\s*[\w./-]+@(?![0-9a-f]{40}\b)\S+")
 JOB_GUARD = re.compile(
     r"(?m)^\s*if:\s*\$\{\{\s*github\.repository_owner == 'rookiestar28'\s*&&\s*github\.ref == 'refs/heads/main'\s*\}\}\s*$"
@@ -82,8 +86,14 @@ def validate_workflow(root: Path) -> list[str]:
     errors = []
     if not CHECKOUT_PIN.search(text):
         errors.append("The checkout action must be pinned to a 40-character commit.")
-    if not PUBLISH_PIN.search(text):
-        errors.append("The publish action must be pinned to a 40-character commit.")
+    if not SETUP_PYTHON_PIN.search(text):
+        errors.append("The setup-python action must be pinned to a 40-character commit.")
+    if not COMFY_CLI_PIN.search(text):
+        errors.append("comfy-cli must be installed at one exact version.")
+    # Guard: Comfy-Org/publish-node-action pins its inner actions by floating tag (actions/checkout@v4,
+    # actions/setup-python@v5), which the commit-pin rule above cannot see; its steps are written out here instead.
+    if re.search(r"(?m)^\s*(?:-\s*)?uses:\s*Comfy-Org/publish-node-action@", text):
+        errors.append("The workflow must not use publish-node-action; its inner actions float on tags.")
     if FLOATING_ACTION.search(text):
         errors.append("Every action must be pinned to a commit; no floating tag or branch.")
     if not JOB_GUARD.search(text):
@@ -92,16 +102,19 @@ def validate_workflow(root: Path) -> list[str]:
         errors.append("The workflow must grant `contents: read` and nothing writable.")
     if not re.search(r"(?m)^\s*persist-credentials:\s*false\s*$", text):
         errors.append("The checkout step must set persist-credentials: false.")
-    if "secrets.REGISTRY_ACCESS_TOKEN" not in text:
-        errors.append("The publish step must use the REGISTRY_ACCESS_TOKEN secret.")
+    if not TOKEN_ENV.search(text) or PUBLISH_COMMAND not in text:
+        errors.append("The publish step must use the REGISTRY_ACCESS_TOKEN secret through its environment.")
+    if any("secrets." in line and not TOKEN_ENV.match(line) for line in text.splitlines()):
+        errors.append("A secret may appear only as the publish step's REGISTRY_ACCESS_TOKEN environment value.")
     if "pull_request_target" in text or not re.search(r"(?ms)^\s*branches:\s*\n\s*-\s*main\s*\n\s*paths:", text):
         errors.append("The workflow must run on a push to main (pyproject.toml) or by hand only.")
-    publish = text.find("Comfy-Org/publish-node-action@")
+    publish = text.find(PUBLISH_COMMAND)
     for script in ("scripts/validate_registry_metadata.py", "scripts/registry_publish_guard.py"):
         position = text.find(script)
         if position < 0 or (publish >= 0 and position > publish):
             errors.append(f"{script} must run before the publish step.")
-    if PUBLISH_CONDITION not in text:
+    step_start = text.rfind("      - name:", 0, publish) if publish >= 0 else -1
+    if step_start < 0 or PUBLISH_CONDITION not in text[step_start:publish]:
         errors.append("The publish step must run only when the guard says so.")
     return errors
 
