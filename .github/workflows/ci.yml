@@ -28,12 +28,6 @@ jobs:
           persist-credentials: false
           # The tests that compare with an earlier commit need the whole history, not the newest commit only.
           fetch-depth: 0
-      - name: Keep the environment out of the secret scan
-        # The repository has no tracked .gitignore, and the hygiene stage scans every file git lists as new:
-        # without this the whole .venv would be scanned.
-        run: |
-          Add-Content -LiteralPath .git/info/exclude -Value ".venv/"
-          Add-Content -LiteralPath .git/info/exclude -Value "__pycache__/"
       - name: Set up Python
         # Pinned with git ls-remote on 2026-12-17 (tag v6.3.0).
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0

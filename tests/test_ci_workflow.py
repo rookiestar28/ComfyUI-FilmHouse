@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 
 import pytest
 import yaml
@@ -71,24 +72,24 @@ def workflow_problems(text: str) -> list[str]:
         problems.append("the gate is not run exactly once, as the last step")
     elif "--with-host" in commands[gates[0]]:
         problems.append("the gate runs with --with-host")
-    else:
-        excluded = [index for index, command in enumerate(commands) if ".git/info/exclude" in command]
-        installs = [index for index, command in enumerate(commands) if "venv" in command and "pip install" in command]
-        if not excluded or ".venv/" not in commands[excluded[0]] or "__pycache__/" not in commands[excluded[0]]:
-            problems.append("the environment is not excluded from the secret scan")
-        elif not installs or excluded[0] > installs[0]:
-            problems.append("the exclusion does not come before the environment is created")
     return problems
 
 
-def move_exclusion_after_the_install(text: str) -> str:
-    """The same workflow with the exclusion step moved to just before the gate step."""
-    start = text.index("      - name: Keep the environment out of the secret scan\n")
-    end = text.index("      - name: Set up Python\n")
-    block = text[start:end]
-    without = text[:start] + text[end:]
-    gate = without.index("      - name: Run the gate\n")
-    return without[:gate] + block + without[gate:]
+def test_the_tracked_gitignore_keeps_the_environment_out_of_the_secret_scan():
+    # The hygiene stage scans every file git lists as new; on the runner only the tracked .gitignore keeps the
+    # environment the workflow creates (.venv) and Python's caches out of that scan.
+    tracked = subprocess.run(
+        ["git", "ls-files", "--error-unmatch", ".gitignore"], cwd=REPO_ROOT, capture_output=True, text=True, check=False
+    )
+    assert tracked.returncode == 0, ".gitignore is not tracked"
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--no-index", ".venv/x.py", "scripts/__pycache__/x.pyc"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ignored.stdout.split() == [".venv/x.py", "scripts/__pycache__/x.pyc"], ignored.stdout
 
 
 def test_the_workflow_keeps_every_rule():
@@ -126,15 +127,6 @@ def test_the_workflow_keeps_every_rule():
         (lambda t: t.replace('node-version: "24"', 'node-version: "22"'), "Node"),
         (lambda t: t.replace("-r requirements-dev.txt", "torch numpy"), "requirements-dev.txt"),
         (lambda t: t.replace("full_gate.ps1", "full_gate.ps1 --with-host"), "--with-host"),
-        (
-            lambda t: t.replace('Add-Content -LiteralPath .git/info/exclude -Value ".venv/"\n          ', ""),
-            "excluded from the secret scan",
-        ),
-        (
-            lambda t: t.replace('          Add-Content -LiteralPath .git/info/exclude -Value "__pycache__/"\n', ""),
-            "excluded from the secret scan",
-        ),
-        (lambda t: move_exclusion_after_the_install(t), "does not come before the environment is created"),
         (lambda t: t.replace("cancel-in-progress: true", "cancel-in-progress: false"), "concurrency"),
         (lambda t: t.replace("timeout-minutes: 30", "timeout-minutes: 300"), "timeout"),
     ],
